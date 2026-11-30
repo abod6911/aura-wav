@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, memo } from 'react';
-import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion';
+import { motion, AnimatePresence, useMotionValue, useTransform, useDragControls } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
@@ -108,7 +108,7 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
       className={`w-full h-full max-h-full overflow-y-auto no-scrollbar select-none ${
         desktopMode ? 'px-5 py-6 space-y-3' : 'px-4 py-6 space-y-4'
       }`}
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
     >
       {synced ? (
         synced.map((line, idx) => {
@@ -242,7 +242,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
   return (
     <div
       className="w-full h-full max-h-full overflow-y-auto px-3 py-3 space-y-4 no-scrollbar select-none"
-      style={{ touchAction: 'pan-y' }}
+      style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
     >
       {/* Header bar */}
       <div className="flex items-center justify-between px-1 pt-1">
@@ -573,36 +573,15 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const [isActionSheetOpen, setActionSheetOpen] = useState(false);
   const theme = useTrackTheme(currentTrack);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [isAtTop, setIsAtTop] = useState(true);
+  const sheetDragControls = useDragControls();
+  const [isDismissing, setIsDismissing] = useState(false);
 
-  // Lock background document scroll while ExpandedPlayer is open
-  useEffect(() => {
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtmlOverflow = html.style.overflow;
-    const prevBodyOverflow = body.style.overflow;
-    const prevBodyOverscroll = body.style.overscrollBehavior;
-
-    html.style.overflow = 'hidden';
-    body.style.overflow = 'hidden';
-    body.style.overscrollBehavior = 'none';
-
-    return () => {
-      html.style.overflow = prevHtmlOverflow;
-      body.style.overflow = prevBodyOverflow;
-      body.style.overscrollBehavior = prevBodyOverscroll;
-    };
-  }, []);
-
-  // Live Spotify-style swipe-down-to-minimize physics
+  // Live Spotify-style swipe-down-to-minimize physics (on inner container, zero conflict with exit transition)
   const dragY = useMotionValue(0);
-  const dragScale = useTransform(dragY, [0, 340], [1, 0.91]);
-  const dragRadius = useTransform(dragY, [0, 100], [0, 28]);
-  const dragOpacity = useTransform(dragY, [0, 420], [1, 0.45]);
+  const dragScale = useTransform(dragY, [0, 320], [1, 0.94]);
+  const dragRadius = useTransform(dragY, [0, 90], [0, 26]);
 
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    setIsAtTop(e.currentTarget.scrollTop <= 2);
-  };
+  const handleScroll = () => {};
 
   const isDownloaded = downloadedTrackIds.includes(currentTrack.id);
   const isDownloading = downloadingTrackIds.includes(currentTrack.id);
@@ -650,26 +629,34 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     <motion.div
       key="expanded-player-sheet"
       data-testid="expanded-player-sheet"
-      initial={isDesktop ? { opacity: 0, scale: 0.985 } : { y: '100%' }}
-      animate={isDesktop ? { opacity: 1, scale: 1 } : { y: 0 }}
-      exit={isDesktop ? { opacity: 0, scale: 0.985 } : { y: '100%' }}
-      transition={{ type: 'spring', stiffness: 430, damping: 36, mass: 0.85 }}
-      drag={!isDesktop && isAtTop ? 'y' : false}
-      dragConstraints={{ top: 0, bottom: 0 }}
-      dragElastic={{ top: 0.04, bottom: 0.75 }}
-      onDragEnd={(_, info) => {
-        if (!isDesktop && (info.offset.y > 95 || info.velocity.y > 280)) {
-          handleClose();
-        }
-      }}
-      style={{
-        backgroundColor: '#09090C',
-        ...(isDesktop ? {} : { y: dragY, scale: dragScale, borderRadius: dragRadius, opacity: dragOpacity }),
-        overscrollBehavior: 'contain',
-      }}
-      className="fixed inset-0 z-50 w-full h-full min-h-full bg-[#09090C] flex flex-col justify-between overflow-hidden select-none overscroll-contain"
+      initial={isDesktop ? { opacity: 0, y: 28, scale: 0.975 } : { y: '100%' }}
+      animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : { y: 0 }}
+      exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%' }}
+      transition={{ duration: isDesktop ? 0.22 : 0.28, ease: [0.32, 0.72, 0, 1] }}
+      onWheel={(e) => e.stopPropagation()}
+      style={{ overscrollBehavior: 'contain', touchAction: 'none' }}
+      className="fixed inset-0 z-50 w-full h-full min-h-full overflow-hidden select-none overscroll-contain touch-none"
       dir={dir}
     >
+      <motion.div
+        drag={!isDesktop ? 'y' : false}
+        dragControls={sheetDragControls}
+        dragListener={false}
+        dragConstraints={{ top: 0 }}
+        dragSnapToOrigin={!isDismissing}
+        dragElastic={{ top: 0.03, bottom: 0.75 }}
+        onDragEnd={(_, info) => {
+          if (!isDesktop && (info.offset.y > 85 || info.velocity.y > 260)) {
+            setIsDismissing(true);
+            handleClose();
+          }
+        }}
+        style={{
+          backgroundColor: '#09090C',
+          ...(isDesktop ? {} : { y: dragY, scale: dragScale, borderRadius: dragRadius }),
+        }}
+        className="relative w-full h-full flex flex-col justify-between overflow-hidden"
+      >
       {/* 100% Opaque Obsidian Cinema Stage Backdrop + Album Tint (Zero bleed-through) */}
       <div className="absolute inset-0 -z-10 pointer-events-none overflow-hidden select-none bg-[#09090C]">
         <img
@@ -1130,17 +1117,22 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         /* MOBILE NATIVE SHEET LAYOUT (< 768px)                                  */
         /* ===================================================================== */
         <div className="w-full h-[100dvh] max-h-[100dvh] flex flex-col justify-between px-4 pt-[calc(env(safe-area-inset-top,0px)+8px)] pb-[calc(env(safe-area-inset-bottom,0px)+10px)] overflow-hidden">
-          {/* Top Drag Handle & Header */}
-          <div className="w-full flex flex-col items-center shrink-0">
+          {/* Top Drag Handle & Header (Drag here to swipe down & minimize like Spotify) */}
+          <div
+            onPointerDown={(e) => sheetDragControls.start(e)}
+            style={{ touchAction: 'none' }}
+            className="w-full flex flex-col items-center shrink-0 cursor-grab active:cursor-grabbing"
+          >
             <div
               onClick={handleClose}
-              className="w-9 h-1 rounded-full bg-white/30 hover:bg-white/45 mx-auto mb-1.5 cursor-pointer transition-colors"
+              className="w-10 h-1 rounded-full bg-white/30 hover:bg-white/45 mx-auto mb-1.5 cursor-pointer transition-colors"
             />
 
             <div className="w-full flex items-center justify-between">
               <motion.button
                 type="button"
                 data-testid="minimize-player-btn"
+                onPointerDown={(e) => e.stopPropagation()}
                 whileTap={{ scale: 0.88 }}
                 transition={{ type: 'spring', stiffness: 520, damping: 30 }}
                 onClick={handleClose}
@@ -1194,6 +1186,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               <motion.button
                 type="button"
                 data-testid="more-options-btn"
+                onPointerDown={(e) => e.stopPropagation()}
                 whileTap={{ scale: 0.88 }}
                 transition={{ type: 'spring', stiffness: 520, damping: 30 }}
                 onClick={() => {
@@ -1212,7 +1205,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
           <div
             ref={scrollRef}
             onScroll={handleScroll}
-            className="flex-1 w-full min-h-0 overflow-y-auto no-scrollbar"
+            style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
+            className="flex-1 w-full min-h-0 overflow-y-auto no-scrollbar overscroll-contain"
           >
             {/* First Viewport: Artwork + Controls Fit 100% Cleanly on Any Phone */}
             <div className="min-h-full flex flex-col justify-between gap-2 pb-2">
@@ -1564,6 +1558,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         isOpen={isActionSheetOpen}
         onClose={() => setActionSheetOpen(false)}
       />
+      </motion.div>
     </motion.div>
   );
 };

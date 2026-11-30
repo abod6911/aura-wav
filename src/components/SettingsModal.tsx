@@ -157,21 +157,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
     return onFullscreenChange(setIsFullscreen);
   }, []);
 
-  // Lock background scroll while Settings is open
-  useEffect(() => {
-    if (!isOpen) return;
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtml = html.style.overflow;
-    const prevBody = body.style.overflow;
-    html.style.overflow = 'hidden';
-    body.style.overflow = 'hidden';
-    return () => {
-      html.style.overflow = prevHtml;
-      body.style.overflow = prevBody;
-    };
-  }, [isOpen]);
-
   useEffect(() => {
     if (isOpen) {
       setSavedAccounts(authService.getSavedAccounts());
@@ -340,20 +325,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
               {settingsTab === 'equalizer' ? (
                 <motion.div
                   key="settings-eq-view"
-                  initial={{ opacity: 0, x: isRTL ? -16 : 16 }}
+                  initial={{ opacity: 0, x: isRTL ? -14 : 14 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: isRTL ? 16 : -16 }}
-                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  exit={{ opacity: 0, x: isRTL ? 14 : -14 }}
+                  transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <EqualizerPanel embedded onDone={() => setSettingsTab('main')} />
                 </motion.div>
               ) : (
                 <motion.div
                   key="settings-main-view"
-                  initial={{ opacity: 0, x: isRTL ? 16 : -16 }}
+                  initial={{ opacity: 0, x: isRTL ? 14 : -14 }}
                   animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: isRTL ? -16 : 16 }}
-                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  exit={{ opacity: 0, x: isRTL ? -14 : 14 }}
+                  transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
                   className="space-y-6"
                 >
                   {/* ── 1. ACCOUNT ── */}

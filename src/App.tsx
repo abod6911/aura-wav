@@ -207,6 +207,25 @@ export function App() {
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
 
+  // Single deterministic background scroll lock when any full-screen sheet/modal is open
+  const isBackgroundLocked =
+    isMobilePlayerOpen ||
+    isSettingsOpen ||
+    isCarModeOpen ||
+    isLyricsOpen ||
+    isEqualizerOpen ||
+    isQueueOpen ||
+    isSleepTimerOpen ||
+    isShortcutsOpen;
+
+  useEffect(() => {
+    if (!isMobile) return;
+    document.body.style.touchAction = isBackgroundLocked ? 'none' : '';
+    return () => {
+      document.body.style.touchAction = '';
+    };
+  }, [isMobile, isBackgroundLocked]);
+
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
     window.addEventListener('resize', handleResize, { passive: true });
@@ -545,8 +564,8 @@ export function App() {
         }}
         className={
           isMobile
-            ? 'flex-1 w-full px-4 pt-1 relative z-10'
-            : 'flex-1 w-full min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y relative z-10 scrollbar-thin scrollbar-thumb-white/10 bg-[#09090B]'
+            ? `flex-1 w-full px-4 pt-1 relative z-10 ${isBackgroundLocked ? 'pointer-events-none' : ''}`
+            : `flex-1 w-full min-w-0 h-full ${isBackgroundLocked ? 'overflow-hidden pointer-events-none' : 'overflow-y-auto'} overscroll-contain touch-pan-y relative z-10 scrollbar-thin scrollbar-thumb-white/10 bg-[#09090B]`
         }
       >
         <HandoffBanner />
