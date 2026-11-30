@@ -109,7 +109,7 @@ body {
   background-color: #09090B !important;
   color: #f4f4f7;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", "Readex Pro", "Plus Jakarta Sans", sans-serif;
-  letter-spacing: -0.015em;
+  letter-spacing: 0;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -913,6 +913,17 @@ button:not(:disabled):active, [role="button"]:active, .interactive-press:active 
 /* 120Hz Smooth Momentum Scrolling */
 * {
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent negative letter-spacing from collapsing Arabic connected glyphs */
+[dir="rtl"],
+[dir="rtl"] h1,
+[dir="rtl"] h2,
+[dir="rtl"] h3,
+[dir="rtl"] h4,
+[dir="rtl"] .tracking-tight,
+[dir="rtl"] .tracking-tighter {
+  letter-spacing: 0 !important;
 }
 
 /* =========================================================================
