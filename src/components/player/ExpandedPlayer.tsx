@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, memo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
@@ -575,6 +575,31 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isAtTop, setIsAtTop] = useState(true);
 
+  // Lock background document scroll while ExpandedPlayer is open
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+    };
+  }, []);
+
+  // Live Spotify-style swipe-down-to-minimize physics
+  const dragY = useMotionValue(0);
+  const dragScale = useTransform(dragY, [0, 340], [1, 0.91]);
+  const dragRadius = useTransform(dragY, [0, 100], [0, 28]);
+  const dragOpacity = useTransform(dragY, [0, 420], [1, 0.45]);
+
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     setIsAtTop(e.currentTarget.scrollTop <= 2);
   };
@@ -629,16 +654,20 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       animate={isDesktop ? { opacity: 1, scale: 1 } : { y: 0 }}
       exit={isDesktop ? { opacity: 0, scale: 0.985 } : { y: '100%' }}
       transition={{ type: 'spring', stiffness: 430, damping: 36, mass: 0.85 }}
-      drag={!isDesktop && activeCenterView === 'artwork' && isAtTop ? 'y' : false}
+      drag={!isDesktop && isAtTop ? 'y' : false}
       dragConstraints={{ top: 0, bottom: 0 }}
-      dragElastic={{ top: 0.1, bottom: 0.7 }}
+      dragElastic={{ top: 0.04, bottom: 0.75 }}
       onDragEnd={(_, info) => {
-        if (!isDesktop && (info.offset.y > 110 || info.velocity.y > 300)) {
+        if (!isDesktop && (info.offset.y > 95 || info.velocity.y > 280)) {
           handleClose();
         }
       }}
-      style={{ backgroundColor: '#09090C' }}
-      className="fixed inset-0 z-50 w-full h-full min-h-full bg-[#09090C] flex flex-col justify-between overflow-hidden select-none"
+      style={{
+        backgroundColor: '#09090C',
+        ...(isDesktop ? {} : { y: dragY, scale: dragScale, borderRadius: dragRadius, opacity: dragOpacity }),
+        overscrollBehavior: 'contain',
+      }}
+      className="fixed inset-0 z-50 w-full h-full min-h-full bg-[#09090C] flex flex-col justify-between overflow-hidden select-none overscroll-contain"
       dir={dir}
     >
       {/* 100% Opaque Obsidian Cinema Stage Backdrop + Album Tint (Zero bleed-through) */}

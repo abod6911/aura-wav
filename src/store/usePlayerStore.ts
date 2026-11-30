@@ -252,6 +252,8 @@ interface PlayerState {
   isShortcutsOpen: boolean;
   isWelcomeOpen: boolean;
   isTrackEditOpen: boolean;
+  settingsTab: 'main' | 'equalizer';
+  setSettingsTab: (tab: 'main' | 'equalizer') => void;
   trackEditTarget: Track | null;
   isChangeArtworkOpen: boolean;
   artworkTargetTrack: Track | null;
@@ -869,6 +871,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     savedFolderTimestamp: null,
 
     isSettingsOpen: false,
+    settingsTab: 'main',
     language: (typeof localStorage !== 'undefined' && (localStorage.getItem('aura_lang') as 'ar' | 'en')) || 'ar',
     setLanguage: (lang) => {
       if (typeof localStorage !== 'undefined') {
@@ -877,7 +880,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ language: lang });
     },
     storageStats: null,
-    setSettingsOpen: (open) => set({ isSettingsOpen: open }),
+    setSettingsOpen: (open) =>
+      set({
+        isSettingsOpen: open,
+        ...(open ? {} : { settingsTab: 'main' as const }),
+      }),
+    setSettingsTab: (tab) => set({ settingsTab: tab }),
     refreshStorageStats: async () => {
       const stats = await getStorageStatistics();
       set({ storageStats: stats });
@@ -2673,8 +2681,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     setEqualizerOpen: (open: boolean) => {
       if (open) {
         djAudioEngine.initContext().catch(() => {});
+        set({ isSettingsOpen: true, settingsTab: 'equalizer', isEqualizerOpen: false });
+      } else {
+        set({ isEqualizerOpen: false, settingsTab: 'main' });
       }
-      set({ isEqualizerOpen: open });
     },
     setQueueOpen: (open: boolean) => set({ isQueueOpen: open }),
     setMobilePlayerOpen: (open: boolean) => set({ isMobilePlayerOpen: open }),

@@ -29,6 +29,10 @@ interface FavoritesViewProps {
 export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onExplore }) => {
   const { isRTL, dir } = useTranslation();
   const tracks = usePlayerStore((state) => state.tracks);
+  const catalogTracks = usePlayerStore((state) => state.catalogTracks);
+  const history = usePlayerStore((state) => state.history);
+  const queue = usePlayerStore((state) => state.queue);
+  const userQueue = usePlayerStore((state) => state.userQueue);
   const favorites = usePlayerStore((state) => state.favorites);
   const toggleFavorite = usePlayerStore((state) => state.toggleFavorite);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
@@ -47,13 +51,20 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onEx
   const [activeMenuTrackId, setActiveMenuTrackId] = useState<string | null>(null);
   const [actionSheetTrack, setActionSheetTrack] = useState<Track | null>(null);
 
-  // Get favorite track objects in the order of favorite IDs
+  // Get favorite track objects across local library, catalog, history, queue, and active track
   const favoriteTracks = useMemo(() => {
-    const trackMap = new Map(tracks.map((t) => [t.id, t]));
+    const trackMap = new Map<string, Track>();
+    for (const t of catalogTracks) trackMap.set(t.id, t);
+    for (const t of history) trackMap.set(t.id, t);
+    for (const t of queue) trackMap.set(t.id, t);
+    for (const t of userQueue) trackMap.set(t.id, t);
+    if (currentTrack) trackMap.set(currentTrack.id, currentTrack);
+    for (const t of tracks) trackMap.set(t.id, t);
+
     return favorites
       .map((id) => trackMap.get(id))
       .filter((t): t is Track => t !== undefined);
-  }, [tracks, favorites]);
+  }, [tracks, catalogTracks, history, queue, userQueue, currentTrack, favorites]);
 
   const downloadFavoritesOffline = usePlayerStore((state) => state.downloadFavoritesOffline);
   const downloadAllProgress = usePlayerStore((state) => state.downloadAllProgress);

@@ -228,12 +228,13 @@ export const PlaylistsView: React.FC = () => {
 
             {/* Desktop Table View */}
             <div dir={dir} className="hidden md:block w-full max-w-full space-y-1">
-              <div className="grid grid-cols-[44px_56px_minmax(220px,2fr)_minmax(140px,1.2fr)_48px_70px_44px] items-center gap-4 px-4 py-3 text-xs font-bold text-zinc-400 border-b border-white/[0.08] select-none uppercase tracking-wider">
+              <div className="grid grid-cols-[40px_48px_minmax(180px,2fr)_minmax(120px,1.2fr)_44px_44px_60px_44px] items-center gap-4 px-4 py-3 text-xs font-bold text-zinc-400 border-b border-white/[0.08] select-none uppercase tracking-wider">
                 <span className="text-center font-mono">#</span>
                 <span>{isRTL ? 'الغلاف' : 'Cover'}</span>
                 <span>{isRTL ? 'العنوان والفنان' : 'Title & Artist'}</span>
                 <span>{isRTL ? 'الألبوم' : 'Album'}</span>
                 <span className="text-center"><Heart className="w-3.5 h-3.5 mx-auto opacity-70" /></span>
+                <span className="text-center"><ListPlus className="w-3.5 h-3.5 mx-auto opacity-70" /></span>
                 <span className="text-end font-mono flex items-center justify-end gap-1"><Clock className="w-3 h-3" /><span>{isRTL ? 'المدة' : 'Time'}</span></span>
                 <span />
               </div>
@@ -244,35 +245,17 @@ export const PlaylistsView: React.FC = () => {
               const isNextUp = usePlayerStore.getState().nextUpTrackId === track.id;
 
               return (
-                <div key={track.id} className="relative overflow-hidden rounded-2xl select-none group/swipe my-0.5">
-                  {/* Underneath Swipe Action Panel */}
-                  <div className="absolute inset-y-0 end-0 w-32 sm:w-36 bg-gradient-to-r from-[#1DB954] to-[#1ED760] rounded-2xl flex items-center justify-center gap-2 text-white font-black text-xs px-3 shadow-inner pointer-events-none">
-                    <ListPlus className="w-4 h-4 text-white stroke-[2.5]" />
-                    <span>{isRTL ? 'الأغنية التالية' : 'Next Up'}</span>
-                  </div>
-
-                  <motion.div
-                    drag="x"
-                    dragDirectionLock
-                    dragConstraints={{ left: isRTL ? 0 : -110, right: isRTL ? 110 : 0 }}
-                    dragElastic={0.2}
-                    onDragEnd={(_, info) => {
-                      if (Math.abs(info.offset.x) > 40 || Math.abs(info.velocity.x) > 150) {
-                        playNextInQueue(track);
-                      }
-                    }}
-                    animate={{ x: 0 }}
-                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                    style={{ touchAction: 'pan-y' }}
-                    onClick={() => (isCur ? togglePlayPause() : playTrack(track, playlistTracks))}
-                    className={`group grid grid-cols-[36px_48px_1fr_40px_55px] md:grid-cols-[44px_56px_minmax(220px,2fr)_minmax(140px,1.2fr)_48px_70px_44px] items-center gap-3 md:gap-4 px-3 md:px-4 py-2.5 rounded-2xl cursor-pointer transition-colors duration-150 select-none relative z-10 ${
-                      isCur
-                        ? 'bg-white/[0.08] border border-[#1DB954]/40 shadow-lg shadow-black/40'
-                        : isNextUp
-                        ? 'bg-[#1DB954]/10 border border-[#1DB954]/50 shadow-md'
-                        : 'bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06]'
-                    }`}
-                  >
+                <div
+                  key={track.id}
+                  onClick={() => (isCur ? togglePlayPause() : playTrack(track, playlistTracks))}
+                  className={`group grid grid-cols-[40px_48px_minmax(180px,2fr)_minmax(120px,1.2fr)_44px_44px_60px_44px] items-center gap-4 px-4 py-2.5 rounded-2xl cursor-pointer transition-colors duration-150 select-none my-0.5 ${
+                    isCur
+                      ? 'bg-white/[0.08] border border-[#1DB954]/40 shadow-lg shadow-black/40'
+                      : isNextUp
+                      ? 'bg-[#1DB954]/10 border border-[#1DB954]/50 shadow-md'
+                      : 'bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06]'
+                  }`}
+                >
                     <div className="text-center flex items-center justify-center">
                       {isCur && isPlaying ? (
                         <div className="flex items-end gap-[3px] h-3.5">
@@ -388,7 +371,6 @@ export const PlaylistsView: React.FC = () => {
                         </button>
                       </div>
                     </div>
-                  </motion.div>
                 </div>
               );
             })}

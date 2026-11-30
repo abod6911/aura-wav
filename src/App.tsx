@@ -37,7 +37,6 @@ const TrackEditModal = lazy(() => import('./components/library/TrackEditModal').
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
 const CarPlayMode = lazy(() => import('./components/carplay/CarPlayMode').then((m) => ({ default: m.CarPlayMode })));
 const SpotlightCommandModal = lazy(() => import('./components/search/SpotlightCommandModal').then((m) => ({ default: m.SpotlightCommandModal })));
-const SyncPartyModal = lazy(() => import('./components/party/SyncPartyModal').then((m) => ({ default: m.SyncPartyModal })));
 const CloudUploaderModal = lazy(() => import('./components/cloud/CloudUploaderModal').then((m) => ({ default: m.CloudUploaderModal })));
 import { HandoffBanner } from './components/handoff/HandoffBanner';
 import { extractThemeFromArtwork, getExtractedThemeSync, ExtractedTheme } from './utils/colorExtractor';
@@ -195,7 +194,6 @@ export function App() {
   const isTrackEditOpen = usePlayerStore((state) => state.isTrackEditOpen);
   const isCarModeOpen = usePlayerStore((state) => state.isCarModeOpen);
   const isSpotlightOpen = usePlayerStore((state) => state.isSpotlightOpen);
-  const isSyncPartyOpen = usePlayerStore((state) => state.isSyncPartyOpen);
   const isCloudUploaderOpen = usePlayerStore((state) => state.isCloudUploaderOpen);
   const setCloudUploaderOpen = usePlayerStore((state) => state.setCloudUploaderOpen);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
@@ -293,14 +291,6 @@ export function App() {
     }).catch(() => {
       setIsAuthLoading(false);
     });
-
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const partyCode = params.get('party');
-      if (partyCode) {
-        usePlayerStore.getState().setSyncPartyOpen(true);
-      }
-    }
 
     // Enable system background playback session for iOS 16.4+ / iPadOS / macOS / Android
     if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
@@ -663,7 +653,6 @@ export function App() {
         {isTrackEditOpen && <TrackEditModal />}
         {isCarModeOpen && <CarPlayMode />}
         {isSpotlightOpen && <SpotlightCommandModal />}
-        {isSyncPartyOpen && <SyncPartyModal />}
         {isCloudUploaderOpen && (
           <CloudUploaderModal
             isOpen={isCloudUploaderOpen}

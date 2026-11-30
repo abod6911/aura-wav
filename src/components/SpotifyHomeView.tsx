@@ -166,21 +166,21 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
     return { quickCards: cards.slice(0, 8), displayedIds: ids };
   }, [history, sourcePool, playStatsMap, playlists, dailyMixes]);
 
-  // 4. Deduplicated Recently Played Tracks
+  // 4. Recently Played Tracks (actual chronological play history, deduplicated)
   const recentTracks = useMemo(() => {
     const list: Track[] = [];
     const seen = new Set<string>();
 
     for (const h of history) {
-      if (!displayedIds.has(h.id) && !seen.has(h.id)) {
+      if (!seen.has(h.id)) {
         seen.add(h.id);
         list.push(h);
         if (list.length >= 12) break;
       }
     }
 
-    // Fallback if history is scarce: use most played tracks not in displayedIds
-    if (list.length < 8) {
+    // Fallback only if user has no play history yet
+    if (list.length === 0) {
       const sortedByPlay = [...sourcePool].sort((a, b) => {
         const cA = playStatsMap[a.id]?.playCount || 0;
         const cB = playStatsMap[b.id]?.playCount || 0;
@@ -188,7 +188,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
       });
 
       for (const t of sortedByPlay) {
-        if (!displayedIds.has(t.id) && !seen.has(t.id)) {
+        if (!seen.has(t.id)) {
           seen.add(t.id);
           list.push(t);
           if (list.length >= 12) break;
@@ -197,7 +197,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
     }
 
     return list;
-  }, [history, sourcePool, playStatsMap, displayedIds]);
+  }, [history, sourcePool, playStatsMap]);
 
   // 5. Deduplicated Rediscover Tracks
   const rediscoverTracks = useMemo(() => {

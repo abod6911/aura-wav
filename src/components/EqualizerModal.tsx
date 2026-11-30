@@ -184,10 +184,12 @@ const REVERB_SPACES: {
   },
 ];
 
-export const EqualizerModal: React.FC = () => {
+export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void }> = ({
+  embedded = false,
+  onDone,
+}) => {
   const [modalTab, setModalTab] = useState<'eq' | 'pro_dsp'>('eq');
 
-  const isEqualizerOpen = usePlayerStore((state) => state.isEqualizerOpen);
   const setEqualizerOpen = usePlayerStore((state) => state.setEqualizerOpen);
 
   // Equalizer & AutoMix
@@ -324,67 +326,14 @@ export const EqualizerModal: React.FC = () => {
     }
   }, [draggingNode, draggingFader, handlePointerMove, handlePointerUp]);
 
-  if (!isEqualizerOpen) return null;
-
-  return (
-    <AnimatePresence>
-      <div data-testid="equalizer-modal" className="fixed inset-0 z-70 select-none flex items-end md:items-center justify-center p-0 md:p-6">
-        {/* Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={() => setEqualizerOpen(false)}
-          className="fixed inset-0 bg-black/75 backdrop-blur-md cursor-pointer"
-        />
-
-        {/* Modal Window (Full-Height Bottom Sheet on Mobile, Dialog on Desktop) */}
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 40 }}
-          transition={{ type: 'spring', stiffness: 350, damping: 30 }}
-          className="relative w-full max-w-4xl max-h-[88dvh] md:max-h-[90vh] bg-[#101013]/[0.98] border-t md:border border-white/[0.08] rounded-t-3xl md:rounded-2xl shadow-2xl backdrop-blur-3xl p-4 sm:p-7 flex flex-col gap-4 sm:gap-5 overflow-y-auto z-10 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] md:pb-7"
-        >
-          {/* Mobile Grabber Handle */}
-          <div className="md:hidden w-10 h-1 rounded-full bg-white/20 mx-auto -mt-1 mb-1 shrink-0" />
-          {/* ── 1. Modal Header (Responsive Architecture) ── */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
-            {/* Top row: Title + Actions */}
-            <div className="flex items-center justify-between w-full md:w-auto">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-white/[0.06] flex items-center justify-center text-zinc-200">
-                  <Sliders className="w-4 h-4" />
-                </div>
-                <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                  المعادل الصوتي
-                </h2>
-              </div>
-
-              {/* Mobile Right Actions: Reset & Close */}
-              <div className="flex md:hidden items-center gap-1.5">
-                {modalTab === 'eq' && (
-                  <button
-                    onClick={() => applyEqPreset({ name: 'Flat', nameAr: 'افتراضي', gains: [0, 0, 0, 0, 0] })}
-                    title="إعادة التعيين إلى 0dB"
-                    className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  onClick={() => setEqualizerOpen(false)}
-                  className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                  aria-label="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Apple-Style Segmented Control (Full width on mobile, centered on desktop) */}
-            <div className="grid grid-cols-2 p-1 bg-white/[0.05] rounded-xl border border-white/[0.06] text-xs w-full md:w-auto">
+  const innerContent = (
+    <div className="flex flex-col gap-4 sm:gap-5">
+          {/* ── 1. Segmented Control + Reset ── */}
+          <div className="flex items-center justify-between gap-3">
+            {/* Apple-Style Segmented Control */}
+            <div className="grid grid-cols-2 p-1 bg-white/[0.05] rounded-xl border border-white/[0.06] text-xs flex-1 sm:flex-initial">
               <button
+                type="button"
                 onClick={() => setModalTab('eq')}
                 className={`py-1.5 px-3 rounded-lg font-medium transition-colors text-center cursor-pointer ${
                   modalTab === 'eq'
@@ -395,6 +344,7 @@ export const EqualizerModal: React.FC = () => {
                 المعادل الترددي
               </button>
               <button
+                type="button"
                 onClick={() => setModalTab('pro_dsp')}
                 className={`py-1.5 px-3 rounded-lg font-medium transition-colors text-center cursor-pointer ${
                   modalTab === 'pro_dsp'
@@ -406,25 +356,16 @@ export const EqualizerModal: React.FC = () => {
               </button>
             </div>
 
-            {/* Desktop Left Actions: Reset & Close */}
-            <div className="hidden md:flex items-center gap-2">
-              {modalTab === 'eq' && (
-                <button
-                  onClick={() => applyEqPreset({ name: 'Flat', nameAr: 'افتراضي', gains: [0, 0, 0, 0, 0] })}
-                  title="إعادة التعيين إلى 0dB"
-                  className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-              )}
+            {modalTab === 'eq' && (
               <button
-                onClick={() => setEqualizerOpen(false)}
-                className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer"
-                aria-label="Close"
+                type="button"
+                onClick={() => applyEqPreset({ name: 'Flat', nameAr: 'افتراضي', gains: [0, 0, 0, 0, 0] })}
+                title="إعادة التعيين إلى 0dB"
+                className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                <RotateCcw className="w-4 h-4" />
               </button>
-            </div>
+            )}
           </div>
 
           {/* iOS DSP Notice Banner (only on iPhone/iPad when Direct Native Audio is active) */}
@@ -917,15 +858,47 @@ export const EqualizerModal: React.FC = () => {
               انقر مرتين على أي تردد لإعادة التعيين إلى 0dB
             </span>
 
-            <button
-              onClick={() => setEqualizerOpen(false)}
-              className="px-6 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 font-semibold text-xs transition-colors cursor-pointer shadow-sm"
-            >
-              تم
-            </button>
+            {!embedded && (
+              <button
+                type="button"
+                onClick={() => (onDone ? onDone() : setEqualizerOpen(false))}
+                className="px-6 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 font-semibold text-xs transition-colors cursor-pointer shadow-sm"
+              >
+                تم
+              </button>
+            )}
           </div>
+    </div>
+  );
+
+  if (embedded) return innerContent;
+
+  return (
+    <AnimatePresence>
+      <div data-testid="equalizer-modal" className="fixed inset-0 z-70 select-none flex items-end md:items-center justify-center p-0 md:p-6">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => setEqualizerOpen(false)}
+          className="fixed inset-0 bg-black/75 backdrop-blur-md cursor-pointer"
+        />
+        <motion.div
+          initial={{ opacity: 0, y: 40 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 40 }}
+          transition={{ type: 'spring', stiffness: 350, damping: 30 }}
+          className="relative w-full max-w-4xl max-h-[88dvh] md:max-h-[90vh] bg-[#101013]/[0.98] border-t md:border border-white/[0.08] rounded-t-3xl md:rounded-2xl shadow-2xl backdrop-blur-3xl p-4 sm:p-7 flex flex-col gap-4 sm:gap-5 overflow-y-auto z-10 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] md:pb-7"
+        >
+          {innerContent}
         </motion.div>
       </div>
     </AnimatePresence>
   );
+};
+
+export const EqualizerModal: React.FC = () => {
+  const isEqualizerOpen = usePlayerStore((state) => state.isEqualizerOpen);
+  if (!isEqualizerOpen) return null;
+  return <EqualizerPanel />;
 };
