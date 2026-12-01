@@ -25,7 +25,9 @@ function getGenreGradient(genre: string): string {
 
 export const GenreView: React.FC = () => {
   const { isRTL } = useTranslation();
-  const tracks = usePlayerStore((state) => state.tracks);
+  const rawTracks = usePlayerStore((state) => state.tracks);
+  const catalogTracks = usePlayerStore((state) => state.catalogTracks);
+  const tracks = useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
   const selectedGenreName = usePlayerStore((state) => state.selectedGenreName);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);

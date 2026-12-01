@@ -1,34 +1,37 @@
 import { Transition, Variants } from 'framer-motion';
 
 /**
- * AuraWave Zero-Glitch 60-120fps Apple Motion System
- * Enforces hardware-accelerated GPU transitions (transform & opacity only)
- * Eliminates layout thrashing, sticky opacity bugs, and stutter.
+ * AuraWave Calibrated 60-120fps Apple/Spotify Motion System
+ * - Hardware-accelerated GPU transitions (transform & opacity only)
+ * - Calm, weighted deceleration on mobile (never hyper-fast or twitchy)
+ * - Zero opacity: 0 stagger traps on main views so pages can NEVER render blank
  */
 
 // ── Timing & Easing Curves ──
 export const APPLE_EASE_SHEET = [0.32, 0.72, 0, 1] as const;
-export const APPLE_EASE_MICRO = [0.2, 0, 0, 1] as const;
-export const APPLE_EASE_ARTWORK = [0.32, 0.72, 0, 1] as const;
+export const APPLE_EASE_MICRO = [0.22, 1, 0.36, 1] as const;
+export const APPLE_EASE_ARTWORK = [0.22, 1, 0.36, 1] as const;
 
-// ── Unified Spring Physics ──
+// ── Unified Calm Spring Physics ──
 export const APPLE_SPRING_SHEET: Transition = {
   type: 'spring',
-  stiffness: 380,
-  damping: 38,
-  mass: 0.9,
+  stiffness: 320,
+  damping: 34,
+  mass: 0.95,
 };
 
 export const APPLE_SPRING_FAST: Transition = {
   type: 'spring',
-  stiffness: 450,
+  stiffness: 360,
   damping: 32,
+  mass: 0.85,
 };
 
 export const APPLE_SPRING_BOUNCE: Transition = {
   type: 'spring',
-  stiffness: 500,
-  damping: 30,
+  stiffness: 380,
+  damping: 28,
+  mass: 0.85,
 };
 
 // ── Modal & Bottom Sheet Variants ──
@@ -36,11 +39,11 @@ export const BACKDROP_VARIANTS: Variants = {
   hidden: { opacity: 0 },
   visible: {
     opacity: 1,
-    transition: { duration: 0.2, ease: APPLE_EASE_MICRO },
+    transition: { duration: 0.24, ease: APPLE_EASE_MICRO },
   },
   exit: {
     opacity: 0,
-    transition: { duration: 0.16, ease: APPLE_EASE_MICRO },
+    transition: { duration: 0.2, ease: APPLE_EASE_MICRO },
   },
 };
 
@@ -48,16 +51,16 @@ export const BOTTOM_SHEET_VARIANTS: Variants = {
   hidden: { y: '100%' },
   visible: {
     y: 0,
-    transition: { duration: 0.28, ease: APPLE_EASE_SHEET },
+    transition: { duration: 0.32, ease: APPLE_EASE_SHEET },
   },
   exit: {
     y: '100%',
-    transition: { duration: 0.22, ease: APPLE_EASE_SHEET },
+    transition: { duration: 0.26, ease: APPLE_EASE_SHEET },
   },
 };
 
 export const DIALOG_VARIANTS: Variants = {
-  hidden: { opacity: 0, scale: 0.96, y: 12 },
+  hidden: { opacity: 0, scale: 0.97, y: 12 },
   visible: {
     opacity: 1,
     scale: 1,
@@ -66,140 +69,129 @@ export const DIALOG_VARIANTS: Variants = {
   },
   exit: {
     opacity: 0,
-    scale: 0.96,
-    y: 8,
-    transition: { duration: 0.18, ease: APPLE_EASE_MICRO },
+    scale: 0.97,
+    y: 10,
+    transition: { duration: 0.2, ease: APPLE_EASE_MICRO },
   },
 };
 
-// ── Tab / Page Transitions (Silky spatial fade + slight scale settle) ──
+// ── Tab / Page Transitions (Never starts invisible at 0) ──
 export const TAB_TRANSITION_VARIANTS: Variants = {
-  initial: { opacity: 0, y: 8, scale: 0.992 },
+  initial: { opacity: 0.94, y: 6 },
   animate: {
     opacity: 1,
     y: 0,
-    scale: 1,
-    transition: { duration: 0.22, ease: APPLE_EASE_SHEET },
+    transition: { duration: 0.22, ease: APPLE_EASE_MICRO },
   },
   exit: {
-    opacity: 0,
-    y: -4,
-    scale: 0.995,
+    opacity: 0.94,
     transition: { duration: 0.12, ease: APPLE_EASE_MICRO },
   },
 };
 
-// ── Expanded Player Artwork Scale (Apple Music Signature Animation) ──
+// ── Expanded Player Artwork Transition ──
 export const ARTWORK_SCALE_TRANSITION: Transition = {
-  duration: 0.38,
+  duration: 0.34,
   ease: APPLE_EASE_ARTWORK,
 };
 
 // ── Shared Smooth Springs for Pills, Indicators & Tactile Presses ──
 export const LUXURY_SPRING: Transition = {
   type: 'spring',
-  stiffness: 440,
-  damping: 31,
-  mass: 0.8,
+  stiffness: 330,
+  damping: 32,
+  mass: 0.9,
 };
 
 export const SPRING_GLIDE: Transition = {
   type: 'spring',
-  stiffness: 480,
+  stiffness: 350,
   damping: 34,
-  mass: 0.72,
+  mass: 0.85,
 };
 
-// ── Staggered Luxury Container & Item Variants (supports both initial/animate and hidden/visible) ──
+// ── Safe Container & Item Variants (Never hides pages at opacity: 0) ──
 export const STAGGER_CONTAINER: Variants = {
-  initial: { opacity: 0 },
-  hidden: { opacity: 0 },
+  initial: { opacity: 1 },
+  hidden: { opacity: 1 },
   animate: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.042,
-      delayChildren: 0.015,
+      staggerChildren: 0.03,
     },
   },
   visible: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.042,
-      delayChildren: 0.015,
+      staggerChildren: 0.03,
     },
   },
 };
 
 export const STAGGER_ITEM: Variants = {
-  initial: { opacity: 0, y: 11, scale: 0.985 },
-  hidden: { opacity: 0, y: 11, scale: 0.985 },
+  initial: { opacity: 0.95, y: 6 },
+  hidden: { opacity: 0.95, y: 6 },
   animate: {
     opacity: 1,
     y: 0,
-    scale: 1,
     transition: {
-      type: 'spring',
-      stiffness: 360,
-      damping: 28,
-      mass: 0.78,
+      duration: 0.24,
+      ease: APPLE_EASE_MICRO,
     },
   },
   visible: {
     opacity: 1,
     y: 0,
-    scale: 1,
     transition: {
-      type: 'spring',
-      stiffness: 360,
-      damping: 28,
-      mass: 0.78,
+      duration: 0.24,
+      ease: APPLE_EASE_MICRO,
     },
   },
 };
 
 export const CARD_TAP_ANIMATION = {
-  whileHover: { y: -2, transition: { duration: 0.18, ease: APPLE_EASE_MICRO } },
-  whileTap: { scale: 0.965, transition: { duration: 0.1 } },
+  whileHover: { y: -2, transition: { duration: 0.2, ease: APPLE_EASE_MICRO } },
+  whileTap: { scale: 0.975, transition: { duration: 0.14 } },
 };
 
-// ── Play/Pause & Icon Morph Spring ──
+// ── Play/Pause & Icon Morph Spring (Calm, zero jitter) ──
 export const PLAY_ICON_SPRING: Transition = {
   type: 'spring',
-  stiffness: 560,
+  stiffness: 380,
   damping: 30,
-  mass: 0.6,
+  mass: 0.75,
 };
 
 // ── Editorial Hero Artwork / Header Entrance ──
 export const VIEW_HERO_VARIANTS: Variants = {
-  initial: { opacity: 0, scale: 0.94, y: 10 },
+  initial: { opacity: 0.9, scale: 0.97, y: 8 },
   animate: {
     opacity: 1,
     scale: 1,
     y: 0,
-    transition: { duration: 0.36, ease: APPLE_EASE_ARTWORK },
+    transition: { duration: 0.32, ease: APPLE_EASE_ARTWORK },
   },
 };
 
 // ── Artwork Crossfade on Track Switch ──
 export const ARTWORK_CROSSFADE_TRANSITION: Transition = {
-  duration: 0.22,
+  duration: 0.24,
   ease: APPLE_EASE_ARTWORK,
 };
 
 // ── Pop-In Badge / Toast / Floating Pill ──
 export const POP_IN_VARIANTS: Variants = {
-  hidden: { opacity: 0, scale: 0.9, y: -8 },
+  hidden: { opacity: 0, scale: 0.94, y: -8 },
   visible: {
     opacity: 1,
     scale: 1,
     y: 0,
-    transition: { type: 'spring', stiffness: 460, damping: 30 },
+    transition: { duration: 0.24, ease: APPLE_EASE_MICRO },
   },
   exit: {
     opacity: 0,
-    scale: 0.92,
+    scale: 0.95,
     y: -6,
-    transition: { duration: 0.15, ease: APPLE_EASE_MICRO },
+    transition: { duration: 0.18, ease: APPLE_EASE_MICRO },
   },
 };

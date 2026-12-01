@@ -6,6 +6,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { TimelineSlider } from './TimelineSlider';
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
+import { getTrackLyrics } from '../../services/lyricsService';
 import { Track } from '../../types';
 import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { useTrackTheme } from '../../utils/colorExtractor';
@@ -33,6 +34,7 @@ import {
   ArrowDownToLine,
   Disc3,
   Loader2,
+  Search,
 } from 'lucide-react';
 
 interface ExpandedPlayerProps {
@@ -74,8 +76,11 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
 }) => {
   const { isRTL } = useTranslation();
   const [activeIdx, setActiveIdx] = useState(-1);
+  const [isFetchingLyrics, setIsFetchingLyrics] = useState(false);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const lyricsOffsetSec = usePlayerStore((state) => state.lyricsOffsetSec);
+  const setLyricsOffsetSec = usePlayerStore((state) => state.setLyricsOffsetSec);
 
   const synced = track.syncedLyrics && track.syncedLyrics.length > 0 ? track.syncedLyrics : null;
   const plain = track.lyrics || null;
@@ -85,13 +90,13 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
       setActiveIdx(-1);
       return;
     }
-    const initIdx = getActiveLyricIndex(synced, usePlayerStore.getState().currentTime);
+    const initIdx = getActiveLyricIndex(synced, usePlayerStore.getState().currentTime + lyricsOffsetSec + 0.12);
     setActiveIdx(initIdx);
     return usePlayerStore.subscribe((state) => {
-      const idx = getActiveLyricIndex(synced, state.currentTime);
+      const idx = getActiveLyricIndex(synced, state.currentTime + state.lyricsOffsetSec + 0.12);
       setActiveIdx((prev) => (prev !== idx ? idx : prev));
     });
-  }, [synced]);
+  }, [synced, lyricsOffsetSec]);
 
   useEffect(() => {
     if (activeLineRef.current && containerRef.current) {
@@ -102,14 +107,77 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
     }
   }, [activeIdx]);
 
+  const handleFetchLyrics = async () => {
+    if (isFetchingLyrics) return;
+    setIsFetchingLyrics(true);
+    try {
+      const res = await getTrackLyrics(track);
+      const store = usePlayerStore.getState();
+      if (res && (res.syncedLyrics?.length || res.plainLyrics)) {
+        await store.updateTrackMetadata(track.id, {
+          syncedLyrics: res.syncedLyrics,
+          lyrics: res.plainLyrics || track.lyrics,
+        });
+        store.addToast(isRTL ? 'تم جلب الكلمات المتزامنة بنجاح!' : 'Synced lyrics loaded!', undefined, 'success');
+      } else {
+        store.addToast(isRTL ? 'لم يتم العثور على كلمات لهذا المسار' : 'No lyrics found for this track', undefined, 'info');
+      }
+    } catch {
+      usePlayerStore.getState().addToast(isRTL ? 'تعذر جلب الكلمات حالياً' : 'Could not fetch lyrics', undefined, 'warning');
+    } finally {
+      setIsFetchingLyrics(false);
+    }
+  };
+
   return (
     <div
       ref={containerRef}
       className={`w-full h-full max-h-full overflow-y-auto no-scrollbar select-none ${
-        desktopMode ? 'px-5 py-6 space-y-3' : 'px-4 py-6 space-y-4'
+        desktopMode ? 'px-5 py-4 space-y-3' : 'px-4 py-4 space-y-4'
       }`}
       style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
     >
+      {/* Compact Lyrics Sync Controls */}
+      {(synced || plain) && (
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 py-1.5 px-2.5 rounded-xl bg-black/55 backdrop-blur-md border border-white/[0.08]">
+          <div className="flex items-center gap-1" dir="ltr">
+            <button
+              type="button"
+              onClick={() => setLyricsOffsetSec(lyricsOffsetSec - 0.25)}
+              className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 cursor-pointer"
+              title={isRTL ? 'تأخير الكلمات 0.25 ثانية' : 'Delay lyrics -0.25s'}
+            >
+              -0.25s
+            </button>
+            <button
+              type="button"
+              onClick={() => setLyricsOffsetSec(0)}
+              className="px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-[10px] font-mono text-[#1DB954] font-bold cursor-pointer tabular-nums"
+              title={isRTL ? 'إعادة ضبط التزامن' : 'Reset sync offset'}
+            >
+              {lyricsOffsetSec >= 0 ? `+${lyricsOffsetSec.toFixed(2)}s` : `${lyricsOffsetSec.toFixed(2)}s`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLyricsOffsetSec(lyricsOffsetSec + 0.25)}
+              className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 cursor-pointer"
+              title={isRTL ? 'تقديم الكلمات 0.25 ثانية' : 'Advance lyrics +0.25s'}
+            >
+              +0.25s
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={isFetchingLyrics}
+            onClick={handleFetchLyrics}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold text-zinc-200 cursor-pointer disabled:opacity-50"
+          >
+            {isFetchingLyrics ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3 text-[#1DB954]" />}
+            <span>{isRTL ? 'تحديث الكلمات' : 'Resync'}</span>
+          </button>
+        </div>
+      )}
+
       {synced ? (
         synced.map((line, idx) => {
           const isActive = idx === activeIdx;
@@ -132,7 +200,7 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
               dir={isArabic ? 'rtl' : 'ltr'}
             >
               <p
-                className={`font-sans tracking-tight transition-[color,opacity,transform] duration-200 leading-relaxed ${
+                className={`font-sans transition-[color,opacity,transform] duration-200 leading-relaxed ${
                   isActive
                     ? desktopMode
                       ? 'text-[23px] lg:text-[26px] font-black text-white'
@@ -166,10 +234,19 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
             </p>
             <p className="text-xs text-zinc-400 max-w-sm leading-relaxed">
               {isRTL
-                ? 'استمتع بجودة الصوت المحيطي أو انتقل إلى قائمة التشغيل التالية لضبط ترتيب أغانيك.'
-                : 'Enjoy studio audio fidelity or switch to Up Next to arrange your upcoming queue.'}
+                ? 'اضغط على جلب الكلمات للبحث التلقائي المتزامن أو استمر بالاستماع.'
+                : 'Tap Fetch Lyrics to search synced lyrics automatically or keep listening.'}
             </p>
           </div>
+          <button
+            type="button"
+            disabled={isFetchingLyrics}
+            onClick={handleFetchLyrics}
+            className="px-4 py-2 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold text-xs flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          >
+            {isFetchingLyrics ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+            <span>{isFetchingLyrics ? (isRTL ? 'جاري البحث...' : 'Searching...') : (isRTL ? 'جلب الكلمات المتزامنة' : 'Fetch Synced Lyrics')}</span>
+          </button>
           {desktopMode && (
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
               {onSwitchToQueue && (
@@ -610,7 +687,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
           initial={{ scale: 0.65, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.65, opacity: 0 }}
-          transition={{ type: 'spring', stiffness: 520, damping: 30 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 28 }}
           className="flex items-center justify-center"
         >
           {isPlaying ? (
@@ -891,7 +968,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   type="button"
                   data-testid="expanded-shuffle-btn"
                   whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     toggleShuffle();
@@ -914,7 +991,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   data-testid="expanded-prev-btn"
                   whileTap={{ scale: 0.86 }}
                   whileHover={{ scale: 1.05 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     previousTrack();
@@ -932,7 +1009,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   data-testid="expanded-play-pause-btn"
                   whileTap={{ scale: 0.91 }}
                   whileHover={{ scale: 1.04 }}
-                  transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 350, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('medium');
                     togglePlayPause();
@@ -951,7 +1028,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   data-testid="expanded-next-btn"
                   whileTap={{ scale: 0.86 }}
                   whileHover={{ scale: 1.05 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     nextTrack({ forceImmediate: true });
@@ -968,7 +1045,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   type="button"
                   data-testid="expanded-repeat-btn"
                   whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     cycleRepeat();
@@ -1008,7 +1085,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     {desktopContextTab === 'lyrics' && (
                       <motion.span
                         layoutId="expanded-desktop-tab"
-                        transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                        transition={{ type: 'spring', stiffness: 340, damping: 28 }}
                         className="absolute inset-0 rounded-full bg-white/[0.13] border border-white/[0.16] shadow-sm"
                       />
                     )}
@@ -1033,7 +1110,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     {desktopContextTab === 'queue' && (
                       <motion.span
                         layoutId="expanded-desktop-tab"
-                        transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                        transition={{ type: 'spring', stiffness: 340, damping: 28 }}
                         className="absolute inset-0 rounded-full bg-white/[0.13] border border-white/[0.16] shadow-sm"
                       />
                     )}
@@ -1134,7 +1211,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 data-testid="minimize-player-btn"
                 onPointerDown={(e) => e.stopPropagation()}
                 whileTap={{ scale: 0.88 }}
-                transition={{ type: 'spring', stiffness: 520, damping: 30 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                 onClick={handleClose}
                 className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full satin-metal-button text-white/95 flex items-center justify-center cursor-pointer"
                 aria-label="Collapse player"
@@ -1188,7 +1265,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 data-testid="more-options-btn"
                 onPointerDown={(e) => e.stopPropagation()}
                 whileTap={{ scale: 0.88 }}
-                transition={{ type: 'spring', stiffness: 520, damping: 30 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                 onClick={() => {
                   triggerHaptic('light');
                   setActionSheetOpen(true);
@@ -1380,7 +1457,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   type="button"
                   data-testid="expanded-shuffle-btn"
                   whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     toggleShuffle();
@@ -1400,7 +1477,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   type="button"
                   data-testid="expanded-prev-btn"
                   whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     previousTrack();
@@ -1416,7 +1493,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   type="button"
                   data-testid="expanded-play-pause-btn"
                   whileTap={{ scale: 0.9 }}
-                  transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 350, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('medium');
                     togglePlayPause();
@@ -1433,7 +1510,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   type="button"
                   data-testid="expanded-next-btn"
                   whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     nextTrack({ forceImmediate: true });
@@ -1448,7 +1525,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   type="button"
                   data-testid="expanded-repeat-btn"
                   whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     cycleRepeat();
@@ -1483,7 +1560,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   {activeCenterView === 'lyrics' && (
                     <motion.span
                       layoutId="expanded-mobile-dock"
-                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                      transition={{ type: 'spring', stiffness: 340, damping: 28, mass: 0.85 }}
                       className="absolute inset-0 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/25"
                     />
                   )}
@@ -1521,7 +1598,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   {activeCenterView === 'queue' && (
                     <motion.span
                       layoutId="expanded-mobile-dock"
-                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.8 }}
+                      transition={{ type: 'spring', stiffness: 340, damping: 28, mass: 0.85 }}
                       className="absolute inset-0 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/25"
                     />
                   )}

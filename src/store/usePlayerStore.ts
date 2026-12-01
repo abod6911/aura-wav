@@ -210,6 +210,8 @@ interface PlayerState {
   hapticFeedbackEnabled: boolean;
   reactiveVisualsEnabled: boolean;
   activeLoopRoll: null | '1/4' | '1/2' | '1';
+  lyricsOffsetSec: number;
+  setLyricsOffsetSec: (offset: number) => void;
 
   // YouTube Music Sleep Timer
   sleepTimerRemaining: number | null; // seconds countdown
@@ -453,11 +455,13 @@ export const resolveNextQueueTrack = async (state: {
   userQueue: Track[];
   queue: Track[];
   tracks: Track[];
+  catalogTracks?: Track[];
   shuffle: boolean;
   repeatMode: RepeatMode;
   smartAutoplay?: boolean;
 }): Promise<NextTrackResolution | null> => {
-  const { userQueue, queue, tracks, currentTrack, shuffle, repeatMode, smartAutoplay } = state;
+  const { userQueue, queue, tracks: rawTracks, catalogTracks, currentTrack, shuffle, repeatMode, smartAutoplay } = state;
+  const tracks = rawTracks.length > 0 ? rawTracks : (catalogTracks || []);
   if (!currentTrack) {
     if (tracks.length > 0) {
       const target = await resolveTrackAudioSource(tracks[0]);
@@ -591,10 +595,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       newState.currentTrack = { ...state.currentTrack, ...updates };
     }
     newState.tracks = state.tracks.map(mapTrack);
+    newState.catalogTracks = state.catalogTracks.map(mapTrack);
     newState.filteredTracks = state.filteredTracks.map(mapTrack);
     newState.queue = state.queue.map(mapTrack);
     newState.userQueue = state.userQueue.map(mapTrack);
-    
+    newState.history = state.history.map(mapTrack);
+
     set(newState);
   };
 
@@ -813,6 +819,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     analogWarmth: 0,
     karaokeMode: false,
     karaokeVocalLevel: 0.85,
+    lyricsOffsetSec: (typeof localStorage !== 'undefined' && parseFloat(localStorage.getItem('aura_lyrics_offset_sec') || '0')) || 0,
+    setLyricsOffsetSec: (offset: number) => {
+      const clamped = Math.max(-3, Math.min(3, Math.round(offset * 20) / 20));
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('aura_lyrics_offset_sec', String(clamped));
+        }
+      } catch {}
+      set({ lyricsOffsetSec: clamped });
+    },
     activeMoodFilter: null,
     reverbSpace: 'off' as ReverbSpace,
     hapticFeedbackEnabled: false,
@@ -1213,15 +1229,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         let savedEqGains: [number, number, number, number, number] | null = null;
         let savedEqPreset: string | null = null;
 
+        const resolvedCatalog = (fetchedCatalog && fetchedCatalog.length > 0) ? fetchedCatalog : getDefaultLibraryTracks();
+        const effectivePool = finalTracks.length > 0 ? finalTracks : resolvedCatalog;
+
         try {
           if (typeof localStorage !== 'undefined') {
             const savedLastTrackId = localStorage.getItem('aura_last_track_id');
             const savedLastPos = parseFloat(localStorage.getItem('aura_last_track_position') || '0');
             if (savedLastTrackId) {
-              initialTrack = finalTracks.find((t) => t.id === savedLastTrackId) || null;
+              initialTrack = effectivePool.find((t) => t.id === savedLastTrackId) || null;
             }
-            if (!initialTrack && finalTracks.length > 0) {
-              initialTrack = finalTracks[0];
+            if (!initialTrack && effectivePool.length > 0) {
+              initialTrack = effectivePool[0];
             }
             if (initialTrack && !isNaN(savedLastPos) && savedLastPos > 0) {
               initialTime = Math.min(initialTrack.duration || 180, savedLastPos);
@@ -1253,7 +1272,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
         set({
           tracks: finalTracks,
-          catalogTracks: (fetchedCatalog && fetchedCatalog.length > 0) ? fetchedCatalog : getDefaultLibraryTracks(),
+          catalogTracks: resolvedCatalog,
           filteredTracks: finalTracks,
           favorites: favIds,
           playlists: playlists || [],
@@ -1275,7 +1294,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
                 currentTrack: initialTrack,
                 currentTime: initialTime,
                 duration: initialTrack.duration || 180,
-                queue: finalTracks,
+                queue: effectivePool,
                 isPlaying: false,
                 playbackState: 'paused' as PlaybackState,
               }
@@ -1613,21 +1632,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       // Smart queue reference: only change queue if different
+      const availablePool = state.tracks.length > 0 ? state.tracks : state.catalogTracks;
       let updatedQueue = state.queue;
       if (newQueue && newQueue.length > 0) {
         if (state.queue.length !== newQueue.length || state.queue[0]?.id !== newQueue[0]?.id) {
           updatedQueue = newQueue;
         }
       } else if (updatedQueue.length === 0) {
-        updatedQueue = state.tracks;
+        updatedQueue = availablePool;
       }
 
       updateMediaSession(playableTrack, true, getMediaSessionCallbacks(get));
 
-      // IMMEDIATE UI STATE UPDATE: gives 0ms instant feedback on mobile tap
+      // IMMEDIATE UI STATE UPDATE: gives 0ms instant feedback on mobile tap & updates Recently Played history
       set({
         currentTrack: playableTrack,
         queue: updatedQueue,
+        history: pushTrackToHistory(get().history, playableTrack),
         currentTime: 0,
         duration: playableTrack.duration || 0,
         playbackState: 'buffering',
@@ -1837,9 +1858,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     togglePlayPause: async () => {
       triggerHaptic('medium');
       djAudioEngine.primeDecks();
-      const { isPlaying, currentTrack, tracks, playbackState } = get();
-      if (!currentTrack && tracks.length > 0) {
-        get().playTrack(tracks[0]);
+      const { isPlaying, currentTrack, tracks, catalogTracks, playbackState } = get();
+      const effectivePool = tracks.length > 0 ? tracks : catalogTracks;
+      if (!currentTrack && effectivePool.length > 0) {
+        get().playTrack(effectivePool[0], effectivePool);
         return;
       }
       if (!currentTrack) return;
@@ -1887,8 +1909,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       djAudioEngine.primeDecks();
       const state = get();
       const { currentTrack, automixEnabled, isPlaying, automixStyle } = state;
+      const effectivePool = state.tracks.length > 0 ? state.tracks : state.catalogTracks;
       if (!currentTrack) {
-        if (state.tracks.length > 0) get().playTrack(state.tracks[0]);
+        if (effectivePool.length > 0) get().playTrack(effectivePool[0], effectivePool);
         return;
       }
 
@@ -1972,7 +1995,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
-      const effectiveQueue = queue.length > 0 ? queue : get().tracks;
+      const effectivePool = get().tracks.length > 0 ? get().tracks : get().catalogTracks;
+      const effectiveQueue = queue.length > 0 ? queue : effectivePool;
       const currentIndex = effectiveQueue.findIndex((t) => t.id === currentTrack.id);
       if (currentIndex > 0) {
         const rawPrev = effectiveQueue[currentIndex - 1];
@@ -2578,9 +2602,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     startSongRadio: (track: Track) => {
-      const { tracks, history, playTrack, addToast } = get();
+      const { tracks, catalogTracks, history, playTrack, addToast } = get();
+      const effectivePool = tracks.length > 0 ? tracks : catalogTracks;
       const historyIds = history.map((t) => t.id);
-      const radioQueue = buildSongRadioQueue(track, tracks, historyIds);
+      const radioQueue = buildSongRadioQueue(track, effectivePool, historyIds);
       playTrack(radioQueue[0], radioQueue);
       addToast(`تم بدء راديو ${track.title} — ${radioQueue.length} مساراً متناغماً`, undefined, 'success');
       const main = document.querySelector('main');
@@ -3503,8 +3528,9 @@ function getMediaSessionCallbacks(get: () => PlayerState) {
       const state = get();
       djAudioEngine.primeDecks();
       if (!state.currentTrack) {
-        if (state.tracks.length > 0) {
-          await state.playTrack(state.tracks[0]);
+        const effectivePool = state.tracks.length > 0 ? state.tracks : state.catalogTracks;
+        if (effectivePool.length > 0) {
+          await state.playTrack(effectivePool[0], effectivePool);
         }
         return;
       }

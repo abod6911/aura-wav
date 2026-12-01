@@ -28,7 +28,9 @@ import { VIEW_HERO_VARIANTS } from '../../utils/motion';
 
 export const SmartMixView: React.FC = () => {
   const { isRTL } = useTranslation();
-  const tracks = usePlayerStore((state) => state.tracks);
+  const rawTracks = usePlayerStore((state) => state.tracks);
+  const catalogTracks = usePlayerStore((state) => state.catalogTracks);
+  const tracks = useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
   const selectedMixId = usePlayerStore((state) => state.selectedMixId);
   const favorites = usePlayerStore((state) => state.favorites);
   const playStatsMap = usePlayerStore((state) => state.playStatsMap);

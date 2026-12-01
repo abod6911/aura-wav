@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useState, useRef, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { TAB_TRANSITION_VARIANTS } from './utils/motion';
 import { usePlayerStore } from './store/usePlayerStore';
 import { AtmosphereBackground } from './components/AtmosphereBackground';
 import { Sidebar } from './components/Sidebar';
@@ -589,31 +588,22 @@ export function App() {
             </div>
           ) : (
             <div className="flex-1 w-full min-w-0">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={activeTab}
-                  variants={TAB_TRANSITION_VARIANTS}
-                  initial="initial"
-                  animate="animate"
-                  exit="exit"
-                  className="w-full"
-                >
-                  {activeTab === 'home' && <SpotifyHomeView onOpenImport={() => setIsImportModalOpen(true)} />}
-                  {activeTab === 'search' && <InfiniteSearchView />}
-                  {activeTab === 'library' && <TrackList onOpenImport={() => setIsImportModalOpen(true)} />}
-                  {activeTab === 'favorites' && (
-                    <FavoritesView
-                      onOpenImport={() => setIsImportModalOpen(true)}
-                      onExplore={() => usePlayerStore.getState().setActiveTab('search')}
-                    />
-                  )}
-                  {activeTab === 'playlists' && <PlaylistsView />}
-                  {activeTab === 'artist' && <ArtistView />}
-                  {activeTab === 'album' && <AlbumView />}
-                  {activeTab === 'genre' && <GenreView />}
-                  {activeTab === 'smart_mix' && <SmartMixView />}
-                </motion.div>
-              </AnimatePresence>
+              <div key={activeTab} className="w-full animate-view-enter">
+                {activeTab === 'home' && <SpotifyHomeView onOpenImport={() => setIsImportModalOpen(true)} />}
+                {activeTab === 'search' && <InfiniteSearchView />}
+                {activeTab === 'library' && <TrackList onOpenImport={() => setIsImportModalOpen(true)} />}
+                {activeTab === 'favorites' && (
+                  <FavoritesView
+                    onOpenImport={() => setIsImportModalOpen(true)}
+                    onExplore={() => usePlayerStore.getState().setActiveTab('search')}
+                  />
+                )}
+                {activeTab === 'playlists' && <PlaylistsView />}
+                {activeTab === 'artist' && <ArtistView />}
+                {activeTab === 'album' && <AlbumView />}
+                {activeTab === 'genre' && <GenreView />}
+                {activeTab === 'smart_mix' && <SmartMixView />}
+              </div>
             </div>
           )}
         </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { authService, AuthUser, SavedAccount } from '../services/authService';
+import { isSupabaseConfigured } from '../lib/supabase';
 import {
   X,
   FolderPlus,
@@ -410,6 +411,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                             {isRTL ? 'تعديل' : 'Edit'}
                           </button>
                         )}
+                      </div>
+
+                      {/* Database Sync Status */}
+                      <div className="px-4 py-2.5 flex items-center justify-between gap-2 bg-white/[0.015]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              isSupabaseConfigured() ? 'bg-[#1DB954]' : 'bg-amber-400'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">
+                              {isSupabaseConfigured()
+                                ? isRTL
+                                  ? 'حفظ سحابي متصل بقاعدة البيانات'
+                                  : 'Cloud Database Sync Connected'
+                                : isRTL
+                                ? 'حفظ محلي على هذا المتصفح فقط'
+                                : 'Local Browser Storage Only'}
+                            </p>
+                            {!isSupabaseConfigured() && (
+                              <p className="text-[10.5px] text-zinc-400 truncate">
+                                {isRTL
+                                  ? 'أضف مفاتيح Supabase في .env للمزامنة بين الأجهزة'
+                                  : 'Add Supabase keys in .env to sync across devices'}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <Database className={`w-3.5 h-3.5 shrink-0 ${isSupabaseConfigured() ? 'text-[#1DB954]' : 'text-amber-400'}`} />
                       </div>
 
                       {/* Saved Accounts Quick Switch */}

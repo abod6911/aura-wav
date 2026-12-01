@@ -135,12 +135,18 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
 
       {/* 2. Bottom Library Panel */}
       <div className="bg-[#121212] rounded-xl flex-1 flex flex-col min-h-0 overflow-hidden">
-        {/* Library Header */}
+        {/* Library Header (Clickable to open Library Folders view) */}
         <div className="px-4 pt-3.5 pb-2 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5 text-[#B3B3B3] hover:text-white transition-colors">
-            <Library className="w-5 h-5 shrink-0" />
+          <button
+            type="button"
+            onClick={() => navigateTo({ tab: 'library' })}
+            className={`flex items-center gap-2.5 transition-colors cursor-pointer ${
+              activeTab === 'library' ? 'text-white' : 'text-[#B3B3B3] hover:text-white'
+            }`}
+          >
+            <Library className={`w-5 h-5 shrink-0 ${activeTab === 'library' ? 'text-[#1DB954]' : ''}`} />
             <span className="text-sm font-bold">{isRTL ? 'مكتبتك' : 'Your Library'}</span>
-          </div>
+          </button>
           <button
             onClick={handleCreatePlaylist}
             title={isRTL ? 'إنشاء قائمة تشغيل' : 'Create playlist'}

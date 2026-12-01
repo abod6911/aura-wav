@@ -105,8 +105,8 @@ export const PlayerBar: React.FC = () => {
         <div className="min-w-0 flex-1 overflow-hidden">
           <motion.div
             key={currentTrack?.id || 'empty-title'}
-            initial={{ opacity: 0.65, x: isRTL ? -8 : 8 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0.72, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={ARTWORK_CROSSFADE_TRANSITION}
           >
             <h4

@@ -229,10 +229,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
 
   return (
     <motion.div
-      initial={{ y: 54, opacity: 0, scale: 0.96 }}
-      animate={{ y: 0, x: dragX, opacity: 1, scale: 1 }}
-      exit={{ y: 54, opacity: 0, scale: 0.96 }}
-      transition={dragX === 0 ? LUXURY_SPRING : { duration: 0 }}
+      initial={{ y: 40, opacity: 0 }}
+      animate={{ y: 0, x: dragX, opacity: 1 }}
+      exit={{ y: 40, opacity: 0 }}
+      transition={dragX === 0 ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] } : { duration: 0 }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -246,15 +246,15 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       dir={dir}
       onClick={handleExpand}
     >
-      {/* 1. Artwork (42x42 rounded-lg — 0ms crisp cross-dissolve on track change) */}
+      {/* 1. Artwork (42x42 rounded-lg — calm cross-dissolve on track change) */}
       <div className="relative w-[42px] h-[42px] min-w-[42px] min-h-[42px] rounded-lg overflow-hidden shrink-0 bg-black/60 border border-white/10 shadow-md aspect-square">
         <motion.img
           key={currentTrack.id}
           src={getOptimizedCoverUrl(currentTrack.coverUrl || currentTrack.artworkUrl, 'thumb')}
           alt={currentTrack.title}
-          initial={{ opacity: 0.72, scale: 0.96 }}
+          initial={{ opacity: 0.72, scale: 0.97 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           className="w-full h-full object-cover shrink-0 select-none pointer-events-none"
           onError={(e) => {
             const img = e.currentTarget as HTMLImageElement;
@@ -271,13 +271,13 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         />
       </div>
 
-      {/* 2. Track Title & Artist (0ms instant update with silky slide settle — no waiting blank gap!) */}
+      {/* 2. Track Title & Artist (Calm vertical settle — consistent in RTL & LTR) */}
       <div className="flex-1 min-w-0 overflow-hidden">
         <motion.div
           key={currentTrack.id}
-          initial={{ opacity: 0.75, x: isRTL ? -6 : 6 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0.75, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
         >
           <h4
             dir="auto"
@@ -320,7 +320,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
               initial={{ scale: 0.65, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.65, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 520, damping: 30 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
               className="flex items-center justify-center"
             >
               {isPlaying ? (

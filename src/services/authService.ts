@@ -217,7 +217,26 @@ class AuthService {
         });
 
         if (!error && data.user) {
-          const user = this.mapSupabaseUser(data.user);
+          let user = this.mapSupabaseUser(data.user);
+          // Fetch/sync profile from Postgres user_profiles table
+          try {
+            const { data: prof } = await supabaseClient
+              .from('user_profiles')
+              .select('name, avatar_url')
+              .eq('id', data.user.id)
+              .maybeSingle();
+            if (prof?.name) {
+              user = { ...user, name: prof.name, avatarUrl: prof.avatar_url || user.avatarUrl };
+            } else {
+              await supabaseClient.from('user_profiles').upsert({
+                id: user.id,
+                email: user.email,
+                name: user.name,
+                avatar_url: user.avatarUrl || null,
+                updated_at: new Date().toISOString(),
+              });
+            }
+          } catch {}
           await this.upsertVaultCredential({
             id: user.id,
             email: user.email,
@@ -337,14 +356,25 @@ class AuthService {
             avatarUrl: user.avatarUrl,
             createdAt: user.createdAt,
           });
-          if (!data.session) {
-            // Email confirmation may be required on Supabase; still persist account locally so user isn't blocked
+          if (data.session) {
+            try {
+              await supabaseClient.from('user_profiles').upsert({
+                id: user.id,
+                email: user.email,
+                name: user.name,
+                avatar_url: user.avatarUrl || null,
+                updated_at: new Date().toISOString(),
+              });
+            } catch {}
             this.setCurrentUser(user);
+            userSyncService.triggerFullSync(user.id).catch(() => {});
             return { user, error: null };
           }
-          this.setCurrentUser(user);
-          userSyncService.triggerFullSync(user.id).catch(() => {});
-          return { user, error: null };
+          // Email confirmation required on Supabase: inform user clearly instead of silent local-only state
+          return {
+            user: null,
+            error: 'تم إنشاء حسابك في قاعدة البيانات! يرجى تأكيد بريدك الإلكتروني عبر الرابط المرسل إليك ثم تسجيل الدخول.',
+          };
         } else if (error) {
           console.warn('[AuthService] Supabase signup error:', error.message);
           let msg = error.message;
@@ -502,6 +532,13 @@ class AuthService {
       try {
         await supabaseClient.auth.updateUser({
           data: { name: cleanName, full_name: cleanName, avatar_url: updatedUser.avatarUrl },
+        });
+        await supabaseClient.from('user_profiles').upsert({
+          id: cur.id,
+          email: cur.email,
+          name: cleanName,
+          avatar_url: updatedUser.avatarUrl || null,
+          updated_at: new Date().toISOString(),
         });
       } catch {}
     }

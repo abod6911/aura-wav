@@ -72,22 +72,18 @@ export const MobileNavDock: React.FC<MobileNavDockProps> = () => {
             role="tab"
           >
             {isActive && (
-              <motion.span
-                layoutId="mobile-nav-active-bar"
-                transition={LUXURY_SPRING}
-                className="absolute top-0 w-7 h-[3px] rounded-b-full bg-[#1DB954] shadow-[0_0_10px_rgba(29,185,84,0.85)]"
+              <span
+                className="absolute top-0 w-7 h-[3px] rounded-b-full bg-[#1DB954] shadow-[0_0_10px_rgba(29,185,84,0.85)] transition-opacity duration-150"
               />
             )}
             <motion.div
-              animate={{ scale: isActive ? 1.12 : 1, y: isActive ? -1 : 0 }}
+              animate={{ scale: isActive ? 1.08 : 1, y: isActive ? -1 : 0 }}
               transition={LUXURY_SPRING}
               className="relative px-3 py-0.5 rounded-full"
             >
               {isActive && (
-                <motion.span
-                  layoutId="mobile-nav-active-bg"
-                  transition={LUXURY_SPRING}
-                  className="absolute inset-0 rounded-full bg-[#1DB954]/14 border border-[#1DB954]/25"
+                <span
+                  className="absolute inset-0 rounded-full bg-[#1DB954]/14 border border-[#1DB954]/25 transition-opacity duration-150"
                 />
               )}
               <Icon
@@ -98,7 +94,7 @@ export const MobileNavDock: React.FC<MobileNavDockProps> = () => {
               />
             </motion.div>
             <span
-              className={`text-[10.5px] tracking-tight transition-colors duration-150 leading-none ${
+              className={`text-[10.5px] transition-colors duration-150 leading-none ${
                 isActive ? 'text-[#1DB954] font-bold' : 'text-[#A1A1AA] font-medium'
               }`}
             >

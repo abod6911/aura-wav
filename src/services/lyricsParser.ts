@@ -9,7 +9,7 @@ export function parseLRC(lrcText: string): LyricLine[] {
 
   const lines = lrcText.split(/\r?\n/);
   const result: LyricLine[] = [];
-  const timeRegex = /\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\]/g;
+  const timeRegex = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -41,33 +41,45 @@ export function parseLRC(lrcText: string): LyricLine[] {
 }
 
 /**
- * Finds the index of the current active lyric based on playback time
+ * Binary-search active lyric index for O(log n) 60-120fps precision
  */
 export function getActiveLyricIndex(lyrics: LyricLine[], currentTime: number): number {
   if (!lyrics || lyrics.length === 0) return -1;
+  if (currentTime < lyrics[0].time) return -1;
 
-  let activeIndex = -1;
-  for (let i = 0; i < lyrics.length; i++) {
-    if (currentTime >= lyrics[i].time) {
-      activeIndex = i;
+  let lo = 0;
+  let hi = lyrics.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lyrics[mid].time <= currentTime) {
+      ans = mid;
+      lo = mid + 1;
     } else {
-      break;
+      hi = mid - 1;
     }
   }
-
-  return activeIndex;
+  return ans;
 }
 
 /**
- * Clean track title and artist from tags like "(feat. X)", "[Remastered]", etc.
+ * Clean track title and artist from track numbers, "(feat. X)", "[Remastered]", and Arabic diacritics
  * to maximize LRCLIB API match rate.
  */
 function cleanSongSearchString(str: string): string {
-  return str
-    .replace(/\s*[([](?:feat|with|remastered|bonus|version|slowed|sped up|remix).*?[)\]]/gi, '')
-    .replace(/[^\w\s\u0600-\u06FF]/gi, ' ')
+  return (str || '')
+    .replace(/^\d+\s*[-_.]\s*/, '')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/\s*[([](?:feat|ft|with|remastered|bonus|version|explicit|radio edit|slowed|sped up|remix|official|audio|video).*?[)\]]/gi, '')
+    .replace(/\s*[-–]\s*(?:remastered|bonus track|radio edit|single version|explicit).*$/gi, '')
+    .replace(/\b(?:feat\.?|ft\.?)\s+.*$/i, '')
+    .replace(/[^\w\s\u0600-\u06FF']/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function primaryArtistName(str: string): string {
+  return cleanSongSearchString((str || '').split(/,|&|\band\b|\bfeat\b|\bft\b/i)[0] || str);
 }
 
 /**
@@ -80,7 +92,7 @@ export async function fetchLyricsOnline(
 ): Promise<{ syncedLyrics?: LyricLine[]; plainLyrics?: string } | null> {
   try {
     const cleanTitle = cleanSongSearchString(title);
-    const cleanArtist = cleanSongSearchString(artist);
+    const cleanArtist = primaryArtistName(artist);
 
     // Try exact search first
     const params = new URLSearchParams({
@@ -91,11 +103,7 @@ export async function fetchLyricsOnline(
       params.append('duration', Math.round(duration).toString());
     }
 
-    const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`, {
-      headers: {
-        'User-Agent': 'AURA.WAV Music Player v1.0 (https://github.com/aura-wav)',
-      },
-    });
+    const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
 
     if (res.ok) {
       const data = await res.json();
@@ -104,33 +112,33 @@ export async function fetchLyricsOnline(
           syncedLyrics: parseLRC(data.syncedLyrics),
           plainLyrics: data.plainLyrics,
         };
-      } else if (data.plainLyrics) {
-        return { plainLyrics: data.plainLyrics };
       }
     }
 
-    // Try fallback search query
+    // Scored search fallback (prefers results that actually have syncedLyrics & closest duration)
     const searchRes = await fetch(
-      `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`)}`
+      `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim())}`
     );
     if (searchRes.ok) {
       const results = await searchRes.json();
       if (Array.isArray(results) && results.length > 0) {
-        const best = results[0];
-        if (best.syncedLyrics) {
+        const bestSynced =
+          results.find((r: any) => r?.syncedLyrics && (!duration || !r.duration || Math.abs(r.duration - duration) <= 12)) ||
+          results.find((r: any) => r?.syncedLyrics) ||
+          results[0];
+        if (bestSynced?.syncedLyrics) {
           return {
-            syncedLyrics: parseLRC(best.syncedLyrics),
-            plainLyrics: best.plainLyrics,
+            syncedLyrics: parseLRC(bestSynced.syncedLyrics),
+            plainLyrics: bestSynced.plainLyrics,
           };
-        } else if (best.plainLyrics) {
-          return { plainLyrics: best.plainLyrics };
+        } else if (bestSynced?.plainLyrics) {
+          return { plainLyrics: bestSynced.plainLyrics };
         }
       }
     }
 
     return null;
-  } catch (_err) {
-    // Quietly fail offline or if network is blocked
+  } catch {
     return null;
   }
 }

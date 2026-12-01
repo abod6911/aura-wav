@@ -13,7 +13,9 @@ import { LUXURY_SPRING, VIEW_HERO_VARIANTS } from '../../utils/motion';
 
 export const ArtistView: React.FC = () => {
   const { isRTL } = useTranslation();
-  const tracks = usePlayerStore((state) => state.tracks);
+  const rawTracks = usePlayerStore((state) => state.tracks);
+  const catalogTracks = usePlayerStore((state) => state.catalogTracks);
+  const tracks = useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
   const selectedArtistName = usePlayerStore((state) => state.selectedArtistName);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);

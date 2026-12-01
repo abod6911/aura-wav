@@ -38,7 +38,9 @@ export const SpotlightCommandModal: React.FC = () => {
   const { t, isRTL, dir } = useTranslation();
   const isSpotlightOpen = usePlayerStore((state) => state.isSpotlightOpen);
   const setSpotlightOpen = usePlayerStore((state) => state.setSpotlightOpen);
-  const tracks = usePlayerStore((state) => state.tracks);
+  const rawTracks = usePlayerStore((state) => state.tracks);
+  const catalogTracks = usePlayerStore((state) => state.catalogTracks);
+  const tracks = React.useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
   const playTrack = usePlayerStore((state) => state.playTrack);
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle);
   const setKaraokeMode = usePlayerStore((state) => state.setKaraokeMode);

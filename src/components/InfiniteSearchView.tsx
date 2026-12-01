@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useTransition, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
-import { LUXURY_SPRING, STAGGER_CONTAINER, STAGGER_ITEM } from '../utils/motion';
+import { LUXURY_SPRING } from '../utils/motion';
 import { useTranslation } from '../i18n/useTranslation';
 import { searchWorldwideMusic, SearchResultsCategorized } from '../services/streamingEngine';
 import { Search, Play, Pause, X, CheckCircle2, Loader2 } from 'lucide-react';
@@ -217,18 +217,11 @@ export const InfiniteSearchView: React.FC = () => {
               {isRTL ? 'استكشف الأنواع والموسيقى' : 'Browse Categories & Genres'}
             </h2>
           </div>
-          <motion.div
-            variants={STAGGER_CONTAINER}
-            initial="initial"
-            animate="animate"
-            className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3.5"
-          >
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3.5">
             {genreStats.map((g) => (
               <motion.div
                 key={g.name}
-                variants={STAGGER_ITEM}
-                whileTap={{ scale: 0.95 }}
-                whileHover={{ y: -2, scale: 1.015 }}
+                whileTap={{ scale: 0.96 }}
                 transition={LUXURY_SPRING}
                 onClick={() => openGenre(g.query)}
                 className={`h-32 sm:h-36 rounded-2xl p-3 sm:p-4 bg-gradient-to-br ${g.gradient} border border-white/20 cursor-pointer shadow-lg relative overflow-hidden flex flex-col justify-between group select-none`}
@@ -262,7 +255,7 @@ export const InfiniteSearchView: React.FC = () => {
                 </div>
               </motion.div>
             ))}
-          </motion.div>
+          </div>
         </div>
       )}
 
@@ -321,8 +314,8 @@ export const InfiniteSearchView: React.FC = () => {
                       <span className="text-[9px] sm:text-[10px] px-2 py-0.5 rounded-full font-bold bg-[#1DB954]/15 text-[#1DB954] border border-[#1DB954]/30 flex items-center gap-1 shrink-0">
                         <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                         {results.topResult.source === 'local'
-                          ? (isRTL ? 'استوديو • HQ' : 'Studio Master • HQ')
-                          : (isRTL ? 'مسار كامل • HD' : 'Full Track • HD')}
+                          ? (isRTL ? 'استوديو • كامل' : 'Studio Master')
+                          : (isRTL ? 'بث سحابي • HD' : 'Cloud Stream')}
                       </span>
                     </div>
                     <h2 className="text-sm sm:text-xl font-black text-white truncate group-hover:text-[#1DB954] transition-colors leading-tight">

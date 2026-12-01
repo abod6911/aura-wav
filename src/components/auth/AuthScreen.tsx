@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { authService, AuthUser, SavedAccount } from '../../services/authService';
+import { isSupabaseConfigured } from '../../lib/supabase';
 import { triggerHaptic } from '../../utils/haptics';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Lock, Mail, User, ArrowRight, Loader2, Disc3, Trash2, Plus, ChevronRight } from 'lucide-react';
@@ -161,6 +162,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
         <p className="text-xs text-zinc-400 font-medium mt-0.5">
           {isRTL ? 'مشغل الموسيقى الشخصي' : 'Personal Audio Player'}
         </p>
+        <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] text-[10.5px] font-medium">
+          <span className={`w-1.5 h-1.5 rounded-full ${isSupabaseConfigured() ? 'bg-[#1DB954]' : 'bg-amber-400'}`} />
+          <span className={isSupabaseConfigured() ? 'text-emerald-300' : 'text-zinc-400'}>
+            {isSupabaseConfigured()
+              ? (isRTL ? 'مرتبط بقاعدة البيانات السحابية (Supabase)' : 'Cloud Database Connected')
+              : (isRTL ? 'حفظ محلي على هذا المتصفح (بانتظار ربط Supabase)' : 'Local Browser Storage (No DB Keys)')}
+          </span>
+        </div>
       </div>
 
       {/* Center Content: Saved Accounts OR Form */}

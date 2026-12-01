@@ -122,10 +122,15 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
             return ltTitle.includes(itTitle) || itTitle.includes(ltTitle);
           });
 
-          // If local master exists, play the local studio file!
-          // Otherwise route through full-length /api/stream endpoint!
-          const streamAudioUrl = matchedLocal?.audioUrl ||
-            `/api/stream?query=${encodeURIComponent(`${trackArtist} - ${trackTitle}`)}&dur=${item.trackTimeMillis || 210000}&preview=${encodeURIComponent(item.previewUrl || '')}`;
+          // If local/cloud catalog master exists (with valid http or local url), play it!
+          // Otherwise route through stream resolver (with previewUrl preserved for instant fallback)
+          const hasValidCatalogAudio = Boolean(
+            matchedLocal?.audioUrl &&
+            (matchedLocal.audioUrl.startsWith('http') || matchedLocal.audioUrl.startsWith('/songs/'))
+          );
+          const streamAudioUrl = hasValidCatalogAudio
+            ? matchedLocal!.audioUrl!
+            : `/api/stream?query=${encodeURIComponent(`${trackArtist} - ${trackTitle}`)}&dur=${item.trackTimeMillis || 210000}&preview=${encodeURIComponent(item.previewUrl || '')}`;
 
           onlineSongs.push({
             id: matchedLocal ? matchedLocal.id : `online-${item.trackId || Math.random().toString(36).substring(2, 9)}`,
@@ -249,6 +254,12 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     window.location.hostname === '127.0.0.1' ||
     window.location.hostname.startsWith('192.168.')
   );
+  const apiBase = ((import.meta as any).env?.VITE_STREAM_API_BASE as string | undefined)?.replace(/\/$/, '') || '';
+  const hasBackendStreamApi = Boolean(
+    apiBase ||
+    isLocalHost ||
+    (typeof window !== 'undefined' && !window.location.hostname.endsWith('github.io'))
+  );
 
   // 2. Local /songs/ path ONLY on localhost (production hosts do not host static songs)
   if (isLocalHost && track.audioUrl && track.audioUrl.startsWith('/songs/')) {
@@ -267,10 +278,20 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     }
   }
 
-  // 3. Check if track matches catalog item (on localhost only)
-  if (isLocalHost) {
-    const catItem = resolveCatalogTrackItem(track.fileName, track.title, track.artist, track.trackNumber);
-    if (catItem && catItem.audioUrl) {
+  // 3. Check if track matches cloud/local catalog item (works on ALL hosts for https:// URLs!)
+  const catItem = resolveCatalogTrackItem(track.fileName, track.title, track.artist, track.trackNumber);
+  if (catItem && catItem.audioUrl) {
+    if (catItem.audioUrl.startsWith('http')) {
+      const info: ResolvedStreamInfo = {
+        url: catItem.audioUrl,
+        duration: catItem.durationSecs || track.duration,
+        source: 'external',
+        isPreview: false,
+      };
+      resolvedStreamCache.set(cacheKey, info);
+      return info;
+    }
+    if (isLocalHost) {
       const info: ResolvedStreamInfo = {
         url: catItem.audioUrl,
         duration: catItem.durationSecs || track.duration,
@@ -302,7 +323,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     return info;
   }
 
-  // 5. Query /api/stream with clean artist and title
+  // 5. Clean search terms for worldwide full-track resolution
   const cleanTitle = (track.title || '')
     .replace(/^\d+\s*[-_.]\s*/, '')
     .replace(/\(.*?\)/g, '')
@@ -320,45 +341,132 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
   const fullStreamQuery = `${cleanArtist} ${cleanTitle}`.trim();
   const previewParam = track.previewUrl || (isItunesPreview ? track.audioUrl : '') || '';
 
-  const apiUrl = `/api/stream?query=${encodeURIComponent(fullStreamQuery)}&preview=${encodeURIComponent(previewParam || '')}&format=json`;
+  // 5A. Query backend /api/stream if hosted on Vercel, localhost, or custom VITE_STREAM_API_BASE
+  if (hasBackendStreamApi) {
+    const apiUrl = `${apiBase}/api/stream?query=${encodeURIComponent(fullStreamQuery)}&preview=${encodeURIComponent(previewParam || '')}&format=json`;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5500);
+      const res = await fetch(apiUrl, { signal: controller.signal });
+      clearTimeout(timer);
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6000);
-    const res = await fetch(apiUrl, { signal: controller.signal });
-    clearTimeout(timer);
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data.success && data.url) {
-        const info: ResolvedStreamInfo = {
-          url: data.url,
-          duration: data.duration || track.duration,
-          source: (data.source as any) || (data.isPreview ? 'itunes-preview' : 'soundcloud-cdn'),
-          isPreview: !!data.isPreview,
-        };
-        if (info.duration && info.duration > 30) {
-          track.duration = info.duration;
+      if (res.ok) {
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          if (data.success && data.url) {
+            const info: ResolvedStreamInfo = {
+              url: data.url,
+              duration: data.duration || track.duration,
+              source: (data.source as any) || (data.isPreview ? 'itunes-preview' : 'soundcloud-cdn'),
+              isPreview: !!data.isPreview,
+            };
+            if (info.duration && info.duration > 30) {
+              track.duration = info.duration;
+            }
+            track.isPreview = info.isPreview;
+            resolvedStreamCache.set(cacheKey, info);
+            return info;
+          }
         }
-        track.isPreview = info.isPreview;
+      }
+    } catch (err) {
+      console.warn('[resolvePlayableStream] API stream resolution error:', err);
+    }
+  }
+
+  // 5B. Browser-direct full-track fallback (CORS-safe, works on GitHub Pages with no backend!)
+  // Try Audius Open Network first, then Archive.org public audio
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const audRes = await fetch(
+      `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(fullStreamQuery)}&app_name=AURA_WAV`,
+      { signal: ctrl.signal }
+    );
+    clearTimeout(timer);
+    if (audRes.ok) {
+      const audJson = await audRes.json();
+      const tracksList = audJson?.data || [];
+      const normTitle = cleanStr(cleanTitle);
+      const match = tracksList.find((item: any) => {
+        const itTitle = cleanStr(item?.title || '');
+        const itDur = Number(item?.duration || 0);
+        return item?.is_streamable !== false && itDur > 60 && (itTitle.includes(normTitle) || normTitle.includes(itTitle));
+      });
+      if (match?.id) {
+        const info: ResolvedStreamInfo = {
+          url: `https://discoveryprovider.audius.co/v1/tracks/${match.id}/stream?app_name=AURA_WAV`,
+          duration: Math.round(match.duration || track.duration || 210),
+          source: 'external',
+          isPreview: false,
+        };
+        track.isPreview = false;
         resolvedStreamCache.set(cacheKey, info);
         return info;
       }
     }
-  } catch (err) {
-    console.warn('[resolvePlayableStream] API stream resolution error:', err);
+  } catch {}
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const arcRes = await fetch(
+      `https://archive.org/advancedsearch.php?q=${encodeURIComponent(`${fullStreamQuery} mediatype:audio`)}&fl[]=identifier,title&rows=2&page=1&output=json`,
+      { signal: ctrl.signal }
+    );
+    clearTimeout(timer);
+    if (arcRes.ok) {
+      const arcJson = await arcRes.json();
+      const docs = arcJson?.response?.docs || [];
+      for (const doc of docs) {
+        if (!doc?.identifier) continue;
+        const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`);
+        if (!metaRes.ok) continue;
+        const metaJson = await metaRes.json();
+        const files = metaJson?.result || [];
+        const mp3 = files.find((f: any) => typeof f?.name === 'string' && f.name.toLowerCase().endsWith('.mp3') && Number(f.size || 0) > 500000);
+        if (mp3?.name) {
+          const info: ResolvedStreamInfo = {
+            url: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3.name)}`,
+            duration: Math.round(parseFloat(mp3.length || '210')),
+            source: 'archive-org',
+            isPreview: false,
+          };
+          track.isPreview = false;
+          resolvedStreamCache.set(cacheKey, info);
+          return info;
+        }
+      }
+    }
+  } catch {}
+
+  // 6. Official iTunes AAC preview fallback (never emit broken /api/stream on static GitHub Pages)
+  if (previewParam) {
+    const previewInfo: ResolvedStreamInfo = {
+      url: previewParam,
+      duration: 30,
+      source: 'itunes-preview',
+      isPreview: true,
+    };
+    track.isPreview = true;
+    resolvedStreamCache.set(cacheKey, previewInfo);
+    return previewInfo;
   }
 
-  // 6. Direct 307 redirect fallback
-  const redirectFallbackUrl = `/api/stream?query=${encodeURIComponent(fullStreamQuery)}&preview=${encodeURIComponent(previewParam || '')}`;
-  const fallbackInfo: ResolvedStreamInfo = {
-    url: redirectFallbackUrl,
-    duration: track.duration,
-    source: isItunesPreview ? 'itunes-preview' : 'soundcloud-cdn',
-    isPreview: isItunesPreview,
-  };
-  resolvedStreamCache.set(cacheKey, fallbackInfo);
-  return fallbackInfo;
+  if (hasBackendStreamApi) {
+    const redirectFallbackUrl = `${apiBase}/api/stream?query=${encodeURIComponent(fullStreamQuery)}&preview=`;
+    const fallbackInfo: ResolvedStreamInfo = {
+      url: redirectFallbackUrl,
+      duration: track.duration,
+      source: 'soundcloud-cdn',
+      isPreview: false,
+    };
+    resolvedStreamCache.set(cacheKey, fallbackInfo);
+    return fallbackInfo;
+  }
+
+  return null;
 }
 
 /**

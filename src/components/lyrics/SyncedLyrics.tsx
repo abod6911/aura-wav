@@ -68,7 +68,7 @@ const LyricLineRow: React.FC<LyricLineRowProps> = memo(({
       dir={isArabic ? 'rtl' : 'ltr'}
     >
       <p
-        className={`tracking-tight font-sans transition-colors duration-200 leading-relaxed ${
+        className={`font-sans transition-colors duration-200 leading-relaxed ${
           isActive
             ? 'text-[22px] font-black text-white scale-100 opacity-100'
             : 'text-[18px] font-semibold text-white/40 scale-[0.98] hover:text-white/60'
@@ -90,6 +90,8 @@ const SyncedLyricsModal: React.FC = () => {
   const repeatMode = usePlayerStore((state) => state.repeatMode);
   const karaokeMode = usePlayerStore((state) => state.karaokeMode);
   const setKaraokeMode = usePlayerStore((state) => state.setKaraokeMode);
+  const lyricsOffsetSec = usePlayerStore((state) => state.lyricsOffsetSec);
+  const setLyricsOffsetSec = usePlayerStore((state) => state.setLyricsOffsetSec);
 
   const seek = usePlayerStore((state) => state.seek);
   const togglePlayPause = usePlayerStore((state) => state.togglePlayPause);
@@ -109,16 +111,17 @@ const SyncedLyricsModal: React.FC = () => {
   const lyrics = useMemo(() => currentTrack.syncedLyrics || [], [currentTrack.syncedLyrics]);
 
   const [activeIndex, setActiveIndex] = useState(() =>
-    getActiveLyricIndex(lyrics, usePlayerStore.getState().currentTime)
+    getActiveLyricIndex(lyrics, usePlayerStore.getState().currentTime + lyricsOffsetSec + 0.12)
   );
 
   // High performance subscription: only trigger re-render when active index actually changes!
   useEffect(() => {
+    setActiveIndex(getActiveLyricIndex(lyrics, usePlayerStore.getState().currentTime + lyricsOffsetSec + 0.12));
     return usePlayerStore.subscribe((state) => {
-      const nextIdx = getActiveLyricIndex(lyrics, state.currentTime);
+      const nextIdx = getActiveLyricIndex(lyrics, state.currentTime + state.lyricsOffsetSec + 0.12);
       setActiveIndex((prev) => (prev !== nextIdx ? nextIdx : prev));
     });
-  }, [lyrics]);
+  }, [lyrics, lyricsOffsetSec]);
 
   // Smooth scroll into center ONLY when active line index changes
   useEffect(() => {
@@ -199,6 +202,33 @@ const SyncedLyricsModal: React.FC = () => {
             <Mic2 className="w-3 h-3" />
             <span>{isRTL ? 'عزل المغني' : 'SING'}</span>
           </button>
+
+          <div className="hidden xs:flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10" dir="ltr">
+            <button
+              type="button"
+              onClick={() => setLyricsOffsetSec(lyricsOffsetSec - 0.25)}
+              className="px-1.5 py-0.5 rounded text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer"
+              title={isRTL ? 'تأخير التزامن 0.25 ثانية' : 'Delay sync -0.25s'}
+            >
+              -0.25s
+            </button>
+            <button
+              type="button"
+              onClick={() => setLyricsOffsetSec(0)}
+              className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold text-[#1DB954] cursor-pointer tabular-nums"
+              title={isRTL ? 'تصفير التزامن' : 'Reset offset'}
+            >
+              {lyricsOffsetSec >= 0 ? `+${lyricsOffsetSec.toFixed(2)}s` : `${lyricsOffsetSec.toFixed(2)}s`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLyricsOffsetSec(lyricsOffsetSec + 0.25)}
+              className="px-1.5 py-0.5 rounded text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer"
+              title={isRTL ? 'تقديم التزامن 0.25 ثانية' : 'Advance sync +0.25s'}
+            >
+              +0.25s
+            </button>
+          </div>
         </div>
 
         <button

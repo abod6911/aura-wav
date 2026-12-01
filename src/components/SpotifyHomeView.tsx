@@ -2,7 +2,7 @@ import React, { useMemo, useCallback, useState } from 'react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
-import { LUXURY_SPRING, STAGGER_CONTAINER, STAGGER_ITEM } from '../utils/motion';
+import { LUXURY_SPRING } from '../utils/motion';
 import { Play, Pause, Heart, Sparkles, User, Disc3, Clock, ChevronRight } from 'lucide-react';
 import { Track } from '../types';
 import { triggerHaptic } from '../utils/haptics';
@@ -232,10 +232,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
   }, [currentTrack?.id, togglePlayPause, playTrack]);
 
   return (
-    <motion.div
-      variants={STAGGER_CONTAINER}
-      initial="initial"
-      animate="animate"
+    <div
       className="w-full flex flex-col gap-5 sm:gap-8 pt-1 sm:pt-3 pb-4 md:pb-16 overflow-x-clip select-none"
       dir={dir}
     >
@@ -287,8 +284,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
 
       {/* ── 1. Quick Access Grid (Displayed on 'all' filter) ── */}
       {homeFilter === 'all' && (
-        <motion.div
-          variants={STAGGER_ITEM}
+        <div
           className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-3 w-full"
         >
           {quickCards.map((card, idx) => {
@@ -454,13 +450,12 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
               </motion.div>
             );
           })}
-        </motion.div>
+        </div>
       )}
 
       {/* ── 2A. Compact Mobile Spotlight Hero Card ── */}
       {homeFilter === 'all' && spotlightTrack && (
         <motion.div
-          variants={STAGGER_ITEM}
           whileTap={{ scale: 0.985 }}
           transition={LUXURY_SPRING}
           onClick={() => handleTrackClick(spotlightTrack)}
@@ -673,7 +668,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
 
       {/* ── 3. Section: ميكساتك اليومية (Daily Mixes + On Repeat + Rediscover) ── */}
       {(homeFilter === 'all' || homeFilter === 'mixes') && allSmartMixes.length > 0 && (
-        <motion.section variants={STAGGER_ITEM} className="flex flex-col gap-3">
+        <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-emerald-400" />
@@ -746,12 +741,12 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
               </motion.div>
             ))}
           </div>
-        </motion.section>
+        </section>
       )}
 
       {/* ── 4. Section: استمعت مؤخراً (Deduplicated Recently Played) ── */}
       {(homeFilter === 'all' || homeFilter === 'recent') && recentTracks.length > 0 && (
-        <motion.section variants={STAGGER_ITEM} className="flex flex-col gap-3">
+        <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <Clock className="w-5 h-5 text-zinc-400" />
@@ -819,12 +814,12 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
               );
             })}
           </div>
-        </motion.section>
+        </section>
       )}
 
       {/* ── 5. Section: فنانون في مكتبتك (Top Artists with Circular Avatars) ── */}
       {(homeFilter === 'all' || homeFilter === 'artists') && topArtists.length > 0 && (
-        <motion.section variants={STAGGER_ITEM} className="flex flex-col gap-3">
+        <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <User className="w-5 h-5 text-zinc-400" />
@@ -872,12 +867,12 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
               </motion.div>
             ))}
           </div>
-        </motion.section>
+        </section>
       )}
 
       {/* ── 6. Section: اكتشف من مكتبتك (Deduplicated Rediscover Tracks) ── */}
       {(homeFilter === 'all' || homeFilter === 'mixes') && rediscoverTracks.length > 0 && (
-        <motion.section variants={STAGGER_ITEM} className="flex flex-col gap-3">
+        <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
@@ -955,11 +950,11 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
               );
             })}
           </div>
-        </motion.section>
+        </section>
       )}
 
       {/* ── 7. All Library Navigation Pill ── */}
-      <motion.div variants={STAGGER_ITEM} className="pt-2">
+      <div className="pt-2">
         <motion.button
           type="button"
           whileTap={{ scale: 0.985 }}
@@ -976,7 +971,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
           </span>
           <ChevronRight className={`w-4 h-4 ${isRTL ? 'rotate-180' : ''}`} />
         </motion.button>
-      </motion.div>
+      </div>
 
       {/* Track Action Sheet for Mobile and Desktop options */}
       <TrackActionSheet
@@ -984,6 +979,6 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
         isOpen={!!actionSheetTrack}
         onClose={() => setActionSheetTrack(null)}
       />
-    </motion.div>
+    </div>
   );
 };
