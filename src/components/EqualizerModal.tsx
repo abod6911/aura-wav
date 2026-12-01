@@ -202,8 +202,12 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
   const automixEnabled = usePlayerStore((state) => state.automixEnabled);
   const automixDuration = usePlayerStore((state) => state.automixDuration);
   const automixStyle = usePlayerStore((state) => state.automixStyle);
+  const isAutoMixingLive = usePlayerStore((state) => state.isAutoMixingLive);
+  const currentTrack = usePlayerStore((state) => state.currentTrack);
+  const isPlaying = usePlayerStore((state) => state.isPlaying);
   const setAutoMix = usePlayerStore((state) => state.setAutoMix);
   const setAutomixStyle = usePlayerStore((state) => state.setAutomixStyle);
+  const triggerAutoMixNow = usePlayerStore((state) => state.triggerAutoMixNow);
 
   // Pro DSP States & Actions
   const loudnessNormalization = usePlayerStore((state) => state.loudnessNormalization);
@@ -708,6 +712,39 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                         </button>
                       ))}
                     </div>
+
+                    {isIOSDevice() && isDirectNativeAudioMode() && (
+                      <div className="mt-2 rounded-xl bg-white/[0.04] border border-white/[0.06] p-2.5 flex items-center justify-between gap-2">
+                        <p className="text-[11px] text-zinc-400 leading-snug">
+                          على iPhone يعمل الآن الدمج المتواصل الآمن. لمؤثرات Crossfade وEcho الكاملة:
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleIosDsp(true)}
+                          className="shrink-0 px-2.5 py-1 rounded-full bg-[#1DB954]/20 text-[#1DB954] border border-[#1DB954]/30 text-[11px] font-bold hover:bg-[#1DB954]/30 cursor-pointer"
+                        >
+                          تفعيل DSP
+                        </button>
+                      </div>
+                    )}
+
+                    {currentTrack && isPlaying && (
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          disabled={isAutoMixingLive}
+                          onClick={() => triggerAutoMixNow()}
+                          className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
+                            isAutoMixingLive
+                              ? 'bg-[#1DB954]/20 text-[#1DB954] border border-[#1DB954]/30'
+                              : 'bg-white/[0.07] hover:bg-white/[0.12] text-white border border-white/[0.08]'
+                          }`}
+                        >
+                          <Disc className={`w-3.5 h-3.5 ${isAutoMixingLive ? 'animate-spin text-[#1DB954]' : ''}`} />
+                          {isAutoMixingLive ? 'جاري تنفيذ الدمج الآن...' : 'تجربة الدمج الآن مع الأغنية التالية'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
 

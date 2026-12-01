@@ -303,6 +303,7 @@ interface PlayerState {
   toggleSmartAutoplay: () => void;
   setAutoMix: (enabled: boolean, duration?: number) => void;
   setAutomixStyle: (style: AutoMixStyle) => void;
+  triggerAutoMixNow: () => Promise<void>;
   setSoundboardOpen: (open: boolean) => void;
   setAutoMixModalOpen: (open: boolean) => void;
   setSpotlightOpen: (open: boolean) => void;
@@ -624,6 +625,54 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
   let currentSessionRecordedTrackId: string | null = null;
   let lastHandoffBroadcastSec = -1;
+  let lockedAutoNext: {
+    forTrackId: string;
+    shuffle: boolean;
+    repeatMode: RepeatMode;
+    automixEnabled: boolean;
+    queueHeadId: string | undefined;
+    queueLen: number;
+    resolution: NextTrackResolution;
+  } | null = null;
+
+  const getStableNextResolution = async (forceRefresh = false): Promise<NextTrackResolution | null> => {
+    const s = get();
+    if (!s.currentTrack) return null;
+    // Dynamic userQueue always takes priority and never caches across mutations
+    if (s.userQueue.length > 0) {
+      lockedAutoNext = null;
+      return resolveNextQueueTrack(s);
+    }
+    const queueHeadId = s.queue[0]?.id;
+    const queueLen = s.queue.length;
+    if (
+      !forceRefresh &&
+      lockedAutoNext &&
+      lockedAutoNext.forTrackId === s.currentTrack.id &&
+      lockedAutoNext.shuffle === s.shuffle &&
+      lockedAutoNext.repeatMode === s.repeatMode &&
+      lockedAutoNext.automixEnabled === s.automixEnabled &&
+      lockedAutoNext.queueHeadId === queueHeadId &&
+      lockedAutoNext.queueLen === queueLen
+    ) {
+      return lockedAutoNext.resolution;
+    }
+    const resolution = await resolveNextQueueTrack(s);
+    if (resolution && !resolution.fromUserQueue) {
+      lockedAutoNext = {
+        forTrackId: s.currentTrack.id,
+        shuffle: s.shuffle,
+        repeatMode: s.repeatMode,
+        automixEnabled: s.automixEnabled,
+        queueHeadId,
+        queueLen,
+        resolution,
+      };
+    } else {
+      lockedAutoNext = null;
+    }
+    return resolution;
+  };
 
   // Wire up audio engine callbacks
   djAudioEngine.setCallbacks({
@@ -744,7 +793,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     onPreloadNeeded: async () => {
-      const resolution = await resolveNextQueueTrack(get());
+      const resolution = await getStableNextResolution();
       if (resolution && (resolution.targetTrack.file || resolution.targetTrack.blob || resolution.targetTrack.audioUrl)) {
         djAudioEngine.preloadNextTrack(resolution.targetTrack);
       }
@@ -761,11 +810,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       automixOutgoingTrack = null;
       const { userQueue } = get();
       const nextUpCleared = userQueue.length > 0 ? userQueue[0].id : (get().nextUpTrackId === incomingTrack.id ? null : get().nextUpTrackId);
+      const liveDuration = djAudioEngine.getDuration();
       set({
         currentTrack: incomingTrack,
         nextUpTrackId: nextUpCleared,
         currentTime: 0,
-        duration: incomingTrack.duration || 0,
+        duration: isFinite(liveDuration) && liveDuration > 0 ? liveDuration : (incomingTrack.duration || 0),
         playbackState: 'playing',
         isPlaying: true,
         history: outgoing && outgoing.id !== incomingTrack.id ? pushTrackToHistory(get().history, outgoing) : get().history,
@@ -775,11 +825,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     onTransitionComplete: (newTrack) => {
       const outgoing = automixOutgoingTrack;
       automixOutgoingTrack = null;
+      const liveDuration = djAudioEngine.getDuration();
+      const currentDur = get().duration;
       set({
         currentTrack: newTrack,
         playbackState: 'playing',
         isPlaying: true,
-        duration: newTrack.duration || get().duration || 0,
+        duration: (isFinite(liveDuration) && liveDuration > 0 ? liveDuration : 0) || (currentDur > 0 ? currentDur : (newTrack.duration || 0)),
         isAutoMixingLive: false,
         ...(outgoing && outgoing.id !== newTrack.id && get().history[0]?.id !== outgoing.id
           ? { history: pushTrackToHistory(get().history, outgoing) }
@@ -1833,15 +1885,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             }, 1200);
           }
 
-          // Instant Pre-buffering: Prepare the upcoming track in idle DeckChannel for <15ms skip
-          const nextUpcoming = get().userQueue[0] || (get().queue[0]?.id !== playableTrack.id ? get().queue[0] : get().queue[1]);
-          if (nextUpcoming && nextUpcoming.id !== playableTrack.id) {
-            resolveTrackAudioSource(nextUpcoming).then((res) => {
-              if (res.file || res.blob || res.audioUrl) {
-                djAudioEngine.preloadNextTrack(res);
-              }
-            });
-          }
+          // Instant Pre-buffering: Prepare the true upcoming track in idle DeckChannel for <15ms skip & exact AutoMix readiness
+          lockedAutoNext = null;
+          getStableNextResolution(true).then((resolution) => {
+            const res = resolution?.targetTrack;
+            if (res && res.id !== playableTrack.id && (res.file || res.blob || res.audioUrl)) {
+              djAudioEngine.preloadNextTrack(res);
+            }
+          }).catch(() => {});
         }
       }).catch(async (err) => {
         cancelWatchdog();
@@ -1948,7 +1999,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const { currentTrack, automixEnabled, isPlaying, automixStyle } = state;
       const effectivePool = state.tracks.length > 0 ? state.tracks : state.catalogTracks;
       if (!currentTrack) {
-        if (effectivePool.length > 0) get().playTrack(effectivePool[0], effectivePool);
+        if (effectivePool.length > 0) {
+          get().playTrack(effectivePool[0], effectivePool);
+        } else {
+          djAudioEngine.endTrackSwitch();
+        }
         return;
       }
 
@@ -1958,7 +2013,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const forceImmediate = typeof options === 'object' ? (options.forceImmediate !== false) : true;
       const shouldUseAutoMix = isAutoMixTrigger && !forceImmediate && automixEnabled && isEnginePlaying;
 
-      const resolution = await resolveNextQueueTrack(state);
+      const resolution = shouldUseAutoMix
+        ? await getStableNextResolution()
+        : await resolveNextQueueTrack(state);
+      lockedAutoNext = null;
       if (!resolution) {
         djAudioEngine.endTrackSwitch();
         djAudioEngine.pause();
@@ -1989,7 +2047,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           isAutoMixingLive: true,
           trackTransitionDirection: 'next',
         });
-        await djAudioEngine.transitionTo(targetTrack, automixStyle);
+        try {
+          await djAudioEngine.transitionTo(targetTrack, automixStyle);
+        } finally {
+          automixOutgoingTrack = null;
+          djAudioEngine.endTrackSwitch();
+        }
       } else {
         automixOutgoingTrack = null;
         set({
@@ -2158,6 +2221,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         localStorage.setItem('aura_automix_style', style);
       } catch {}
       userSyncService.syncSettings({ automix_style: style });
+    },
+
+    triggerAutoMixNow: async () => {
+      const s = get();
+      if (!s.currentTrack || djAudioEngine.isMixActive()) return;
+      if (!s.automixEnabled) {
+        s.setAutoMix(true);
+      }
+      if (!s.isPlaying && !djAudioEngine.isPlaying()) {
+        await djAudioEngine.play();
+        set({ isPlaying: true, playbackState: 'playing' });
+      }
+      await get().nextTrack({ isAutoMixTrigger: true, forceImmediate: false });
     },
 
     setSoundboardOpen: (open: boolean) => set({ isSoundboardOpen: open }),

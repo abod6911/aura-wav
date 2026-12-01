@@ -308,6 +308,8 @@ export class DeckChannel {
   public resetFilter(): void {
     if (!this.filterNode || !this.ctx) return;
     const now = this.ctx.currentTime;
+    this.filterNode.frequency.cancelScheduledValues(now);
+    this.filterNode.Q.cancelScheduledValues(now);
     this.filterNode.type = 'allpass';
     this.filterNode.frequency.setValueAtTime(20000, now);
     this.filterNode.Q.setValueAtTime(0, now);
@@ -397,6 +399,13 @@ export class DeckChannel {
         this.seek(loopStartSec);
       }
     }, rollDurationMs);
+  }
+
+  /**
+   * Pre-fader tap node (after EQ/Filter/Bass/Pan, before channel fader) for DJ Echo-Out tails
+   */
+  public getPreFaderSendNode(): AudioNode | null {
+    return this.pannerNode || this.bassFilterNode || this.preampGainNode || null;
   }
 
   /**
@@ -552,7 +561,7 @@ export class DeckChannel {
     if (this.isBufferPlayback) {
       return this.isBufferPlaying;
     }
-    return !this.audio.paused && !this.audio.ended && this.audio.readyState > 2;
+    return !this.audio.paused && !this.audio.ended && this.audio.readyState >= 2;
   }
 
   /**

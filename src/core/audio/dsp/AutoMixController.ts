@@ -1,15 +1,19 @@
 import { DeckChannel as CoreDeckChannel } from '../core/DeckChannel';
 import { AutoMixMode, AutoMixStyle } from '../types';
+import { createTimerWorker, TimerWorkerController } from '../../../lib/timerWorker';
 
 export class AutoMixController {
   private ctx: AudioContext | null = null;
   private isTransitionActive = false;
   private activeAbortController: AbortController | null = null;
+  private activeTimer: TimerWorkerController | null = null;
 
   // Echo Out Web Audio DSP Nodes
   private delayNode: DelayNode | null = null;
   private delayFeedbackGain: GainNode | null = null;
   private delayFilter: BiquadFilterNode | null = null;
+  private delaySendGain: GainNode | null = null;
+  private delayWetGain: GainNode | null = null;
 
   constructor(ctx?: AudioContext) {
     if (ctx) {
@@ -26,6 +30,7 @@ export class AutoMixController {
   }
 
   public cancelTransition(deckA?: any, deckB?: any): void {
+    this.stopTransitionTimer();
     if (this.activeAbortController) {
       this.activeAbortController.abort();
       this.activeAbortController = null;
@@ -49,13 +54,23 @@ export class AutoMixController {
     this.teardownEchoNodes();
   }
 
+  private stopTransitionTimer(): void {
+    if (this.activeTimer) {
+      try {
+        this.activeTimer.terminate();
+      } catch {}
+      this.activeTimer = null;
+    }
+  }
+
   public async executeTransition(
     outgoingDeck: any,
     incomingDeck: any,
     mode: AutoMixMode | AutoMixStyle = 'crossfade',
     durationSec: number = 4,
     ctxOverride?: AudioContext | null,
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
+    echoTarget?: AudioNode | null
   ): Promise<void> {
     if (ctxOverride) {
       this.ctx = ctxOverride;
@@ -87,7 +102,7 @@ export class AutoMixController {
           break;
         case 'echo_out':
         case 'echo-out':
-          await this.runEchoOut(outgoingDeck, incomingDeck, clampedDuration, this.ctx, abortCtrl.signal, onProgress);
+          await this.runEchoOut(outgoingDeck, incomingDeck, clampedDuration, this.ctx, abortCtrl.signal, onProgress, echoTarget);
           break;
         case 'crossfade':
         default:
@@ -95,11 +110,14 @@ export class AutoMixController {
           break;
       }
     } finally {
+      this.stopTransitionTimer();
       this.isTransitionActive = false;
       this.activeAbortController = null;
       if (outgoingDeck.resetFilter) outgoingDeck.resetFilter();
+      if (outgoingDeck.resetBassGain) outgoingDeck.resetBassGain();
       if (outgoingDeck.setPlaybackRate) outgoingDeck.setPlaybackRate(1.0);
       if (incomingDeck.resetFilter) incomingDeck.resetFilter();
+      if (incomingDeck.resetBassGain) incomingDeck.resetBassGain();
       if (incomingDeck.setPlaybackRate) incomingDeck.setPlaybackRate(1.0);
       this.teardownEchoNodes();
     }
@@ -230,11 +248,13 @@ export class AutoMixController {
     outFilter.frequency.setValueAtTime(20000, startTime);
     outFilter.frequency.exponentialRampToValueAtTime(200, startTime + duration);
 
+    outDeck.getFaderGainNode().gain.setValueAtTime(1.0, startTime);
     outDeck.getFaderGainNode().gain.linearRampToValueAtTime(0.0, startTime + duration);
 
     const inFilter = inDeck.getFilterNode();
     inFilter.frequency.setValueAtTime(250, startTime);
     inFilter.frequency.exponentialRampToValueAtTime(20000, startTime + duration);
+    inDeck.getFaderGainNode().gain.setValueAtTime(0.0, startTime);
     inDeck.getFaderGainNode().gain.linearRampToValueAtTime(1.0, startTime + duration * 0.7);
   }
 
@@ -262,6 +282,78 @@ export class AutoMixController {
     });
   }
 
+  /**
+   * Background-safe Web Worker timed envelope driver.
+   * Unlike requestAnimationFrame, Web Worker ticks continue running when browser tabs
+   * are backgrounded or mobile screens are locked during active playback.
+   */
+  private runTimedTransitionLoop(
+    durationMs: number,
+    signal: AbortSignal,
+    onTick: (progress: number) => void,
+    onComplete: () => void,
+    abortMessage = 'AutoMix transition aborted'
+  ): Promise<void> {
+    const startTime = performance.now();
+    this.stopTransitionTimer();
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const worker = createTimerWorker();
+      this.activeTimer = worker;
+
+      const finish = (err?: Error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        clearTimeout(hardCapTimer);
+        worker.terminate();
+        if (this.activeTimer === worker) {
+          this.activeTimer = null;
+        }
+        if (err) {
+          reject(err);
+        } else {
+          onComplete();
+          resolve();
+        }
+      };
+
+      const onAbort = () => finish(new Error(abortMessage));
+      if (signal.aborted) {
+        finish(new Error(abortMessage));
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+
+      const step = () => {
+        if (settled) return;
+        if (signal.aborted) {
+          finish(new Error(abortMessage));
+          return;
+        }
+        const elapsed = performance.now() - startTime;
+        const progress = Math.min(1.0, Math.max(0, elapsed / durationMs));
+        onTick(progress);
+        if (progress >= 1.0) {
+          finish();
+        }
+      };
+
+      // Hard fallback timeout ensures completion even in restricted Worker environments
+      const hardCapTimer = setTimeout(() => {
+        if (!settled) {
+          onTick(1.0);
+          finish();
+        }
+      }, durationMs + 120);
+
+      worker.onTick(step);
+      step();
+      worker.start(30);
+    });
+  }
+
   private async runEqualPowerCrossfade(
     outgoing: any,
     incoming: any,
@@ -272,69 +364,50 @@ export class AutoMixController {
     const durationMs = durationSec * 1000;
 
     incoming.setVolume(0, 0);
-    // Start incoming deck with bass cut at -18dB to prevent bass clashing
+    // Warm Bass-Cut (-10dB) on incoming until bass-swap avoids bass mud without gutting energy
     if (typeof incoming.setBassGain === 'function') {
-      incoming.setBassGain(-18, 0);
+      incoming.setBassGain(-10, 0);
     }
     await this.waitForIncomingReady(incoming, signal);
     if (signal.aborted) throw new Error('AutoMix transition aborted');
     await incoming.play();
-    const startTime = performance.now();
 
-    return new Promise<void>((resolve, reject) => {
-      const step = () => {
-        if (signal.aborted) {
-          if (typeof outgoing.resetBassGain === 'function') outgoing.resetBassGain();
-          if (typeof incoming.resetBassGain === 'function') incoming.resetBassGain();
-          return reject(new Error('AutoMix transition aborted'));
-        }
+    await this.runTimedTransitionLoop(
+      durationMs,
+      signal,
+      (progress) => {
+        // Asymmetric constant-loudness S-curve: holds outgoing presence early while incoming rises warmly
+        const outVol = Math.cos(Math.pow(progress, 1.2) * 0.5 * Math.PI);
+        const inVol = Math.sin(Math.pow(progress, 0.72) * 0.5 * Math.PI);
 
-        const elapsed = performance.now() - startTime;
-        const progress = Math.min(1.0, elapsed / durationMs);
+        outgoing.setVolume(outVol, 0.035);
+        incoming.setVolume(inVol, 0.035);
 
-        // Equal-Power Crossfade Faders
-        const outVol = Math.cos(progress * 0.5 * Math.PI);
-        const inVol = Math.sin(progress * 0.5 * Math.PI);
-
-        outgoing.setVolume(outVol, 0.02);
-        incoming.setVolume(inVol, 0.02);
-
-        // EQ-Assisted Bass-Swap Transition:
-        // Before 40%: Outgoing full bass (0dB), Incoming cut bass (-18dB)
-        // 40% - 60%: Smooth cross-swap over 20% of duration
-        // After 60%: Outgoing cut bass (-18dB), Incoming full bass (0dB)
         if (typeof outgoing.setBassGain === 'function' && typeof incoming.setBassGain === 'function') {
-          if (progress < 0.4) {
+          if (progress < 0.25) {
             outgoing.setBassGain(0, 0.05);
-            incoming.setBassGain(-18, 0.05);
+            incoming.setBassGain(-10, 0.05);
           } else if (progress <= 0.6) {
-            const swapProg = (progress - 0.4) / 0.2; // 0.0 to 1.0
-            const outBassDb = -18.0 * swapProg;
-            const inBassDb = -18.0 * (1.0 - swapProg);
-            outgoing.setBassGain(outBassDb, 0.05);
-            incoming.setBassGain(inBassDb, 0.05);
+            const swapProg = (progress - 0.25) / 0.35;
+            outgoing.setBassGain(-10.0 * swapProg, 0.05);
+            incoming.setBassGain(-10.0 * (1.0 - swapProg), 0.05);
           } else {
-            outgoing.setBassGain(-18, 0.05);
+            outgoing.setBassGain(-10, 0.05);
             incoming.setBassGain(0, 0.05);
           }
         }
 
-        if (onProgress) onProgress(progress);
-
-        if (progress < 1.0) {
-          requestAnimationFrame(step);
-        } else {
-          outgoing.stop();
-          outgoing.setVolume(0);
-          if (typeof outgoing.resetBassGain === 'function') outgoing.resetBassGain();
-          incoming.setVolume(1.0);
-          if (typeof incoming.resetBassGain === 'function') incoming.resetBassGain();
-          resolve();
-        }
-      };
-
-      requestAnimationFrame(step);
-    });
+        onProgress?.(progress);
+      },
+      () => {
+        outgoing.stop();
+        outgoing.setVolume(0, 0);
+        if (typeof outgoing.resetBassGain === 'function') outgoing.resetBassGain();
+        incoming.setVolume(1.0, 0.02);
+        if (typeof incoming.resetBassGain === 'function') incoming.resetBassGain();
+      },
+      'AutoMix transition aborted'
+    );
   }
 
   private async runVinylBrake(
@@ -344,47 +417,69 @@ export class AutoMixController {
     signal: AbortSignal,
     onProgress?: (p: number) => void
   ): Promise<void> {
-    const brakeDuration = Math.min(durationSec * 0.65, 3.5);
-    const brakeMs = brakeDuration * 1000;
-    const startTime = performance.now();
+    const durationMs = Math.max(2200, Math.min(7000, durationSec * 1000));
 
-    return new Promise<void>((resolve, reject) => {
-      const step = () => {
-        if (signal.aborted) {
-          return reject(new Error('Vinyl brake aborted'));
-        }
+    incoming.setVolume(0, 0);
+    await this.waitForIncomingReady(incoming, signal);
+    if (signal.aborted) throw new Error('Vinyl brake aborted');
 
-        const elapsed = performance.now() - startTime;
-        const progress = Math.min(1.0, elapsed / brakeMs);
+    let incomingStarted = false;
+    let outgoingStopped = false;
+    const brakeEnd = 0.72;
+    const inStart = 0.28;
+    const inFull = 0.88;
 
-        const rate = Math.max(0.01, Math.pow(1.0 - progress, 2.2));
-        outgoing.setPlaybackRate(rate);
+    await this.runTimedTransitionLoop(
+      durationMs,
+      signal,
+      (progress) => {
+        if (progress <= brakeEnd) {
+          const brakeP = progress / brakeEnd;
+          // HTMLAudioElement playbackRate valid hardware range on Chromium is [0.25, 4.0]
+          const rate = Math.max(0.25, 1.0 - 0.75 * Math.pow(brakeP, 1.35));
+          outgoing.setPlaybackRate(rate);
 
-        const cutoff = Math.max(80, 18000 * Math.pow(1.0 - progress, 1.8));
-        outgoing.setFilter('lowpass', cutoff, 2.0, 0.02);
-
-        outgoing.setVolume(Math.cos(progress * 0.5 * Math.PI), 0.02);
-
-        if (onProgress) onProgress(progress * 0.5);
-
-        if (progress < 1.0) {
-          requestAnimationFrame(step);
-        } else {
+          const cutoff = Math.max(320, 16000 * Math.pow(1.0 - brakeP, 1.5));
+          outgoing.setFilter('lowpass', cutoff, 1.8, 0.03);
+          outgoing.setVolume(Math.cos(brakeP * 0.5 * Math.PI), 0.035);
+        } else if (!outgoingStopped) {
+          outgoingStopped = true;
           outgoing.stop();
-          outgoing.setVolume(0);
+          outgoing.setVolume(0, 0);
           outgoing.setPlaybackRate(1.0);
           outgoing.resetFilter();
-
-          incoming.setVolume(1.0);
-          incoming.play().then(() => {
-            if (onProgress) onProgress(1.0);
-            resolve();
-          }).catch(reject);
         }
-      };
 
-      requestAnimationFrame(step);
-    });
+        if (progress >= inStart && !incomingStarted) {
+          incomingStarted = true;
+          incoming.play().catch(() => {});
+        }
+
+        if (incomingStarted) {
+          const inP = Math.min(1.0, (progress - inStart) / (inFull - inStart));
+          incoming.setVolume(Math.sin(inP * 0.5 * Math.PI), 0.035);
+        }
+
+        const uiProgress = progress < inStart
+          ? (progress / inStart) * 0.45
+          : 0.45 + ((progress - inStart) / (1.0 - inStart)) * 0.55;
+        onProgress?.(Math.min(1.0, uiProgress));
+      },
+      () => {
+        if (!outgoingStopped) {
+          outgoing.stop();
+          outgoing.setVolume(0, 0);
+          outgoing.setPlaybackRate(1.0);
+          outgoing.resetFilter();
+        }
+        if (!incomingStarted) {
+          incoming.play().catch(() => {});
+        }
+        incoming.setVolume(1.0, 0.02);
+        onProgress?.(1.0);
+      },
+      'Vinyl brake aborted'
+    );
   }
 
   private async runFilterSweep(
@@ -397,95 +492,133 @@ export class AutoMixController {
     const durationMs = durationSec * 1000;
 
     incoming.setVolume(0, 0);
-    incoming.setFilter('lowpass', 250, 1.5, 0);
+    incoming.setFilter('lowpass', 320, 1.2, 0);
     await this.waitForIncomingReady(incoming, signal);
     if (signal.aborted) throw new Error('Filter sweep aborted');
     await incoming.play();
-    const startTime = performance.now();
 
-    return new Promise<void>((resolve, reject) => {
-      const step = () => {
-        if (signal.aborted) {
-          return reject(new Error('Filter sweep aborted'));
-        }
+    await this.runTimedTransitionLoop(
+      durationMs,
+      signal,
+      (progress) => {
+        const outFreq = 20 + 4400 * Math.pow(progress, 1.6);
+        outgoing.setFilter('highpass', outFreq, 1.5, 0.03);
+        outgoing.setVolume(Math.cos(Math.pow(progress, 1.15) * 0.5 * Math.PI), 0.035);
 
-        const elapsed = performance.now() - startTime;
-        const progress = Math.min(1.0, elapsed / durationMs);
+        const inFreq = 320 + 19680 * Math.pow(progress, 1.35);
+        incoming.setFilter('lowpass', inFreq, 1.1, 0.03);
+        incoming.setVolume(Math.sin(Math.pow(progress, 0.75) * 0.5 * Math.PI), 0.035);
 
-        const outFreq = 20 + 9000 * Math.pow(progress, 1.8);
-        outgoing.setFilter('highpass', outFreq, 2.0, 0.02);
-        outgoing.setVolume(Math.cos(progress * 0.5 * Math.PI), 0.02);
-
-        const inFreq = 250 + 19750 * Math.pow(progress, 1.5);
-        incoming.setFilter('lowpass', inFreq, 1.2, 0.02);
-        incoming.setVolume(Math.sin(progress * 0.5 * Math.PI), 0.02);
-
-        if (onProgress) onProgress(progress);
-
-        if (progress < 1.0) {
-          requestAnimationFrame(step);
-        } else {
-          outgoing.stop();
-          outgoing.resetFilter();
-          outgoing.setVolume(0);
-          incoming.resetFilter();
-          incoming.setVolume(1.0);
-          resolve();
-        }
-      };
-
-      requestAnimationFrame(step);
-    });
+        onProgress?.(progress);
+      },
+      () => {
+        outgoing.stop();
+        outgoing.resetFilter();
+        outgoing.setVolume(0, 0);
+        incoming.resetFilter();
+        incoming.setVolume(1.0, 0.02);
+      },
+      'Filter sweep aborted'
+    );
   }
 
   private async runEchoOut(
     outgoing: any,
     incoming: any,
     durationSec: number,
-    _ctx: AudioContext | null,
+    ctx: AudioContext | null,
     signal: AbortSignal,
-    onProgress?: (p: number) => void
+    onProgress?: (p: number) => void,
+    echoTarget?: AudioNode | null
   ): Promise<void> {
     const durationMs = durationSec * 1000;
 
     incoming.setVolume(0, 0);
     await this.waitForIncomingReady(incoming, signal);
     if (signal.aborted) throw new Error('Echo out aborted');
+
+    // Construct real Web Audio dub-echo delay chain tapping outgoing pre-fader output
+    const activeCtx = ctx || this.ctx;
+    const preFaderNode = typeof outgoing.getPreFaderSendNode === 'function' ? outgoing.getPreFaderSendNode() : null;
+    if (activeCtx && preFaderNode) {
+      try {
+        this.teardownEchoNodes();
+        const now = activeCtx.currentTime;
+        this.delaySendGain = activeCtx.createGain();
+        this.delaySendGain.gain.setValueAtTime(1.0, now);
+
+        this.delayFilter = activeCtx.createBiquadFilter();
+        this.delayFilter.type = 'lowpass';
+        this.delayFilter.frequency.setValueAtTime(2200, now);
+        this.delayFilter.Q.setValueAtTime(0.7, now);
+
+        this.delayNode = activeCtx.createDelay(2.0);
+        this.delayNode.delayTime.setValueAtTime(0.375, now);
+
+        this.delayFeedbackGain = activeCtx.createGain();
+        this.delayFeedbackGain.gain.setValueAtTime(0.58, now);
+
+        this.delayWetGain = activeCtx.createGain();
+        this.delayWetGain.gain.setValueAtTime(0.65, now);
+
+        preFaderNode.connect(this.delaySendGain);
+        this.delaySendGain.connect(this.delayFilter);
+        this.delayFilter.connect(this.delayNode);
+        this.delayNode.connect(this.delayFeedbackGain);
+        this.delayFeedbackGain.connect(this.delayFilter);
+        this.delayNode.connect(this.delayWetGain);
+        this.delayWetGain.connect(echoTarget || activeCtx.destination);
+      } catch (err) {
+        console.warn('[AutoMix] Echo delay graph notice:', err);
+        this.teardownEchoNodes();
+      }
+    }
+
     await incoming.play();
-    const startTime = performance.now();
 
-    return new Promise<void>((resolve, reject) => {
-      const step = () => {
-        if (signal.aborted) {
-          return reject(new Error('Echo out aborted'));
+    await this.runTimedTransitionLoop(
+      durationMs,
+      signal,
+      (progress) => {
+        const dryOutP = Math.min(1.0, progress / 0.55);
+        const outVol = Math.cos(dryOutP * 0.5 * Math.PI);
+        const inP = progress >= 0.15 ? Math.min(1.0, (progress - 0.15) / 0.75) : 0;
+        const inVol = Math.sin(Math.pow(inP, 0.78) * 0.5 * Math.PI);
+
+        outgoing.setVolume(outVol, 0.035);
+        incoming.setVolume(inVol, 0.035);
+
+        if (activeCtx && this.delaySendGain && this.delayFeedbackGain && this.delayWetGain) {
+          const t = activeCtx.currentTime;
+          const sendVal = progress <= 0.35 ? 1.0 : Math.max(0, 1.0 - (progress - 0.35) / 0.2);
+          const fbVal = progress <= 0.65 ? 0.58 : Math.max(0.04, 0.58 * (1.0 - (progress - 0.65) / 0.35));
+          const wetVal = 0.65 * Math.max(0, 1.0 - Math.pow(progress, 1.6));
+          this.delaySendGain.gain.setTargetAtTime(sendVal, t, 0.02);
+          this.delayFeedbackGain.gain.setTargetAtTime(fbVal, t, 0.02);
+          this.delayWetGain.gain.setTargetAtTime(wetVal, t, 0.02);
         }
 
-        const elapsed = performance.now() - startTime;
-        const progress = Math.min(1.0, elapsed / durationMs);
-
-        const outVol = Math.max(0, Math.cos(progress * 0.5 * Math.PI) * (1.0 - progress * 0.5));
-        const inVol = Math.sin(progress * 0.5 * Math.PI);
-
-        outgoing.setVolume(outVol, 0.02);
-        incoming.setVolume(inVol, 0.02);
-
-        if (onProgress) onProgress(progress);
-
-        if (progress < 1.0) {
-          requestAnimationFrame(step);
-        } else {
-          outgoing.stop();
-          outgoing.setVolume(0);
-          incoming.setVolume(1.0);
-          resolve();
-        }
-      };
-
-      requestAnimationFrame(step);
-    });
+        onProgress?.(progress);
+      },
+      () => {
+        outgoing.stop();
+        outgoing.setVolume(0, 0);
+        incoming.setVolume(1.0, 0.02);
+        this.teardownEchoNodes();
+      },
+      'Echo out aborted'
+    );
   }
 
   private teardownEchoNodes(): void {
+    if (this.delaySendGain) {
+      try { this.delaySendGain.disconnect(); } catch {}
+      this.delaySendGain = null;
+    }
+    if (this.delayWetGain) {
+      try { this.delayWetGain.disconnect(); } catch {}
+      this.delayWetGain = null;
+    }
     if (this.delayNode) {
       try { this.delayNode.disconnect(); } catch {}
       this.delayNode = null;

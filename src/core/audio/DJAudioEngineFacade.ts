@@ -56,10 +56,13 @@ export class DJAudioEngineFacade {
   private automixDuration = 6.0;
   private automixStyle: AutoMixStyle = 'crossfade';
   private isAutoMixing = false;
+  private isPreparingTransition = false;
   private autoMixTriggered = false;
   private preloadTriggered = false;
   private isUnlocked = false;
   private isSwitchingTrack = false;
+  private transitionIncomingDeck: DeckChannel | null = null;
+  private hasCrossedMidpoint = false;
 
   // Master Volume & Fade
   private masterVolume = 1.0;
@@ -299,6 +302,20 @@ export class DJAudioEngineFacade {
         if (!this.isSwitchingTrack) {
           this.pauseIosKeepAlive();
         }
+        // Silently gesture-unlock secondary deck without AudioContext so iOS Native AutoMix overlap is never blocked
+        if (!this.isUnlocked) {
+          const SILENT_AUDIO = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+          if (!this.channelB.audio.src) {
+            try {
+              this.channelB.audio.src = SILENT_AUDIO;
+              this.channelB.audio.play().then(() => {
+                if (this.channelB.audio.src === SILENT_AUDIO) {
+                  this.channelB.audio.pause();
+                }
+              }).catch(() => {});
+            } catch {}
+          }
+        }
         this.isUnlocked = true;
         return;
       }
@@ -350,8 +367,11 @@ export class DJAudioEngineFacade {
 
     this.autoMix.cancelTransition(this.channelA, this.channelB);
     this.isAutoMixing = false;
+    this.isPreparingTransition = false;
     this.autoMixTriggered = false;
     this.preloadTriggered = false;
+    this.transitionIncomingDeck = null;
+    this.hasCrossedMidpoint = false;
 
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'playing';
@@ -509,11 +529,19 @@ export class DJAudioEngineFacade {
     this.automixStyle = style;
   }
 
+  public isMixActive(): boolean {
+    return this.isAutoMixing || this.isPreparingTransition;
+  }
+
   public cancelActiveTransitions(immediateCut = true): void {
     this.autoMix.cancelTransition(this.channelA, this.channelB);
     this.isAutoMixing = false;
+    this.isPreparingTransition = false;
     this.autoMixTriggered = false;
     this.preloadTriggered = false;
+    this.transitionIncomingDeck = null;
+    this.hasCrossedMidpoint = false;
+    this.endTrackSwitch();
 
     if (immediateCut) {
       const active = this.getActiveDeck();
@@ -528,9 +556,82 @@ export class DJAudioEngineFacade {
     }
   }
 
-  public async transitionTo(targetTrack: Track, style: AutoMixStyle = this.automixStyle, durationSec = this.automixDuration): Promise<void> {
-    if (isDirectNativeAudioMode()) {
+  private async runNativeDirectOverlap(
+    targetTrack: Track,
+    outgoing: DeckChannel,
+    incoming: DeckChannel,
+    style: AutoMixStyle
+  ): Promise<void> {
+    this.isPreparingTransition = true;
+    this.isAutoMixing = true;
+    this.transitionIncomingDeck = incoming;
+    this.hasCrossedMidpoint = false;
+    this.callbacks.onAutoMixStateChange?.(true, style);
+
+    try {
+      if (!incoming.track || incoming.track.id !== targetTrack.id || !incoming.audio.src) {
+        const audioUrl = await this.resolveTrackUrl(targetTrack);
+        incoming.loadTrackUrl(targetTrack, audioUrl, audioUrl.startsWith('blob:'));
+      }
+
+      // Briefly wait for incoming audio readiness so the handoff has zero gap
+      if (incoming.audio.readyState < 2) {
+        await new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            incoming.audio.removeEventListener('canplay', finish);
+            incoming.audio.removeEventListener('loadeddata', finish);
+            incoming.audio.removeEventListener('error', finish);
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(finish, 3000);
+          incoming.audio.addEventListener('canplay', finish, { once: true });
+          incoming.audio.addEventListener('loadeddata', finish, { once: true });
+          incoming.audio.addEventListener('error', finish, { once: true });
+        });
+      }
+
+      await incoming.play();
+      this.hasCrossedMidpoint = true;
+      if (this.callbacks.onMidpointReached && incoming.track) {
+        this.callbacks.onMidpointReached(incoming.track);
+      }
+
+      // Brief native beat-overlap window while outgoing finishes its tail cleanly
+      await new Promise<void>((resolve) => setTimeout(resolve, 900));
+
+      outgoing.stop();
+      this.swapActiveDecks();
+      this.isAutoMixing = false;
+      this.isPreparingTransition = false;
+      this.autoMixTriggered = false;
+      this.preloadTriggered = false;
+      this.transitionIncomingDeck = null;
+      this.hasCrossedMidpoint = false;
+      this.endTrackSwitch();
+
+      if (this.callbacks.onTransitionComplete && incoming.track) {
+        this.callbacks.onTransitionComplete(incoming.track);
+      }
+      this.callbacks.onAutoMixStateChange?.(false, style);
+    } catch (err) {
+      console.warn('[DJAudioEngine] Native iOS overlap notice, falling back to direct play:', err);
+      this.cancelActiveTransitions(true);
       await this.playTrack(targetTrack);
+    }
+  }
+
+  public async transitionTo(targetTrack: Track, style: AutoMixStyle = this.automixStyle, durationSec = this.automixDuration): Promise<void> {
+    if (this.isAutoMixing || this.isPreparingTransition) return;
+
+    const outgoing = this.getActiveDeck();
+    const incoming = this.getInactiveDeck();
+
+    if (isDirectNativeAudioMode()) {
+      await this.runNativeDirectOverlap(targetTrack, outgoing, incoming, style);
       return;
     }
 
@@ -540,20 +641,22 @@ export class DJAudioEngineFacade {
       return;
     }
 
-    const outgoing = this.getActiveDeck();
-    const incoming = this.getInactiveDeck();
+    this.isPreparingTransition = true;
+    this.transitionIncomingDeck = incoming;
+    this.hasCrossedMidpoint = false;
 
     try {
       // Prepare incoming deck
       const targetGain = this.normalizer.computeLinearGain(targetTrack);
       incoming.setPreampGain(targetGain);
 
-      if (!incoming.track || incoming.track.id !== targetTrack.id) {
+      if (!incoming.track || incoming.track.id !== targetTrack.id || !incoming.audio.src) {
         const audioUrl = await this.resolveTrackUrl(targetTrack);
         incoming.loadTrackUrl(targetTrack, audioUrl, audioUrl.startsWith('blob:'));
       }
 
       this.isAutoMixing = true;
+      this.isPreparingTransition = false;
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         navigator.mediaSession.playbackState = 'playing';
       }
@@ -574,16 +677,22 @@ export class DJAudioEngineFacade {
           }
           if (!midpointFired && progress >= 0.5 && this.callbacks.onMidpointReached && incoming.track) {
             midpointFired = true;
+            this.hasCrossedMidpoint = true;
             this.callbacks.onMidpointReached(incoming.track);
           }
-        }
+        },
+        this.auraDspNode?.input || this.ctx.destination
       );
 
-      // Swap active pointer to incoming deck
+      // Swap active pointer to incoming deck & clear switching flags cleanly
       this.swapActiveDecks();
       this.isAutoMixing = false;
+      this.isPreparingTransition = false;
       this.autoMixTriggered = false;
       this.preloadTriggered = false;
+      this.transitionIncomingDeck = null;
+      this.hasCrossedMidpoint = false;
+      this.endTrackSwitch();
 
       if (this.callbacks.onTransitionComplete && incoming.track) {
         this.callbacks.onTransitionComplete(incoming.track);
@@ -605,27 +714,29 @@ export class DJAudioEngineFacade {
    * - In iOS Direct Native Mode: never activates Deck B or AudioContext; performs lightweight connection warmup only.
    */
   public async preloadNextTrack(track: Track): Promise<void> {
-    if (!track) return;
+    if (!track || this.isAutoMixing || this.isPreparingTransition) return;
 
     // 1. If stored offline in Dexie, no network request needed
     try {
       const localBlob = await getAudioFileFromStorage(track.id);
       if (localBlob) {
-        if (!isDirectNativeAudioMode()) {
+        if (!isDirectNativeAudioMode() || this.automixEnabled) {
           const idleDeck = this.getInactiveDeck();
           if (idleDeck.track?.id === track.id && idleDeck.audio.src) return;
           const url = this.createManagedAudioUrl(localBlob);
+          idleDeck.audio.preload = 'auto';
           idleDeck.loadTrackUrl(track, url, true);
-          idleDeck.setVolume(0);
+          if (!isDirectNativeAudioMode()) {
+            idleDeck.setVolume(0);
+          }
         }
         return;
       }
     } catch {}
 
     // 2. Cloud Track (Hugging Face / Remote):
-    // Case A: iOS Direct Native Mode -> Never activate Deck B or AudioContext.
-    // Warm up network connection via lightweight HEAD request only.
-    if (isDirectNativeAudioMode()) {
+    // If iOS Direct Native Mode has AutoMix OFF, warm connection via HEAD without touching Deck B.
+    if (isDirectNativeAudioMode() && !this.automixEnabled) {
       if (track.audioUrl && track.audioUrl.startsWith('http')) {
         try {
           fetch(track.audioUrl, { method: 'HEAD', mode: 'no-cors' }).catch(() => {});
@@ -634,7 +745,7 @@ export class DJAudioEngineFacade {
       return;
     }
 
-    // Case B: Desktop / Dual-Deck Mode -> Silently preload into idle deck channel
+    // Dual-Deck Preload -> Silently preload into idle deck channel (no AudioContext needed in iOS Native Mode)
     const idleDeck = this.getInactiveDeck();
     if (idleDeck.track?.id === track.id && idleDeck.audio.src) {
       return;
@@ -642,10 +753,12 @@ export class DJAudioEngineFacade {
 
     try {
       const url = await this.resolveTrackUrl(track);
-      if (url) {
+      if (url && !this.isAutoMixing && !this.isPreparingTransition) {
         idleDeck.audio.preload = 'auto';
         idleDeck.loadTrackUrl(track, url, url.startsWith('blob:'));
-        idleDeck.setVolume(0);
+        if (!isDirectNativeAudioMode()) {
+          idleDeck.setVolume(0);
+        }
       }
     } catch (err) {
       console.warn('[DJAudioEngine] Preload notice:', err);
@@ -938,11 +1051,11 @@ export class DJAudioEngineFacade {
   }
 
   public getCurrentTime(): number {
-    return this.getActiveDeck().getCurrentTime();
+    return this.getDisplayDeck().getCurrentTime();
   }
 
   public getDuration(): number {
-    return this.getActiveDeck().getDuration();
+    return this.getDisplayDeck().getDuration();
   }
 
   public isPlaying(): boolean {
@@ -1069,17 +1182,28 @@ export class DJAudioEngineFacade {
     // Native timeupdate & loadedmetadata ensure background progress, MediaSession position,
     // and next-track preloading keep firing even when JS timers are throttled by the OS.
     channel.audio.addEventListener('timeupdate', () => {
-      if (this.activeChannelName !== channel.name) return;
-      const cur = channel.getCurrentTime();
-      const dur = channel.getDuration();
-      if (!isFinite(cur) || !isFinite(dur) || dur <= 0) return;
+      const displayDeck = this.getDisplayDeck();
+      if (displayDeck.name !== channel.name && this.activeChannelName !== channel.name) return;
 
-      const now = performance.now();
-      if (now - this.lastTimeUpdate >= 250) {
-        this.lastTimeUpdate = now;
-        this.callbacks.onTimeUpdate?.(cur, dur);
+      if (displayDeck.name === channel.name) {
+        const dCur = displayDeck.getCurrentTime();
+        const dDur = displayDeck.getDuration();
+        if (isFinite(dCur) && isFinite(dDur) && dDur > 0) {
+          const now = performance.now();
+          if (now - this.lastTimeUpdate >= 250) {
+            this.lastTimeUpdate = now;
+            this.callbacks.onTimeUpdate?.(dCur, dDur);
+          }
+        }
       }
-      this.evaluateProgressThresholds(channel, cur, dur);
+
+      if (this.activeChannelName === channel.name) {
+        const cur = channel.getCurrentTime();
+        const dur = channel.getDuration();
+        if (isFinite(cur) && isFinite(dur) && dur > 0) {
+          this.evaluateProgressThresholds(channel, cur, dur);
+        }
+      }
     });
 
     channel.audio.addEventListener('loadedmetadata', () => {
@@ -1123,7 +1247,16 @@ export class DJAudioEngineFacade {
     }
   }
 
+  private getDisplayDeck(): DeckChannel {
+    if (this.isAutoMixing && this.hasCrossedMidpoint && this.transitionIncomingDeck) {
+      return this.transitionIncomingDeck;
+    }
+    return this.getActiveDeck();
+  }
+
   private evaluateProgressThresholds(active: DeckChannel, cur: number, dur: number): void {
+    if (this.isAutoMixing || this.isPreparingTransition) return;
+
     const remaining = dur - cur;
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
     const preloadThreshold = dur > 35 ? 22.0 : Math.max(6.0, dur * 0.45);
@@ -1141,17 +1274,20 @@ export class DJAudioEngineFacade {
       }
     }
 
+    if (!this.automixEnabled || this.autoMixTriggered || cur < 3.0 || dur <= 10.0) {
+      return;
+    }
+
     const effectiveCrossfade = Math.min(this.automixDuration, Math.max(2.0, dur * 0.25));
-    if (
-      this.automixEnabled &&
-      !isDirectNativeAudioMode() &&
-      !this.isAutoMixing &&
-      !this.autoMixTriggered &&
-      cur >= 3.0 &&
-      dur > 10.0 &&
-      remaining <= effectiveCrossfade &&
-      remaining > 0.35
-    ) {
+    const isDirectNative = isDirectNativeAudioMode();
+    // Compensate for commercial song trailing fadeouts (~1.5s) in Web Audio mode;
+    // in iOS Native Safe Mode (locked system audio volume), use a crisp ~1.0s beat overlap.
+    const cueLead = dur > effectiveCrossfade + 12 ? Math.min(2.0, Math.max(0.8, effectiveCrossfade * 0.3)) : 0;
+    const triggerWindow = isDirectNative
+      ? Math.min(1.5, Math.max(0.75, effectiveCrossfade * 0.25))
+      : Math.min(effectiveCrossfade + cueLead, dur * 0.4);
+
+    if (remaining <= triggerWindow && remaining > 0.25) {
       this.autoMixTriggered = true;
       if (this.callbacks.onAutoMixNeeded) {
         this.callbacks.onAutoMixNeeded(this.automixStyle, effectiveCrossfade);
@@ -1161,21 +1297,26 @@ export class DJAudioEngineFacade {
 
   private setupTimerLoop(): void {
     this.timerWorker.onTick(() => {
-      const active = this.getActiveDeck();
-      const cur = active.getCurrentTime();
-      const dur = active.getDuration();
+      const displayDeck = this.getDisplayDeck();
+      const dCur = displayDeck.getCurrentTime();
+      const dDur = displayDeck.getDuration();
 
-      if (!isFinite(cur) || !isFinite(dur) || dur <= 0) return;
-
-      const now = performance.now();
-      if (now - this.lastTimeUpdate >= 250) {
-        this.lastTimeUpdate = now;
-        if (this.callbacks.onTimeUpdate) {
-          this.callbacks.onTimeUpdate(cur, dur);
+      if (isFinite(dCur) && isFinite(dDur) && dDur > 0) {
+        const now = performance.now();
+        if (now - this.lastTimeUpdate >= 250) {
+          this.lastTimeUpdate = now;
+          if (this.callbacks.onTimeUpdate) {
+            this.callbacks.onTimeUpdate(dCur, dDur);
+          }
         }
       }
 
-      this.evaluateProgressThresholds(active, cur, dur);
+      const active = this.getActiveDeck();
+      const cur = active.getCurrentTime();
+      const dur = active.getDuration();
+      if (isFinite(cur) && isFinite(dur) && dur > 0) {
+        this.evaluateProgressThresholds(active, cur, dur);
+      }
 
       // Haptics loop
       if (this.analyser && this.ctx && this.isPlaying()) {
