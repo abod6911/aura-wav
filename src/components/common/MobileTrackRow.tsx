@@ -13,6 +13,7 @@ interface MobileTrackRowProps {
   index?: number;
   contextList?: Track[];
   trackList?: Track[];
+  onPlayTrack?: (track: Track) => void;
   onOpenActionSheet?: (track: Track) => void;
   showIndex?: boolean;
 }
@@ -22,6 +23,7 @@ const MobileTrackRowInner: React.FC<MobileTrackRowProps> = ({
   index,
   contextList,
   trackList,
+  onPlayTrack,
   onOpenActionSheet,
   showIndex = false,
 }) => {
@@ -66,6 +68,8 @@ const MobileTrackRowInner: React.FC<MobileTrackRowProps> = ({
     }
     if (isCur) {
       togglePlayPause();
+    } else if (onPlayTrack) {
+      onPlayTrack(track);
     } else {
       playTrack(track, playList);
     }

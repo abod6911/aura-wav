@@ -3,7 +3,8 @@ import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { LUXURY_SPRING } from '../utils/motion';
 import { useTranslation } from '../i18n/useTranslation';
-import { searchWorldwideMusic, SearchResultsCategorized } from '../services/streamingEngine';
+import { searchCatalogInstant, searchWorldwideMusic, SearchResultsCategorized } from '../services/streamingEngine';
+import { buildVibeQueue } from '../utils/mixEngine';
 import { Search, Play, Pause, X, CheckCircle2, Loader2 } from 'lucide-react';
 import { Track } from '../types';
 import { OptimizedImage } from './common/OptimizedImage';
@@ -60,29 +61,42 @@ export const InfiniteSearchView: React.FC = () => {
     setVisibleSongCount(50);
   }, [query]);
 
-  // Debounced search with local catalog priority & full-length streaming
+  // Instant catalog search + non-blocking debounced worldwide enrichment
   useEffect(() => {
-    if (!query.trim()) {
+    const q = query.trim();
+    if (!q) {
       setResults({ topResult: null, songs: [], artists: [], albums: [] });
       setIsLoading(false);
       return;
     }
 
-    setIsLoading(true);
+    let cancelled = false;
+    const instant = searchCatalogInstant(q);
+    if (instant.songs.length > 0) {
+      setResults(instant);
+      setIsLoading(false);
+    } else {
+      setIsLoading(true);
+    }
+
     const timer = setTimeout(async () => {
       try {
-        const res = await searchWorldwideMusic(query);
+        const res = await searchWorldwideMusic(q);
+        if (cancelled) return;
         startTransition(() => {
           setResults(res);
           setIsLoading(false);
         });
       } catch (err) {
         console.error('Search error:', err);
-        setIsLoading(false);
+        if (!cancelled) setIsLoading(false);
       }
-    }, 300);
+    }, 240);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   const formatDuration = (seconds: number) => {
@@ -93,6 +107,7 @@ export const InfiniteSearchView: React.FC = () => {
   };
 
   const handlePlaySong = (track: Track) => {
+    const historyIds = usePlayerStore.getState().history.map((h) => h.id);
     if (currentTrack?.id === track.id) {
       if (isPlaying) {
         togglePlayPause();
@@ -100,11 +115,13 @@ export const InfiniteSearchView: React.FC = () => {
         // Buffering in progress, prevent spam clicks from aborting the stream
         return;
       } else {
-        // Re-play cleanly from scratch
-        playTrack(track, results.songs.length > 0 ? results.songs : undefined);
+        // Play with a curated same-vibe queue (never cycling through duplicate search keyword hits)
+        const vibeQueue = buildVibeQueue(track, tracks, historyIds);
+        playTrack(track, vibeQueue);
       }
     } else {
-      playTrack(track, results.songs.length > 0 ? results.songs : undefined);
+      const vibeQueue = buildVibeQueue(track, tracks, historyIds);
+      playTrack(track, vibeQueue);
     }
   };
 
@@ -431,7 +448,7 @@ export const InfiniteSearchView: React.FC = () => {
                   <MobileTrackRow
                     key={trk.id}
                     track={trk}
-                    contextList={results.songs}
+                    onPlayTrack={handlePlaySong}
                     onOpenActionSheet={setActionSheetTrack}
                   />
                 ))}

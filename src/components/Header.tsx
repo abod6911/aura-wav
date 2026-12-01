@@ -118,18 +118,12 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
           >
             <span className="w-2 h-2 rounded-full bg-[#1DB954]" />
           </motion.div>
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.h1
-              key={activeTab}
-              initial={{ opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -5 }}
-              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="text-[20px] font-black tracking-tight text-white leading-tight truncate"
-            >
-              {getPageTitle()}
-            </motion.h1>
-          </AnimatePresence>
+          <h1
+            key={activeTab}
+            className="text-[20px] font-black text-white leading-tight truncate animate-view-enter"
+          >
+            {getPageTitle()}
+          </h1>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">

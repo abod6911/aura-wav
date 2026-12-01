@@ -17,11 +17,9 @@ function cleanStr(s: string): string {
 }
 
 /**
- * Universal Search across Local Catalog & Worldwide Music Endpoints
- * Prioritizes 100% full-length local studio tracks first, and resolves
- * full-length high quality streams for worldwide / Arabic tracks.
+ * Synchronous instant search over the pre-loaded in-memory catalog (1,975+ cloud/studio tracks).
  */
-export async function searchWorldwideMusic(query: string): Promise<SearchResultsCategorized> {
+export function searchCatalogInstant(query: string): SearchResultsCategorized {
   const cleanQuery = query.trim();
   if (!cleanQuery) {
     return { topResult: null, songs: [], artists: [], albums: [] };
@@ -30,7 +28,6 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
   const normalizedQuery = cleanStr(cleanQuery);
   const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
 
-  // 1. Search Local Catalog & Library (over 1,750 high-fidelity master tracks)
   const localMatchingSongs: Track[] = [];
   const artistMap = new Map<string, { id: string; name: string; avatarUrl: string; listeners?: string }>();
   const albumMap = new Map<string, { id: string; title: string; artist: string; coverUrl: string; year?: string }>();
@@ -55,11 +52,13 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
         title: item.title,
         artist: item.artists,
         album: item.album || 'Studio Master',
-        duration: durSecs, // Full track length in seconds
+        genre: item.genre,
+        category: item.category,
+        duration: durSecs,
         trackNumber: item.number,
         artworkUrl: item.coverUrl,
         coverUrl: item.coverUrl,
-        audioUrl: item.audioUrl, // Direct local studio master
+        audioUrl: item.audioUrl,
         fileName: item.fileName,
         source: 'local',
         dominantColor: '#121212',
@@ -73,7 +72,7 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
           id: `artist-${item.artists}`,
           name: item.artists,
           avatarUrl: item.coverUrl,
-          listeners: 'مسار محلي كامل',
+          listeners: 'مسار كامل',
         });
       }
 
@@ -88,7 +87,6 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
     }
   }
 
-  // Sort local matches: exact match on title or artist first
   localMatchingSongs.sort((a, b) => {
     const aExact = cleanStr(a.title) === normalizedQuery || cleanStr(a.artist) === normalizedQuery;
     const bExact = cleanStr(b.title) === normalizedQuery || cleanStr(b.artist) === normalizedQuery;
@@ -96,6 +94,31 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
     if (!aExact && bExact) return 1;
     return 0;
   });
+
+  const limitedSongs = localMatchingSongs.slice(0, 80);
+  return {
+    topResult: limitedSongs[0] || null,
+    songs: limitedSongs,
+    artists: Array.from(artistMap.values()).slice(0, 8),
+    albums: Array.from(albumMap.values()).slice(0, 8),
+  };
+}
+
+/**
+ * Universal Search across Local Catalog & Worldwide Music Endpoints
+ * Prioritizes 100% full-length local studio tracks first, and resolves
+ * full-length high quality streams for worldwide / Arabic tracks.
+ */
+export async function searchWorldwideMusic(query: string): Promise<SearchResultsCategorized> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) {
+    return { topResult: null, songs: [], artists: [], albums: [] };
+  }
+
+  const instant = searchCatalogInstant(cleanQuery);
+  const localMatchingSongs = instant.songs;
+  const artistMap = new Map(instant.artists.map((a) => [a.name, a]));
+  const albumMap = new Map(instant.albums.map((al) => [al.title, al]));
 
   // 2. Query Apple Music / iTunes Worldwide Search for official album artwork & track metadata
   const onlineSongs: Track[] = [];
@@ -137,6 +160,8 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
             title: trackTitle,
             artist: trackArtist,
             album: trackAlbum,
+            genre: matchedLocal?.genre || item.primaryGenreName,
+            category: matchedLocal?.category,
             duration: fullDuration, // FULL DURATION (e.g. 240s, 310s - NOT 30s!)
             artworkUrl: highResArtwork,
             coverUrl: highResArtwork,

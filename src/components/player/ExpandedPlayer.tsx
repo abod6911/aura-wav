@@ -297,6 +297,7 @@ interface EmbeddedQueueViewProps {
   userQueue: Track[];
   queue: Track[];
   playTrack: (track: Track) => void;
+  playFromUserQueue: (index: number) => void;
   reorderUserQueue: (start: number, end: number) => void;
   removeFromUserQueue: (index: number) => void;
   clearUserQueue: () => void;
@@ -308,6 +309,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
   userQueue,
   queue,
   playTrack,
+  playFromUserQueue,
   reorderUserQueue,
   removeFromUserQueue,
   clearUserQueue,
@@ -393,7 +395,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
                 <div
                   onClick={() => {
                     triggerHaptic('light');
-                    playTrack(track);
+                    playFromUserQueue(idx);
                   }}
                   className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-lg overflow-hidden bg-black/60 shrink-0 border border-white/10 cursor-pointer"
                 >
@@ -406,7 +408,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
                 <div
                   onClick={() => {
                     triggerHaptic('light');
-                    playTrack(track);
+                    playFromUserQueue(idx);
                   }}
                   className="flex-1 min-w-0 cursor-pointer"
                 >
@@ -625,6 +627,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const reorderUserQueue = usePlayerStore((state) => state.reorderUserQueue);
   const removeFromUserQueue = usePlayerStore((state) => state.removeFromUserQueue);
   const clearUserQueue = usePlayerStore((state) => state.clearUserQueue);
+  const playFromUserQueue = usePlayerStore((state) => state.playFromUserQueue);
 
   const setMobilePlayerOpen = usePlayerStore((state) => state.setMobilePlayerOpen);
   const setEqualizerOpen = usePlayerStore((state) => state.setEqualizerOpen);
@@ -1178,6 +1181,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     userQueue={userQueue}
                     queue={queue}
                     playTrack={playTrack}
+                    playFromUserQueue={playFromUserQueue}
                     reorderUserQueue={reorderUserQueue}
                     removeFromUserQueue={removeFromUserQueue}
                     clearUserQueue={clearUserQueue}
@@ -1374,6 +1378,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     userQueue={userQueue}
                     queue={queue}
                     playTrack={playTrack}
+                    playFromUserQueue={playFromUserQueue}
                     reorderUserQueue={reorderUserQueue}
                     removeFromUserQueue={removeFromUserQueue}
                     clearUserQueue={clearUserQueue}

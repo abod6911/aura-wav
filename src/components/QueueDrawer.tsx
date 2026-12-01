@@ -3,6 +3,7 @@ import { usePlayerStore, MAX_USER_QUEUE } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { X, ListMusic, Trash2, ArrowUp, ArrowDown, Play, Disc3, ListPlus } from 'lucide-react';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
+import { classifyTrackVibe, getVibeLabel } from '../utils/mixEngine';
 
 export const QueueDrawer: React.FC = () => {
   const dragControls = useDragControls();
@@ -18,10 +19,12 @@ export const QueueDrawer: React.FC = () => {
 
   // Spotify-style Dynamic Queue
   const userQueue = usePlayerStore((state) => state.userQueue);
+  const playFromUserQueue = usePlayerStore((state) => state.playFromUserQueue);
   const removeFromUserQueue = usePlayerStore((state) => state.removeFromUserQueue);
   const reorderUserQueue = usePlayerStore((state) => state.reorderUserQueue);
   const clearUserQueue = usePlayerStore((state) => state.clearUserQueue);
   const addToQueue = usePlayerStore((state) => state.addToQueue);
+  const automixEnabled = usePlayerStore((state) => state.automixEnabled);
 
   // Background playlist queue
   const queue = usePlayerStore((state) => state.queue);
@@ -185,8 +188,7 @@ export const QueueDrawer: React.FC = () => {
                       key={`${track.id}_queue_${idx}`}
                       onClick={() => {
                         triggerHaptic(8);
-                        playTrack(track);
-                        removeFromUserQueue(idx);
+                        playFromUserQueue(idx);
                       }}
                       className="p-2 sm:p-2.5 rounded-2xl bg-white/[0.05] hover:bg-white/[0.08] border border-white/10 flex items-center gap-2.5 sm:gap-3 transition-colors active:scale-[0.99] cursor-pointer"
                     >
@@ -247,11 +249,15 @@ export const QueueDrawer: React.FC = () => {
               )}
             </div>
 
-            {/* Section 3: Autoplay Queue from Library / Playlist */}
+            {/* Section 3: Autoplay / AutoMix Queue */}
             <div className="space-y-2">
-              <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block">
-                {t.nextFromLibrary || 'التالي من المكتبة'}: {savedFolderName || 'المكتبة'} ({upNextPlaylist.length})
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider block truncate">
+                  {automixEnabled && currentTrack
+                    ? `AutoMix • ${getVibeLabel(classifyTrackVibe(currentTrack).vibe, dir === 'rtl')} (${upNextPlaylist.length})`
+                    : `${t.nextFromLibrary || 'التالي من القائمة'}: ${savedFolderName || 'Spotify Mix'} (${upNextPlaylist.length})`}
+                </span>
+              </div>
 
               {upNextPlaylist.length === 0 ? (
                 <div className="text-center py-6 text-zinc-500 text-xs border border-dashed border-white/10 rounded-2xl">

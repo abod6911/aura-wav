@@ -509,54 +509,213 @@ export function buildSongRadioQueue(
 
 /**
  * Intelligent Smart Autoplay resolver replacing raw Math.random().
- * Finds a harmonious track from the same genre or artist not recently heard.
+ * Finds a harmonious, mood-matched track not recently heard and never repeating the same song title/remix.
  */
 export function getSmartAutoplayTrack(
   currentTrack: Track,
   allTracks: Track[],
   recentHistoryIds: string[] = []
 ): Track | null {
-  if (allTracks.length === 0) return null;
-  const recentSet = new Set(recentHistoryIds.slice(-25));
-  recentSet.add(currentTrack.id);
+  return getVibeMatchedNextTrack(currentTrack, allTracks, recentHistoryIds);
+}
 
-  const seedGenre = (currentTrack.genre || '').toLowerCase().trim();
-  const seedArtists = splitArtists(currentTrack.artist).map((a) => a.toLowerCase());
+export type TrackVibe = 'hype' | 'chill' | 'rock' | 'arabic_chill' | 'arabic_hype' | 'upbeat_pop';
+export type TrackEnergy = 'high' | 'medium' | 'chill';
 
-  // Priority 1: Same Genre not in recent history
-  if (seedGenre) {
-    const candidates = allTracks.filter((t) => {
-      if (recentSet.has(t.id)) return false;
-      const g = (t.genre || '').toLowerCase().trim();
-      return g === seedGenre || g.includes(seedGenre);
-    });
+export function normalizeBaseTitle(title: string): string {
+  return (title || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/\b(feat\.?|ft\.?|remix|version|edit|live|acoustic|instrumental|radio|deluxe|explicit|remaster(?:ed)?)\b/gi, ' ')
+    .replace(/[-–—_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-    if (candidates.length > 0) {
-      const idx = Math.floor(Math.random() * candidates.length);
-      return candidates[idx];
+export function classifyTrackVibe(track: Track): { vibe: TrackVibe; energy: TrackEnergy } {
+  const genre = (track.genre || '').toLowerCase();
+  const category = (track.category || '').toLowerCase();
+  const text = `${track.title || ''} ${track.artist || ''} ${track.album || ''} ${genre} ${category}`.toLowerCase();
+  const hasArabic = /[\u0600-\u06FF]/.test(`${track.title || ''} ${track.artist || ''}`);
+
+  if (hasArabic) {
+    const arabicHypeRe = /(مهرجان|دبكه|دبكة|شعبي|راب|ويجز|تامر حسني|حماقي|عمرو دياب|روبي|club|remix|trap|hype|dance|party|فرح|حماس)/i;
+    if (arabicHypeRe.test(text) || (track.bpm && track.bpm >= 115)) {
+      return { vibe: 'arabic_hype', energy: 'high' };
     }
+    return { vibe: 'arabic_chill', energy: 'chill' };
   }
 
-  // Priority 2: Similar Artist not in recent history
-  const artistCandidates = allTracks.filter((t) => {
-    if (recentSet.has(t.id)) return false;
-    const artists = splitArtists(t.artist).map((a) => a.toLowerCase());
-    return artists.some((a) => seedArtists.includes(a));
-  });
-
-  if (artistCandidates.length > 0) {
-    const idx = Math.floor(Math.random() * artistCandidates.length);
-    return artistCandidates[idx];
+  // Explicit BPM cues when available (e.g., local files analyzed by detector)
+  if (typeof track.bpm === 'number' && track.bpm > 0) {
+    if (track.bpm >= 122) return { vibe: 'hype', energy: 'high' };
+    if (track.bpm <= 94) return { vibe: 'chill', energy: 'chill' };
   }
 
-  // Priority 3: Any track not in recent history
-  const remaining = allTracks.filter((t) => !recentSet.has(t.id));
-  if (remaining.length > 0) {
-    const idx = Math.floor(Math.random() * remaining.length);
-    return remaining[idx];
+  const chillRe = /(r&b|soul|chill|melodic|lofi|lo-fi|ambient|acoustic|piano|ballad|sleep|slow|sad|rain|moon|night|stay|hello|someone like you|all of me|love yourself|adele|sam smith|frank ocean|billie eilish|lana del rey|hozier|daniel caesar|ed sheeran|john legend|the neighbourhood|sza)/i;
+  const hypeRe = /(edm|dance|electronic|club|house|techno|dubstep|trap|hip-hop|hip hop|rap|urban|phonk|drill|workout|party|remix|dj|bass|power|pump|turn down|boom|levels|titanium|starships|right round|nicki minaj|flo rida|pitbull|david guetta|calvin harris|tiesto|martin garrix|skrillex|travis scott|eminem|50 cent|future|metro boomin|cardi b|post malone|kendrick)/i;
+  const rockRe = /(rock|alternative|indie|metal|punk|grunge|queen|linkin park|coldplay|nirvana|arctic monkeys|metallica|imagine dragons|foo fighters|green day|red hot chili)/i;
+
+  if (genre.includes('r&b') || category.includes('chill') || genre.includes('soul') || chillRe.test(text)) {
+    return { vibe: 'chill', energy: 'chill' };
+  }
+  if (genre.includes('edm') || genre.includes('dance') || category.includes('electronic') || genre.includes('hip') || genre.includes('trap') || category.includes('rap') || hypeRe.test(text)) {
+    return { vibe: 'hype', energy: 'high' };
+  }
+  if (genre.includes('rock') || category.includes('rock') || rockRe.test(text)) {
+    return { vibe: 'rock', energy: 'medium' };
+  }
+  if (genre.includes('pop') || category.includes('global hits')) {
+    return { vibe: 'upbeat_pop', energy: 'medium' };
   }
 
-  // Final fallback
-  const idx = Math.floor(Math.random() * allTracks.length);
-  return allTracks[idx];
+  return { vibe: 'upbeat_pop', energy: 'medium' };
+}
+
+export function getVibeLabel(vibe: TrackVibe, isRTL = true): string {
+  switch (vibe) {
+    case 'hype':
+    case 'arabic_hype':
+      return isRTL ? 'أجواء حماسية وإيقاع سريع' : 'High-Energy & Hype Vibe';
+    case 'chill':
+    case 'arabic_chill':
+      return isRTL ? 'أجواء هادئة ورايقة' : 'Chill & Mellow Vibe';
+    case 'rock':
+      return isRTL ? 'أجواء روك وكلاسيك' : 'Rock & Alternative Vibe';
+    default:
+      return isRTL ? 'أجواء متناغمة' : 'Harmonious Pop Vibe';
+  }
+}
+
+export function getVibeMatchedNextTrack(
+  currentTrack: Track,
+  allTracks: Track[],
+  recentHistoryIds: string[] = []
+): Track | null {
+  if (allTracks.length === 0) return null;
+
+  const recentSet = new Set(recentHistoryIds.slice(-30));
+  recentSet.add(currentTrack.id);
+  const currentBaseTitle = normalizeBaseTitle(currentTrack.title);
+  const currentArtists = new Set(splitArtists(currentTrack.artist).map((a) => a.toLowerCase()));
+  const curProfile = classifyTrackVibe(currentTrack);
+  const curGenre = (currentTrack.genre || '').toLowerCase().trim();
+  const curCat = (currentTrack.category || '').toLowerCase().trim();
+
+  const scored: Array<{ track: Track; score: number }> = [];
+
+  for (let i = 0; i < allTracks.length; i++) {
+    const candidate = allTracks[i];
+    if (candidate.id === currentTrack.id) continue;
+
+    // Never pick another version/remix with the same base title
+    const candBaseTitle = normalizeBaseTitle(candidate.title);
+    if (currentBaseTitle && candBaseTitle && (candBaseTitle === currentBaseTitle || (currentBaseTitle.length >= 5 && candBaseTitle.includes(currentBaseTitle)))) {
+      continue;
+    }
+
+    let score = 0;
+    const candProfile = classifyTrackVibe(candidate);
+
+    if (candProfile.vibe === curProfile.vibe) {
+      score += 70;
+    } else if (candProfile.energy === curProfile.energy) {
+      score += 35;
+    } else if (
+      (curProfile.energy === 'high' && candProfile.energy === 'chill') ||
+      (curProfile.energy === 'chill' && candProfile.energy === 'high')
+    ) {
+      // Strongly avoid jumping from chill -> hype or hype -> chill
+      score -= 80;
+    }
+
+    const candGenre = (candidate.genre || '').toLowerCase().trim();
+    const candCat = (candidate.category || '').toLowerCase().trim();
+    if (curGenre && candGenre && curGenre !== 'liked songs' && candGenre === curGenre) score += 20;
+    if (curCat && candCat && curCat !== 'liked songs' && candCat === curCat) score += 20;
+
+    // Freshness & artist variety
+    if (recentSet.has(candidate.id)) score -= 65;
+    const candArtists = splitArtists(candidate.artist).map((a) => a.toLowerCase());
+    if (candArtists.some((a) => currentArtists.has(a))) score -= 22;
+
+    if (candidate.file || candidate.blob || candidate.audioUrl) score += 40;
+
+    scored.push({ track: candidate, score });
+  }
+
+  if (scored.length === 0) {
+    const fallbackPool = allTracks.filter((t) => t.id !== currentTrack.id);
+    if (fallbackPool.length === 0) return null;
+    return fallbackPool[Math.floor(Math.random() * fallbackPool.length)];
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const topScore = scored[0].score;
+  const nearTop = scored.filter((item) => item.score >= topScore - 18).slice(0, 12);
+  const picked = nearTop[Math.floor(Math.random() * nearTop.length)] || scored[0];
+  return picked.track;
+}
+
+/**
+ * Builds a cohesive mood/vibe-matched AutoMix queue (used when playing from Search or single song).
+ * Strictly excludes remixes/covers sharing the same song title as the searched song or duplicates.
+ */
+export function buildVibeQueue(
+  seedTrack: Track,
+  allTracks: Track[],
+  recentHistoryIds: string[] = [],
+  limit = 30
+): Track[] {
+  if (allTracks.length === 0) return [seedTrack];
+  const seedProfile = classifyTrackVibe(seedTrack);
+  const seedBaseTitle = normalizeBaseTitle(seedTrack.title);
+  const recentSet = new Set(recentHistoryIds.slice(-25));
+  const seedArtists = new Set(splitArtists(seedTrack.artist).map((a) => a.toLowerCase()));
+  const seedGenre = (seedTrack.genre || '').toLowerCase().trim();
+
+  const seenBaseTitles = new Set<string>();
+  if (seedBaseTitle) seenBaseTitles.add(seedBaseTitle);
+
+  const ranked: Array<{ track: Track; score: number }> = [];
+
+  for (let i = 0; i < allTracks.length; i++) {
+    const cand = allTracks[i];
+    if (cand.id === seedTrack.id) continue;
+    if (!cand.file && !cand.blob && !cand.audioUrl) continue;
+
+    const baseTitle = normalizeBaseTitle(cand.title);
+    if (baseTitle && (seenBaseTitles.has(baseTitle) || (seedBaseTitle.length >= 5 && baseTitle.includes(seedBaseTitle)))) {
+      continue;
+    }
+
+    const candProfile = classifyTrackVibe(cand);
+    let score = 0;
+
+    if (candProfile.vibe === seedProfile.vibe) score += 75;
+    else if (candProfile.energy === seedProfile.energy) score += 35;
+    else if (
+      (seedProfile.energy === 'high' && candProfile.energy === 'chill') ||
+      (seedProfile.energy === 'chill' && candProfile.energy === 'high')
+    ) {
+      score -= 80;
+    }
+
+    if (seedGenre && seedGenre !== 'liked songs' && (cand.genre || '').toLowerCase().trim() === seedGenre) {
+      score += 20;
+    }
+    if (recentSet.has(cand.id)) score -= 50;
+
+    const candArtists = splitArtists(cand.artist).map((a) => a.toLowerCase());
+    if (candArtists.some((a) => seedArtists.has(a))) score -= 12;
+
+    if (baseTitle) seenBaseTitles.add(baseTitle);
+    // Light deterministic jitter per seed so every search creates a varied vibe flow
+    score += Math.random() * 14;
+    ranked.push({ track: cand, score });
+  }
+
+  ranked.sort((a, b) => b.score - a.score);
+  const picked = balanceTracksByArtist(ranked.slice(0, Math.max(limit - 1, 20)).map((r) => r.track));
+  return [seedTrack, ...picked].slice(0, limit);
 }

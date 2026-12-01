@@ -561,6 +561,7 @@ export class DJAudioEngineFacade {
         this.callbacks.onAutoMixStateChange(true, style);
       }
 
+      let midpointFired = false;
       await this.autoMix.executeTransition(
         outgoing,
         incoming,
@@ -571,7 +572,8 @@ export class DJAudioEngineFacade {
           if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
             navigator.mediaSession.playbackState = 'playing';
           }
-          if (progress >= 0.5 && this.callbacks.onMidpointReached && incoming.track) {
+          if (!midpointFired && progress >= 0.5 && this.callbacks.onMidpointReached && incoming.track) {
+            midpointFired = true;
             this.callbacks.onMidpointReached(incoming.track);
           }
         }
@@ -999,7 +1001,9 @@ export class DJAudioEngineFacade {
 
     channel.audio.addEventListener('ended', () => {
       clearStallTimer();
-      if (this.activeChannelName === channel.name && !this.isAutoMixing) {
+      const src = channel.audio.src || '';
+      const isSilentBridge = !channel.track || !src || src.startsWith('data:audio/wav');
+      if (this.activeChannelName === channel.name && !this.isAutoMixing && !this.isSwitchingTrack && !isSilentBridge) {
         this.beginTrackSwitch();
         if (this.callbacks.onTrackEnded) {
           this.callbacks.onTrackEnded();
@@ -1075,6 +1079,7 @@ export class DJAudioEngineFacade {
         this.lastTimeUpdate = now;
         this.callbacks.onTimeUpdate?.(cur, dur);
       }
+      this.evaluateProgressThresholds(channel, cur, dur);
     });
 
     channel.audio.addEventListener('loadedmetadata', () => {
@@ -1088,6 +1093,9 @@ export class DJAudioEngineFacade {
 
     channel.audio.addEventListener('error', (e) => {
       clearStallTimer();
+      const src = channel.audio.src || '';
+      const isSilentBridge = !channel.track || !src || src.startsWith('data:audio/wav');
+      if (isSilentBridge) return;
       const audioErr = channel.audio.error;
       console.warn(`[DJAudioEngine] DeckChannel ${channel.name} audio error:`, audioErr, e);
       if (this.activeChannelName === channel.name) {
@@ -1115,6 +1123,42 @@ export class DJAudioEngineFacade {
     }
   }
 
+  private evaluateProgressThresholds(active: DeckChannel, cur: number, dur: number): void {
+    const remaining = dur - cur;
+    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    const preloadThreshold = dur > 35 ? 22.0 : Math.max(6.0, dur * 0.45);
+
+    if (
+      !this.preloadTriggered &&
+      active.track &&
+      cur >= 2.0 &&
+      remaining <= preloadThreshold &&
+      isOnline
+    ) {
+      this.preloadTriggered = true;
+      if (this.callbacks.onPreloadNeeded) {
+        this.callbacks.onPreloadNeeded(active.track);
+      }
+    }
+
+    const effectiveCrossfade = Math.min(this.automixDuration, Math.max(2.0, dur * 0.25));
+    if (
+      this.automixEnabled &&
+      !isDirectNativeAudioMode() &&
+      !this.isAutoMixing &&
+      !this.autoMixTriggered &&
+      cur >= 3.0 &&
+      dur > 10.0 &&
+      remaining <= effectiveCrossfade &&
+      remaining > 0.35
+    ) {
+      this.autoMixTriggered = true;
+      if (this.callbacks.onAutoMixNeeded) {
+        this.callbacks.onAutoMixNeeded(this.automixStyle, effectiveCrossfade);
+      }
+    }
+  }
+
   private setupTimerLoop(): void {
     this.timerWorker.onTick(() => {
       const active = this.getActiveDeck();
@@ -1131,40 +1175,7 @@ export class DJAudioEngineFacade {
         }
       }
 
-      // Check Preload Threshold: Trigger preload when remaining <= 15 seconds (and network is online)
-      const remaining = dur - cur;
-      const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-      const preloadThreshold = dur > 30 ? 15.0 : Math.max(5.0, dur * 0.4);
-
-      if (
-        !this.preloadTriggered &&
-        active.track &&
-        cur >= 3.0 &&
-        remaining <= preloadThreshold &&
-        isOnline
-      ) {
-        this.preloadTriggered = true;
-        if (this.callbacks.onPreloadNeeded) {
-          this.callbacks.onPreloadNeeded(active.track);
-        }
-      }
-
-      // Check AutoMix Threshold (Guard against false-positives at track start and in Direct Native Mode)
-      if (
-        this.automixEnabled &&
-        !isDirectNativeAudioMode() &&
-        !this.isAutoMixing &&
-        !this.autoMixTriggered &&
-        cur >= 3.0 &&
-        dur > this.automixDuration + 2.0 &&
-        remaining <= this.automixDuration &&
-        remaining > 0.5
-      ) {
-        this.autoMixTriggered = true;
-        if (this.callbacks.onAutoMixNeeded) {
-          this.callbacks.onAutoMixNeeded(this.automixStyle, this.automixDuration);
-        }
-      }
+      this.evaluateProgressThresholds(active, cur, dur);
 
       // Haptics loop
       if (this.analyser && this.ctx && this.isPlaying()) {

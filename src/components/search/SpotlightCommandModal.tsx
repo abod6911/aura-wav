@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Track } from '../../types';
+import { buildVibeQueue } from '../../utils/mixEngine';
 import {
   Search,
   X,
@@ -208,10 +209,12 @@ export const SpotlightCommandModal: React.FC = () => {
       if (selected.type === 'action') {
         selected.data.action();
       } else if (selected.type === 'track') {
-        playTrack(selected.data, tracks);
+        const historyIds = usePlayerStore.getState().history.map((h) => h.id);
+        playTrack(selected.data, buildVibeQueue(selected.data, tracks, historyIds));
         setSpotlightOpen(false);
       } else if (selected.type === 'artist' || selected.type === 'album') {
-        playTrack(selected.data, tracks);
+        const historyIds = usePlayerStore.getState().history.map((h) => h.id);
+        playTrack(selected.data, buildVibeQueue(selected.data, tracks, historyIds));
         setSpotlightOpen(false);
       }
     }
@@ -321,7 +324,8 @@ export const SpotlightCommandModal: React.FC = () => {
                       <div
                         key={track.id}
                         onClick={() => {
-                          playTrack(track, tracks);
+                          const historyIds = usePlayerStore.getState().history.map((h) => h.id);
+                          playTrack(track, buildVibeQueue(track, tracks, historyIds));
                           setSpotlightOpen(false);
                         }}
                         className={`flex items-center gap-3 px-3.5 py-2 rounded-2xl cursor-pointer transition-colors ${

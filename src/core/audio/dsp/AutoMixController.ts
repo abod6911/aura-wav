@@ -240,6 +240,28 @@ export class AutoMixController {
 
   // --- Legacy DeckChannel Algorithms ---
 
+  private async waitForIncomingReady(incoming: any, signal: AbortSignal, timeoutMs = 4000): Promise<void> {
+    const audio: HTMLAudioElement | undefined = incoming?.audio;
+    if (!audio || audio.readyState >= 2) return;
+    await new Promise<void>((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        audio.removeEventListener('canplay', finish);
+        audio.removeEventListener('loadeddata', finish);
+        audio.removeEventListener('error', finish);
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      signal.addEventListener('abort', finish, { once: true });
+      audio.addEventListener('canplay', finish, { once: true });
+      audio.addEventListener('loadeddata', finish, { once: true });
+      audio.addEventListener('error', finish, { once: true });
+    });
+  }
+
   private async runEqualPowerCrossfade(
     outgoing: any,
     incoming: any,
@@ -247,15 +269,17 @@ export class AutoMixController {
     signal: AbortSignal,
     onProgress?: (p: number) => void
   ): Promise<void> {
-    const startTime = performance.now();
     const durationMs = durationSec * 1000;
 
-    incoming.setVolume(0);
+    incoming.setVolume(0, 0);
     // Start incoming deck with bass cut at -18dB to prevent bass clashing
     if (typeof incoming.setBassGain === 'function') {
       incoming.setBassGain(-18, 0);
     }
+    await this.waitForIncomingReady(incoming, signal);
+    if (signal.aborted) throw new Error('AutoMix transition aborted');
     await incoming.play();
+    const startTime = performance.now();
 
     return new Promise<void>((resolve, reject) => {
       const step = () => {
@@ -371,11 +395,13 @@ export class AutoMixController {
     onProgress?: (p: number) => void
   ): Promise<void> {
     const durationMs = durationSec * 1000;
-    const startTime = performance.now();
 
-    incoming.setVolume(0);
+    incoming.setVolume(0, 0);
     incoming.setFilter('lowpass', 250, 1.5, 0);
+    await this.waitForIncomingReady(incoming, signal);
+    if (signal.aborted) throw new Error('Filter sweep aborted');
     await incoming.play();
+    const startTime = performance.now();
 
     return new Promise<void>((resolve, reject) => {
       const step = () => {
@@ -416,15 +442,17 @@ export class AutoMixController {
     outgoing: any,
     incoming: any,
     durationSec: number,
-    ctx: AudioContext | null,
+    _ctx: AudioContext | null,
     signal: AbortSignal,
     onProgress?: (p: number) => void
   ): Promise<void> {
     const durationMs = durationSec * 1000;
-    const startTime = performance.now();
 
-    incoming.setVolume(0);
+    incoming.setVolume(0, 0);
+    await this.waitForIncomingReady(incoming, signal);
+    if (signal.aborted) throw new Error('Echo out aborted');
     await incoming.play();
+    const startTime = performance.now();
 
     return new Promise<void>((resolve, reject) => {
       const step = () => {

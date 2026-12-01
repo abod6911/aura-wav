@@ -4,9 +4,11 @@ import { usePlayerStore, MAX_USER_QUEUE } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { X, Trash2, Heart, Radio, Disc, ArrowUp, ArrowDown, User, ArrowRight, ArrowLeft, ListMusic, Play } from 'lucide-react';
 import { getArtistProfile } from '../utils/catalogSelectors';
+import { classifyTrackVibe, getVibeLabel } from '../utils/mixEngine';
 import { SmartSaveButton } from './common/SmartSaveButton';
 import { PlayingEqualizer } from './common/PlayingEqualizer';
 import { LUXURY_SPRING, SPRING_GLIDE, TAB_TRANSITION_VARIANTS } from '../utils/motion';
+import { ListPlus } from 'lucide-react';
 
 export const RightSidebar: React.FC = () => {
   const { t, isRTL, dir } = useTranslation();
@@ -17,9 +19,12 @@ export const RightSidebar: React.FC = () => {
 
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const userQueue = usePlayerStore((state) => state.userQueue);
+  const playFromUserQueue = usePlayerStore((state) => state.playFromUserQueue);
+  const addToQueue = usePlayerStore((state) => state.addToQueue);
   const removeFromUserQueue = usePlayerStore((state) => state.removeFromUserQueue);
   const reorderUserQueue = usePlayerStore((state) => state.reorderUserQueue);
   const clearUserQueue = usePlayerStore((state) => state.clearUserQueue);
+  const automixEnabled = usePlayerStore((state) => state.automixEnabled);
   const queue = usePlayerStore((state) => state.queue);
   const removeFromQueue = usePlayerStore((state) => state.removeFromQueue);
   const clearQueue = usePlayerStore((state) => state.clearQueue);
@@ -196,7 +201,7 @@ export const RightSidebar: React.FC = () => {
                     <div
                       key={`sidebar_user_${track.id}_${idx}`}
                       className="group flex items-center gap-2.5 p-2 rounded-2xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] transition-colors cursor-pointer"
-                      onClick={() => playTrack(track)}
+                      onClick={() => playFromUserQueue(idx)}
                     >
                       <span className="w-4 text-center text-[10px] font-bold text-[#1DB954] font-mono">
                         {idx + 1}
@@ -265,16 +270,30 @@ export const RightSidebar: React.FC = () => {
               )}
             </div>
 
-            {/* 2. Sequential Playlist Context */}
+            {/* 2. Sequential / AutoMix Vibe Queue */}
+            {(() => {
+              const currentIdx = currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : -1;
+              const upcomingBaseIdx = currentIdx >= 0 ? currentIdx + 1 : 0;
+              const upcomingQueue = queue.slice(upcomingBaseIdx);
+              const vibeSubtitle = automixEnabled && currentTrack ? getVibeLabel(classifyTrackVibe(currentTrack).vibe, isRTL) : null;
+
+              return (
             <div>
-              <div className="flex items-center justify-between mb-2 ps-1">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-white/55">
-                  {isRTL ? `التالي من القائمة (${queue.length})` : `Up Next (${queue.length})`}
-                </span>
-                {queue.length > 0 && (
+              <div className="flex items-center justify-between mb-2 ps-1 gap-2">
+                <div className="min-w-0">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-white/65 block truncate">
+                    {isRTL ? `التالي في التشغيل (${upcomingQueue.length})` : `Next Up (${upcomingQueue.length})`}
+                  </span>
+                  {vibeSubtitle && (
+                    <span className="text-[10px] text-[#1DB954] font-semibold block truncate">
+                      AutoMix • {vibeSubtitle}
+                    </span>
+                  )}
+                </div>
+                {upcomingQueue.length > 0 && (
                   <button
                     onClick={clearQueue}
-                    className="text-[10px] font-bold text-white/50 hover:text-red-400 flex items-center gap-1 transition-colors cursor-pointer"
+                    className="text-[10px] font-bold text-white/50 hover:text-red-400 flex items-center gap-1 transition-colors cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-3 h-3" />
                     <span>{isRTL ? 'مسح' : 'Clear'}</span>
@@ -282,14 +301,14 @@ export const RightSidebar: React.FC = () => {
                 )}
               </div>
 
-              {queue.length === 0 ? (
+              {upcomingQueue.length === 0 ? (
                 <div className="py-6 text-center text-white/40">
                   <ListMusic className="w-7 h-7 mx-auto mb-1.5 opacity-30" />
                   <p className="text-xs font-medium">{isRTL ? 'لا توجد مسارات متبقية' : 'No tracks remaining'}</p>
                 </div>
               ) : (
                 <div className="space-y-1">
-                  {queue.slice(0, 40).map((track, idx) => (
+                  {upcomingQueue.slice(0, 40).map((track, idx) => (
                     <div
                       key={`sidebar_playlist_${track.id}_${idx}`}
                       className="group flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/[0.05] border border-transparent hover:border-white/[0.06] transition-colors cursor-pointer"
@@ -326,9 +345,22 @@ export const RightSidebar: React.FC = () => {
                       </span>
 
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          removeFromQueue(idx);
+                          addToQueue(track);
+                        }}
+                        className="opacity-0 group-hover:opacity-100 p-1 text-white/50 hover:text-[#1DB954] transition-colors cursor-pointer"
+                        title={isRTL ? 'إضافة لقائمة الانتظار' : 'Add to Queue'}
+                      >
+                        <ListPlus className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeFromQueue(upcomingBaseIdx + idx);
                         }}
                         className="opacity-0 group-hover:opacity-100 p-1 text-white/50 hover:text-red-400 transition-colors cursor-pointer"
                         title={isRTL ? 'إزالة' : 'Remove'}
@@ -340,6 +372,8 @@ export const RightSidebar: React.FC = () => {
                 </div>
               )}
             </div>
+              );
+            })()}
           </div>
         </motion.div>
       )}

@@ -230,8 +230,8 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
                     <ListPlus className="w-4 h-4" />
                   </div>
                   <div className="flex-1 text-start">
-                    <span className="block leading-tight">{isRTL ? 'إضافة إلى نهاية الانتظار' : 'Add to Queue'}</span>
-                    <span className="text-[10px] text-zinc-400 font-normal">{isRTL ? 'إدراج المسار في قائمة الانتظار' : 'Append track to current queue'}</span>
+                    <span className="block leading-tight">{isRTL ? 'إضافة إلى قائمة الانتظار' : 'Add to Queue'}</span>
+                    <span className="text-[10px] text-zinc-400 font-normal">{isRTL ? 'يُشغَّل ضمن الانتظار قبل باقي الأغاني' : 'Plays in queue before upcoming tracks'}</span>
                   </div>
                 </button>
 

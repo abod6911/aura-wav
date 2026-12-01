@@ -23,7 +23,7 @@ import { fetchCloudTracks, insertCloudTrack, deleteCloudTrack } from '../service
 import { isCloudConfigured } from '../lib/supabase';
 import { handoffService } from '../services/handoffService';
 import { streamingPreloader } from '../services/streamingPreloader';
-import { buildSongRadioQueue, getSmartAutoplayTrack } from '../utils/mixEngine';
+import { buildSongRadioQueue, getSmartAutoplayTrack, getVibeMatchedNextTrack } from '../utils/mixEngine';
 import * as offlineStorage from '../utils/offlineStorage';
 import { userSyncService, SyncStatus } from '../services/userSyncService';
 
@@ -333,6 +333,7 @@ interface PlayerState {
   addToQueue: (track: Track) => void;
   playNext: (track: Track) => void;
   playNextInQueue: (track: Track) => void;
+  playFromUserQueue: (index: number) => Promise<void>;
   removeFromUserQueue: (index: number) => void;
   reorderUserQueue: (startIndex: number, endIndex: number) => void;
   clearUserQueue: () => void;
@@ -408,6 +409,7 @@ interface PlayerState {
 
 let sleepTimerInterval: any = null;
 let activePlayRequestId = 0;
+let automixOutgoingTrack: Track | null = null;
 
 export const resolveTrackAudioSource = async (tr: Track): Promise<Track> => {
   let resolved = tr;
@@ -456,12 +458,16 @@ export const resolveNextQueueTrack = async (state: {
   queue: Track[];
   tracks: Track[];
   catalogTracks?: Track[];
+  history?: Track[];
   shuffle: boolean;
   repeatMode: RepeatMode;
   smartAutoplay?: boolean;
+  automixEnabled?: boolean;
 }): Promise<NextTrackResolution | null> => {
-  const { userQueue, queue, tracks: rawTracks, catalogTracks, currentTrack, shuffle, repeatMode, smartAutoplay } = state;
+  const { userQueue, queue, tracks: rawTracks, catalogTracks, history, currentTrack, shuffle, repeatMode, smartAutoplay, automixEnabled } = state;
   const tracks = rawTracks.length > 0 ? rawTracks : (catalogTracks || []);
+  const historyIds = (history || []).map((t) => t.id);
+
   if (!currentTrack) {
     if (tracks.length > 0) {
       const target = await resolveTrackAudioSource(tracks[0]);
@@ -475,7 +481,7 @@ export const resolveNextQueueTrack = async (state: {
     return null;
   }
 
-  // 1. Dynamic User Queue Priority (Spotify "Up Next")
+  // 1. Dynamic User Queue Priority (Spotify "Next In Queue")
   if (userQueue.length > 0) {
     const [nextUp, ...remainingUserQueue] = userQueue;
     const targetTrack = await resolveTrackAudioSource(nextUp);
@@ -488,7 +494,7 @@ export const resolveNextQueueTrack = async (state: {
     };
   }
 
-  // 2. Playlist / Album Sequential Queue
+  // 2. Playlist / Album / Vibe Queue Context
   const effectiveQueue = queue.length > 0 ? [...queue] : [...tracks];
   if (effectiveQueue.length === 0) return null;
 
@@ -503,22 +509,32 @@ export const resolveNextQueueTrack = async (state: {
 
   let nextIndex = -1;
   if (shuffle) {
-    nextIndex = Math.floor(Math.random() * effectiveQueue.length);
+    // When AutoMix or Smart Autoplay is enabled over a large generic catalog, match mood/vibe instead of chaotic random!
+    if ((automixEnabled || smartAutoplay) && effectiveQueue.length > 50) {
+      const vibeCandidate = getVibeMatchedNextTrack(currentTrack, effectiveQueue, historyIds);
+      if (vibeCandidate) {
+        nextIndex = effectiveQueue.findIndex((t) => t.id === vibeCandidate.id);
+      }
+    }
+    if (nextIndex < 0) {
+      const candidateIdx = Math.floor(Math.random() * effectiveQueue.length);
+      nextIndex = candidateIdx === currentIndex && effectiveQueue.length > 1
+        ? (candidateIdx + 1) % effectiveQueue.length
+        : candidateIdx;
+    }
   } else if (currentIndex >= 0 && currentIndex < effectiveQueue.length - 1) {
     nextIndex = currentIndex + 1;
-  } else if (repeatMode === 'all' || currentIndex === -1) {
+  } else if (repeatMode === 'all' && effectiveQueue.length <= 60 && !automixEnabled) {
     nextIndex = 0;
   } else if (repeatMode === 'one') {
     nextIndex = currentIndex >= 0 ? currentIndex : 0;
   }
 
+  // If queue finished, or we fell off a generic library queue: use Vibe-Matched AutoMix continuation!
   if (nextIndex < 0 || nextIndex >= effectiveQueue.length) {
-    if (smartAutoplay && tracks.length > 0) {
-      const candidate = getSmartAutoplayTrack(
-        currentTrack,
-        tracks,
-        (state as any).history ? (state as any).history.map((t: Track) => t.id) : []
-      );
+    if ((automixEnabled || smartAutoplay) && tracks.length > 0) {
+      const vibePool = effectiveQueue.length > 50 ? effectiveQueue : tracks;
+      const candidate = getVibeMatchedNextTrack(currentTrack, vibePool, historyIds);
       if (candidate) {
         nextIndex = effectiveQueue.findIndex((t) => t.id === candidate.id);
         if (nextIndex === -1) {
@@ -526,6 +542,8 @@ export const resolveNextQueueTrack = async (state: {
           nextIndex = effectiveQueue.length - 1;
         }
       }
+    } else if (repeatMode === 'all' || currentIndex === -1) {
+      nextIndex = 0;
     }
   }
 
@@ -738,8 +756,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ isAutoMixingLive: isMixing });
     },
     onMidpointReached: (incomingTrack) => {
-      // Exactly at 50% power crossing point, switch MediaSession & UI metadata
-      const current = get().currentTrack;
+      // Exactly at 50% power crossing point, switch MediaSession & UI metadata cleanly
+      const outgoing = automixOutgoingTrack || get().currentTrack;
+      automixOutgoingTrack = null;
       const { userQueue } = get();
       const nextUpCleared = userQueue.length > 0 ? userQueue[0].id : (get().nextUpTrackId === incomingTrack.id ? null : get().nextUpTrackId);
       set({
@@ -747,16 +766,24 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         nextUpTrackId: nextUpCleared,
         currentTime: 0,
         duration: incomingTrack.duration || 0,
-        history: pushTrackToHistory(get().history, current),
+        playbackState: 'playing',
+        isPlaying: true,
+        history: outgoing && outgoing.id !== incomingTrack.id ? pushTrackToHistory(get().history, outgoing) : get().history,
       });
       updateMediaSession(incomingTrack, true, getMediaSessionCallbacks(get));
     },
     onTransitionComplete: (newTrack) => {
+      const outgoing = automixOutgoingTrack;
+      automixOutgoingTrack = null;
       set({
         currentTrack: newTrack,
-        currentTime: 0,
-        duration: newTrack.duration || 0,
+        playbackState: 'playing',
+        isPlaying: true,
+        duration: newTrack.duration || get().duration || 0,
         isAutoMixingLive: false,
+        ...(outgoing && outgoing.id !== newTrack.id && get().history[0]?.id !== outgoing.id
+          ? { history: pushTrackToHistory(get().history, outgoing) }
+          : {}),
       });
       if (!newTrack.syncedLyrics || newTrack.syncedLyrics.length === 0) {
         fetchLyricsOnline(newTrack.title, newTrack.artist, newTrack.duration).then((res) => {
@@ -882,7 +909,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     unavailableTrackIds: [],
     consecutivePlaybackErrors: 0,
     needsDirectoryPermission: false,
-    savedFolderName: 'Liked_Songs',
+    savedFolderName: null,
     savedFolderTrackCount: 0,
     savedFolderTimestamp: null,
 
@@ -1016,7 +1043,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           fetchCatalogTracks().catch(() => [] as Track[]),
         ]);
 
-        const resolvedFolderName = savedFolderNameVal || savedDirNameVal || 'Liked_Songs';
+        const resolvedFolderName = savedFolderNameVal || savedDirNameVal || null;
 
         let favIds = (favs || []).map((f: any) => f.id);
         // Purge legacy auto-polluted favorites so user only has songs they explicitly liked
@@ -1468,9 +1495,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const currentRequestId = ++activePlayRequestId;
       djAudioEngine.beginTrackSwitch();
 
-      // 0ms INSTANT OPTIMISTIC UI UPDATE: Immediately switch currentTrack, artwork, and status
+      // 0ms INSTANT OPTIMISTIC UI UPDATE: Immediately switch currentTrack, queue, artwork, and status
+      const initState = get();
+      const initPool = initState.tracks.length > 0 ? initState.tracks : initState.catalogTracks;
+      let optimisticQueue = initState.queue;
+      if (newQueue && newQueue.length > 0) {
+        optimisticQueue = newQueue;
+      } else if (optimisticQueue.length === 0) {
+        optimisticQueue = initPool;
+      }
+
       set({
         currentTrack: track,
+        queue: optimisticQueue,
         isPlaying: true,
         playbackState: 'buffering',
         currentTime: 0,
@@ -1931,16 +1968,6 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       const { targetTrack, fromUserQueue, remainingUserQueue, effectiveQueue } = resolution;
 
-      // 0ms Optimistic UI update on Next button tap
-      set({
-        currentTrack: targetTrack,
-        isPlaying: true,
-        playbackState: 'buffering',
-        currentTime: 0,
-        duration: targetTrack.duration || 0,
-        trackTransitionDirection: 'next',
-      });
-
       if (fromUserQueue) {
         const nextUpCleared = remainingUserQueue?.[0]?.id || null;
         set({
@@ -1956,8 +1983,23 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
 
       if (shouldUseAutoMix) {
+        // Keep outgoing track alive and visible smoothly during the intro of crossfade until midpoint 50%
+        automixOutgoingTrack = currentTrack;
+        set({
+          isAutoMixingLive: true,
+          trackTransitionDirection: 'next',
+        });
         await djAudioEngine.transitionTo(targetTrack, automixStyle);
       } else {
+        automixOutgoingTrack = null;
+        set({
+          currentTrack: targetTrack,
+          isPlaying: true,
+          playbackState: 'buffering',
+          currentTime: 0,
+          duration: targetTrack.duration || 0,
+          trackTransitionDirection: 'next',
+        });
         djAudioEngine.cancelActiveTransitions(true);
         set({
           history: pushTrackToHistory(get().history, currentTrack),
@@ -2436,6 +2478,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     playNextInQueue: (track: Track) => {
       get().playNext(track);
+    },
+
+    playFromUserQueue: async (index: number) => {
+      const { userQueue } = get();
+      const target = userQueue[index];
+      if (!target) return;
+      streamingPreloader.cancelOrInvalidate();
+      const updated = userQueue.filter((_, i) => i !== index);
+      set({
+        userQueue: updated,
+        nextUpTrackId: updated[0]?.id || null,
+      });
+      await get().playTrack(target);
     },
 
     removeFromUserQueue: (index: number) => {

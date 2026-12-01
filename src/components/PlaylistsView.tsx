@@ -252,7 +252,7 @@ export const PlaylistsView: React.FC = () => {
                     isCur
                       ? 'bg-white/[0.08] border border-[#1DB954]/40 shadow-lg shadow-black/40'
                       : isNextUp
-                      ? 'bg-[#1DB954]/10 border border-[#1DB954]/50 shadow-md'
+                      ? 'bg-white/[0.05] border border-[#1DB954]/30'
                       : 'bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06]'
                   }`}
                 >
@@ -281,7 +281,7 @@ export const PlaylistsView: React.FC = () => {
                           <bdi dir="auto">{track.title}</bdi>
                         </h4>
                         {isNextUp && (
-                          <span className="inline-flex items-center gap-1 text-[9px] text-[#1DB954] bg-[#1DB954]/15 px-2 py-0.5 rounded-full border border-[#1DB954]/35 font-bold flex-shrink-0 animate-pulse">
+                          <span className="inline-flex items-center gap-1 text-[9px] text-[#1DB954] bg-[#1DB954]/15 px-2 py-0.5 rounded-full border border-[#1DB954]/35 font-bold flex-shrink-0">
                             <ListPlus className="w-2.5 h-2.5" />
                             <span>{isRTL ? 'التالية' : 'Next'}</span>
                           </span>

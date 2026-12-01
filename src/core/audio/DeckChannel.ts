@@ -252,7 +252,9 @@ export class DeckChannel {
       this.audio.volume = 1.0;
       const now = this.ctx.currentTime;
       this.channelGainNode.gain.cancelScheduledValues(now);
-      if (rampDuration > 0) {
+      if (rampDuration <= 0.03) {
+        this.channelGainNode.gain.setTargetAtTime(clamped, now, 0.012);
+      } else if (rampDuration > 0) {
         this.channelGainNode.gain.setValueAtTime(this.channelGainNode.gain.value, now);
         this.channelGainNode.gain.linearRampToValueAtTime(clamped, now + rampDuration);
       } else {

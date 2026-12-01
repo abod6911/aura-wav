@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { authService, AuthUser, SavedAccount } from '../services/authService';
@@ -26,6 +26,7 @@ import {
   ChevronLeft,
   Sparkles,
   Disc3,
+  Camera,
 } from 'lucide-react';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
@@ -151,6 +152,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => authService.getSavedAccounts());
   const [isEditingName, setIsEditingName] = useState(false);
   const [editNameValue, setEditNameValue] = useState('');
+  const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(isFullscreenActive());
   const [iosDspEnabled, setIosDspEnabledState] = useState<boolean>(() => isIOSDspEnabled());
 
@@ -178,6 +181,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
       undefined,
       'info'
     );
+  };
+
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      addToast(isRTL ? 'يرجى اختيار ملف صورة صالح' : 'Please select a valid image file', undefined, 'warning');
+      return;
+    }
+
+    setIsUpdatingAvatar(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('READ_FAILED'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('DECODE_FAILED'));
+          img.onload = () => {
+            const size = 256;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('CANVAS_FAILED'));
+              return;
+            }
+            const minSide = Math.min(img.width, img.height);
+            const sx = (img.width - minSide) / 2;
+            const sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            resolve(canvas.toDataURL('image/jpeg', 0.84));
+          };
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+      });
+
+      const updated = await authService.updateProfile({ avatarUrl: dataUrl });
+      if (updated) {
+        setCurrentUser(updated);
+        setSavedAccounts(authService.getSavedAccounts());
+        addToast(isRTL ? 'تم تحديث صورة الحساب بنجاح' : 'Profile photo updated', undefined, 'success');
+      }
+    } catch {
+      addToast(isRTL ? 'تعذر معالجة الصورة، جرب صورة أخرى' : 'Could not process image', undefined, 'warning');
+    } finally {
+      setIsUpdatingAvatar(false);
+    }
+  };
+
+  const handleResetAvatar = async () => {
+    if (!currentUser?.avatarUrl || isUpdatingAvatar) return;
+    setIsUpdatingAvatar(true);
+    try {
+      const updated = await authService.updateProfile({ avatarUrl: '' });
+      if (updated) {
+        setCurrentUser(updated);
+        setSavedAccounts(authService.getSavedAccounts());
+        addToast(isRTL ? 'تمت إزالة الصورة الشخصية' : 'Profile photo removed', undefined, 'info');
+      }
+    } finally {
+      setIsUpdatingAvatar(false);
+    }
   };
 
   const handleFullscreenToggle = async () => {
@@ -351,9 +420,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       {/* Profile Row */}
                       <div className="p-4 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
-                          <div className="w-11 h-11 rounded-full bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-center justify-center text-[#1DB954] font-black text-base shrink-0">
-                            {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : <User className="w-5 h-5" />}
-                          </div>
+                          <input
+                            ref={avatarInputRef}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={handleAvatarSelected}
+                            data-testid="avatar-file-input"
+                          />
+                          <button
+                            type="button"
+                            disabled={!currentUser || isUpdatingAvatar}
+                            onClick={() => avatarInputRef.current?.click()}
+                            className="relative w-12 h-12 rounded-full bg-[#1DB954]/15 border border-[#1DB954]/30 flex items-center justify-center text-[#1DB954] font-black text-base shrink-0 overflow-hidden cursor-pointer group disabled:opacity-60"
+                            title={isRTL ? 'تغيير صورة الحساب' : 'Change profile photo'}
+                            data-testid="change-avatar-btn"
+                          >
+                            {currentUser?.avatarUrl ? (
+                              <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+                            ) : currentUser?.name ? (
+                              currentUser.name.charAt(0).toUpperCase()
+                            ) : (
+                              <User className="w-5 h-5" />
+                            )}
+                            <span className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                              <Camera className="w-4 h-4 text-white" />
+                            </span>
+                            <span className="absolute bottom-0 end-0 w-4 h-4 rounded-full bg-[#1DB954] text-black flex items-center justify-center border border-[#181818]">
+                              <Camera className="w-2.5 h-2.5" />
+                            </span>
+                          </button>
                           <div className="min-w-0 flex-1">
                             {isEditingName ? (
                               <div className="flex items-center gap-1.5">
@@ -400,16 +496,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                         </div>
 
                         {!isEditingName && currentUser && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditNameValue(currentUser.name || '');
-                              setIsEditingName(true);
-                            }}
-                            className="px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-white transition-colors cursor-pointer shrink-0"
-                          >
-                            {isRTL ? 'تعديل' : 'Edit'}
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isUpdatingAvatar}
+                              onClick={() => avatarInputRef.current?.click()}
+                              className="px-2.5 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 transition-colors cursor-pointer"
+                            >
+                              {isRTL ? 'الصورة' : 'Photo'}
+                            </button>
+                            {currentUser.avatarUrl && (
+                              <button
+                                type="button"
+                                disabled={isUpdatingAvatar}
+                                onClick={handleResetAvatar}
+                                className="p-1.5 rounded-full bg-white/[0.05] hover:bg-red-500/20 text-zinc-400 hover:text-red-400 transition-colors cursor-pointer"
+                                title={isRTL ? 'إزالة الصورة' : 'Remove photo'}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditNameValue(currentUser.name || '');
+                                setIsEditingName(true);
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-white transition-colors cursor-pointer"
+                            >
+                              {isRTL ? 'تعديل' : 'Edit'}
+                            </button>
+                          </div>
                         )}
                       </div>
 

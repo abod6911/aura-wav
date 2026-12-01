@@ -201,7 +201,9 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
   const setBassBoost = usePlayerStore((state) => state.setBassBoost);
   const automixEnabled = usePlayerStore((state) => state.automixEnabled);
   const automixDuration = usePlayerStore((state) => state.automixDuration);
+  const automixStyle = usePlayerStore((state) => state.automixStyle);
   const setAutoMix = usePlayerStore((state) => state.setAutoMix);
+  const setAutomixStyle = usePlayerStore((state) => state.setAutomixStyle);
 
   // Pro DSP States & Actions
   const loudnessNormalization = usePlayerStore((state) => state.loudnessNormalization);
@@ -683,6 +685,29 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                       onChange={(val) => setAutoMix(true, val)}
                       label="مدة التداخل"
                     />
+                    <div className="flex flex-wrap gap-1.5 pt-2">
+                      {(
+                        [
+                          { id: 'crossfade', label: 'تداخل سلس' },
+                          { id: 'filter_sweep', label: 'تصفية DJ' },
+                          { id: 'echo_out', label: 'صدى متدرج' },
+                          { id: 'vinyl_brake', label: 'توقف فينيل' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setAutomixStyle(opt.id)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                            automixStyle === opt.id
+                              ? 'bg-[#1DB954] text-black'
+                              : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
