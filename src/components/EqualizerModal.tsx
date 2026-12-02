@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { EQ_BANDS, ReverbSpace, djAudioEngine } from '../lib/audioEngine';
-import { isIOSDevice, isIOSDspEnabled, isDirectNativeAudioMode } from '../core/audio/deviceAudioPolicy';
+import { isMobileDevice, isCapacitorNative, isMobileDspEnabled, isDirectNativeAudioMode } from '../core/audio/deviceAudioPolicy';
 import {
   X,
   RotateCcw,
@@ -220,7 +220,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
   const setReverbSpace = usePlayerStore((state) => state.setReverbSpace);
   const addToast = usePlayerStore((state) => state.addToast);
 
-  const [iosDspActive, setIosDspActive] = useState(() => isIOSDspEnabled());
+  const [mobileDspActive, setMobileDspActive] = useState(() => isMobileDspEnabled());
 
   // Dragging node on interactive curve or vertical fader
   const [draggingNode, setDraggingNode] = useState<number | null>(null);
@@ -228,9 +228,9 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const faderRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  const handleToggleIosDsp = (enabled: boolean) => {
-    setIosDspActive(enabled);
-    djAudioEngine.updateIosDspMode(enabled);
+  const handleToggleMobileDsp = (enabled: boolean) => {
+    setMobileDspActive(enabled);
+    djAudioEngine.updateMobileDspMode(enabled);
     if (enabled) {
       djAudioEngine.setEqGains(eqGains);
       djAudioEngine.setBassBoost(bassBoost);
@@ -239,7 +239,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
       djAudioEngine.setReverbSpace(reverbSpace);
       addToast('تم تفعيل المعالج الصوتي المتقدم (DSP) — أعد تشغيل المسار لتطبيق الفلاتر فوراً', undefined, 'success');
     } else {
-      addToast('تم تفعيل وضع الخلفية المستقر على الآيفون', undefined, 'info');
+      addToast('تم تفعيل وضع البلوتوث والسيارة المباشر النقي بدون تشويش', undefined, 'info');
     }
   };
 
@@ -374,20 +374,20 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
             )}
           </div>
 
-          {/* iOS DSP Notice Banner (only on iPhone/iPad when Direct Native Audio is active) */}
-          {isIOSDevice() && isDirectNativeAudioMode() && !iosDspActive && (
+          {/* Mobile Bluetooth/Direct Native Audio Banner */}
+          {(isMobileDevice() || isCapacitorNative()) && isDirectNativeAudioMode() && !mobileDspActive && (
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div className="min-w-0 text-start">
-                <p className="text-xs font-bold text-amber-200">تفعيل المعادل الصوتي والبيز على الآيفون</p>
+                <p className="text-xs font-bold text-amber-200">وضع البلوتوث والسيارة النقي مفعّل</p>
                 <p className="text-[11px] text-amber-200/75 mt-0.5 leading-snug">
-                  لتطبيق تعديلات الصوت مباشرة فعّل المعالج (إطفاؤه يُحسّن ثبات الخلفية)
+                  لتطبيق المعادل الصوتي والبيز على الجوال فعّل المعالج (إطفاؤه يمنع أي تأخير أو تشويش في السيارة)
                 </p>
               </div>
               <AppleSwitch
-                checked={iosDspActive}
-                onChange={handleToggleIosDsp}
+                checked={mobileDspActive}
+                onChange={handleToggleMobileDsp}
                 activeColor="bg-[#1DB954]"
-                label="تفعيل المعالج الصوتي على الآيفون"
+                label="تفعيل المعالج الصوتي على الجوال"
               />
             </div>
           )}
@@ -713,14 +713,14 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                       ))}
                     </div>
 
-                    {isIOSDevice() && isDirectNativeAudioMode() && (
+                    {(isMobileDevice() || isCapacitorNative()) && isDirectNativeAudioMode() && (
                       <div className="mt-2 rounded-xl bg-white/[0.04] border border-white/[0.06] p-2.5 flex items-center justify-between gap-2">
                         <p className="text-[11px] text-zinc-400 leading-snug">
-                          على iPhone يعمل الآن الدمج المتواصل الآمن. لمؤثرات Crossfade وEcho الكاملة:
+                          يعمل الآن وضع البلوتوث والدمج النقي الآمن. لمؤثرات Filter وEcho الكاملة:
                         </p>
                         <button
                           type="button"
-                          onClick={() => handleToggleIosDsp(true)}
+                          onClick={() => handleToggleMobileDsp(true)}
                           className="shrink-0 px-2.5 py-1 rounded-full bg-[#1DB954]/20 text-[#1DB954] border border-[#1DB954]/30 text-[11px] font-bold hover:bg-[#1DB954]/30 cursor-pointer"
                         >
                           تفعيل DSP

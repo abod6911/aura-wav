@@ -12,7 +12,14 @@ import { resolvePlayableStream } from '../../services/streamingEngine';
 import { SpatialReverbEngine, SpatialMode } from './dsp/SpatialReverbEngine';
 import { VocalAttenuator } from './dsp/VocalAttenuator';
 import { AuraDspNode } from './worklets/auraDspProcessor';
-import { isDirectNativeAudioMode, setIOSDspEnabled } from './deviceAudioPolicy';
+import {
+  isDirectNativeAudioMode,
+  isIOSDevice,
+  canAdjustElementVolume,
+  isDevLocalServer,
+  setMobileDspEnabled,
+} from './deviceAudioPolicy';
+import { createTimerWorker } from '../../lib/timerWorker';
 
 export interface DJEngineCallbacks {
   onTrackEnded?: () => void;
@@ -84,6 +91,7 @@ export class DJAudioEngineFacade {
     this.autoMix = new AutoMixController();
     this.effects = new EffectsChain();
     this.haptics = new HapticsEngine();
+    this.haptics.setEnabled(false);
     this.normalizer = new LoudnessNormalizer();
     this.timerWorker = createAudioTimerWorker(20);
 
@@ -91,6 +99,7 @@ export class DJAudioEngineFacade {
     this.setupAudioListeners(this.channelB);
     this.setupTimerLoop();
     this.setupVisibilityAndResumeHandlers();
+    this.setupDeviceChangeHandler();
   }
 
   
@@ -127,7 +136,9 @@ export class DJAudioEngineFacade {
 
   // --- iOS Background Survival & Keep-Alive Bridge ---
   public initIosKeepAliveBridge(): void {
-    if (typeof document === 'undefined') return;
+    // Only iOS WebKit requires a silent keep-alive audio element; on Android/Desktop
+    // a secondary looping <audio> triggers AudioMixer pops & Bluetooth A2DP glitches.
+    if (typeof document === 'undefined' || !isIOSDevice()) return;
     if (!this.keepAliveAudio) {
       let el = document.getElementById('aura-ios-keepalive') as HTMLAudioElement;
       if (!el) {
@@ -150,6 +161,7 @@ export class DJAudioEngineFacade {
   }
 
   public startIosKeepAlive(): void {
+    if (!isIOSDevice()) return;
     this.initIosKeepAliveBridge();
     if (this.keepAliveAudio && this.keepAliveAudio.paused) {
       this.keepAliveAudio.volume = 0.001;
@@ -174,7 +186,8 @@ export class DJAudioEngineFacade {
       try {
         const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
         if (AudioCtx) {
-          this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+          // Use 'playback' buffer sizing so Bluetooth A2DP & car stereos never underrun/crackle
+          this.ctx = new AudioCtx({ latencyHint: 'playback' });
         }
       } catch (err) {
         console.warn('[DJAudioEngine] AudioContext creation error:', err);
@@ -380,14 +393,14 @@ export class DJAudioEngineFacade {
     const active = this.getActiveDeck();
     const inactive = this.getInactiveDeck();
 
-    // Check if track is already preloaded and ready in inactive deck (Desktop / DSP mode only)
-    if (!isDirectNativeAudioMode() && inactive.track?.id === track.id && inactive.audio.src) {
+    // Check if track is already preloaded and ready in inactive deck (Desktop / DSP / Android Direct mode)
+    if ((!isDirectNativeAudioMode() || canAdjustElementVolume()) && inactive.track?.id === track.id && inactive.audio.src) {
       active.stop();
       active.setVolume(0);
 
       this.swapActiveDecks();
       const newActive = this.getActiveDeck();
-      newActive.setVolume(1.0);
+      newActive.setVolume(this.masterGain ? 1.0 : this.masterVolume);
       newActive.setPreampGain(this.normalizer.computeLinearGain(track));
       try {
         await newActive.play();
@@ -418,7 +431,7 @@ export class DJAudioEngineFacade {
     try {
       const audioUrl = await this.resolveTrackUrl(track);
       active.loadTrackUrl(track, audioUrl, audioUrl.startsWith('blob:'));
-      active.setVolume(1.0);
+      active.setVolume(this.masterGain ? 1.0 : this.masterVolume);
 
       await active.play();
       this.notifyPlaybackState(true);
@@ -574,6 +587,10 @@ export class DJAudioEngineFacade {
         incoming.loadTrackUrl(targetTrack, audioUrl, audioUrl.startsWith('blob:'));
       }
 
+      if (canAdjustElementVolume()) {
+        incoming.audio.volume = 0;
+      }
+
       // Briefly wait for incoming audio readiness so the handoff has zero gap
       if (incoming.audio.readyState < 2) {
         await new Promise<void>((resolve) => {
@@ -595,15 +612,62 @@ export class DJAudioEngineFacade {
       }
 
       await incoming.play();
-      this.hasCrossedMidpoint = true;
-      if (this.callbacks.onMidpointReached && incoming.track) {
-        this.callbacks.onMidpointReached(incoming.track);
+
+      if (canAdjustElementVolume()) {
+        // Android / Desktop Direct Native Equal-Power Crossfade via HTMLAudioElement.volume
+        const fadeDurationMs = Math.max(1500, Math.min(4500, this.automixDuration * 1000));
+        const baseVol = Math.max(0.05, Math.min(1, this.masterVolume));
+        await new Promise<void>((resolve) => {
+          const worker = createTimerWorker();
+          const start = performance.now();
+          let midpointSent = false;
+          const tick = () => {
+            if (!this.isAutoMixing) {
+              worker.terminate();
+              resolve();
+              return;
+            }
+            const progress = Math.min(1, (performance.now() - start) / fadeDurationMs);
+            const outVol = Math.cos(progress * 0.5 * Math.PI) * baseVol;
+            const inVol = Math.sin(progress * 0.5 * Math.PI) * baseVol;
+            try {
+              outgoing.audio.volume = Math.max(0, Math.min(1, outVol));
+              incoming.audio.volume = Math.max(0, Math.min(1, inVol));
+            } catch {}
+            if (!midpointSent && progress >= 0.5) {
+              midpointSent = true;
+              this.hasCrossedMidpoint = true;
+              if (this.callbacks.onMidpointReached && incoming.track) {
+                this.callbacks.onMidpointReached(incoming.track);
+              }
+            }
+            if (progress >= 1) {
+              worker.terminate();
+              resolve();
+            }
+          };
+          worker.onTick(tick);
+          tick();
+          worker.start(40);
+        });
+        try {
+          incoming.audio.volume = baseVol;
+        } catch {}
+      } else {
+        this.hasCrossedMidpoint = true;
+        if (this.callbacks.onMidpointReached && incoming.track) {
+          this.callbacks.onMidpointReached(incoming.track);
+        }
+        // Brief native beat-overlap window on iOS where audio.volume is hardware-locked
+        await new Promise<void>((resolve) => setTimeout(resolve, 900));
       }
 
-      // Brief native beat-overlap window while outgoing finishes its tail cleanly
-      await new Promise<void>((resolve) => setTimeout(resolve, 900));
-
       outgoing.stop();
+      if (canAdjustElementVolume()) {
+        try {
+          outgoing.audio.volume = this.masterVolume;
+        } catch {}
+      }
       this.swapActiveDecks();
       this.isAutoMixing = false;
       this.isPreparingTransition = false;
@@ -618,7 +682,7 @@ export class DJAudioEngineFacade {
       }
       this.callbacks.onAutoMixStateChange?.(false, style);
     } catch (err) {
-      console.warn('[DJAudioEngine] Native iOS overlap notice, falling back to direct play:', err);
+      console.warn('[DJAudioEngine] Native direct overlap notice, falling back to direct play:', err);
       this.cancelActiveTransitions(true);
       await this.playTrack(targetTrack);
     }
@@ -1231,12 +1295,21 @@ export class DJAudioEngineFacade {
     });
   }
 
-  public updateIosDspMode(enabled: boolean): void {
-    setIOSDspEnabled(enabled);
+  public updateMobileDspMode(enabled: boolean): void {
+    setMobileDspEnabled(enabled);
     if (isDirectNativeAudioMode()) {
       this.pauseIosKeepAlive();
-      this.channelA.audio.removeAttribute('crossOrigin');
-      this.channelB.audio.removeAttribute('crossOrigin');
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+      this.channelA.detachAudioGraph();
+      this.channelB.detachAudioGraph();
+      this.setupAudioListeners(this.channelA);
+      this.setupAudioListeners(this.channelB);
+      this.ensureChannelsAttached();
+      this.masterGain = null;
+      this.analyser = null;
+      this.ctx = null;
     } else {
       this.initContext().then(() => {
         if (this.ctx && this.auraDspNode) {
@@ -1245,6 +1318,10 @@ export class DJAudioEngineFacade {
         }
       }).catch(() => {});
     }
+  }
+
+  public updateIosDspMode(enabled: boolean): void {
+    this.updateMobileDspMode(enabled);
   }
 
   private getDisplayDeck(): DeckChannel {
@@ -1280,11 +1357,11 @@ export class DJAudioEngineFacade {
 
     const effectiveCrossfade = Math.min(this.automixDuration, Math.max(2.0, dur * 0.25));
     const isDirectNative = isDirectNativeAudioMode();
-    // Compensate for commercial song trailing fadeouts (~1.5s) in Web Audio mode;
-    // in iOS Native Safe Mode (locked system audio volume), use a crisp ~1.0s beat overlap.
     const cueLead = dur > effectiveCrossfade + 12 ? Math.min(2.0, Math.max(0.8, effectiveCrossfade * 0.3)) : 0;
     const triggerWindow = isDirectNative
-      ? Math.min(1.5, Math.max(0.75, effectiveCrossfade * 0.25))
+      ? (canAdjustElementVolume()
+          ? Math.min(4.5, Math.max(1.5, effectiveCrossfade))
+          : Math.min(1.5, Math.max(0.75, effectiveCrossfade * 0.25)))
       : Math.min(effectiveCrossfade + cueLead, dur * 0.4);
 
     if (remaining <= triggerWindow && remaining > 0.25) {
@@ -1321,6 +1398,16 @@ export class DJAudioEngineFacade {
       // Haptics loop
       if (this.analyser && this.ctx && this.isPlaying()) {
         this.haptics.processFrame(this.analyser, this.ctx.sampleRate);
+      }
+    });
+  }
+
+  private setupDeviceChangeHandler(): void {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.addEventListener) return;
+    navigator.mediaDevices.addEventListener('devicechange', () => {
+      // Smoothly recover AudioContext if a Bluetooth car receiver connects/disconnects mid-playback
+      if (this.ctx && (this.ctx.state === 'suspended' || (this.ctx as any).state === 'interrupted') && this.isPlaying()) {
+        this.ctx.resume().catch(() => {});
       }
     });
   }
@@ -1388,13 +1475,9 @@ export class DJAudioEngineFacade {
       }
     } catch {}
 
-    const isLocalHost = typeof window !== 'undefined' && (
-      window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1' ||
-      window.location.hostname.startsWith('192.168.')
-    );
+    const isLocalHost = isDevLocalServer();
 
-    // 4. Local songs folder path (ONLY on localhost where files are mounted)
+    // 4. Local songs folder path (ONLY on Vite localhost dev server where files are mounted)
     if (isLocalHost && track.audioUrl && track.audioUrl.startsWith('/songs/')) {
       return track.audioUrl;
     }

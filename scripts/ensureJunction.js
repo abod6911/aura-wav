@@ -1,18 +1,3 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const distSongs = path.resolve(__dirname, '../dist/songs');
-const likedSongs = path.resolve(__dirname, '../../Liked_Songs');
-
-if (!fs.existsSync(distSongs) && fs.existsSync(likedSongs)) {
-  try {
-    fs.symlinkSync(likedSongs, distSongs, 'junction');
-    console.log('[Build] Successfully created NTFS junction to dist/songs');
-  } catch (e) {
-    console.warn('[Build] Junction notice:', e.message);
-  }
-} else if (fs.existsSync(distSongs)) {
-  console.log('[Build] dist/songs junction verified');
-}
+// Local dev/preview servers now serve ../Liked_Songs directly via Vite middleware
+// so dist/ stays lightweight (~15MB) for Android Capacitor APK and GitHub Pages.
+console.log('[Build] Skipping dist/songs junction (served via middleware in dev; HuggingFace CDN in prod/APK)');

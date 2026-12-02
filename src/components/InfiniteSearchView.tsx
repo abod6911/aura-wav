@@ -19,14 +19,14 @@ interface GenreDef {
 }
 
 const GENRE_DEFS: GenreDef[] = [
-  { arName: 'موسيقى عربية', enName: 'Arabic Hits', query: 'عمرو دياب', gradient: 'from-[#450AF5] to-[#8E8EE5]' },
+  { arName: 'موسيقى عربية', enName: 'Arabic Hits', query: 'Arabic', gradient: 'from-[#450AF5] to-[#8E8EE5]' },
   { arName: 'بوب عالمي (Pop)', enName: 'Global Pop', query: 'Pop', gradient: 'from-[#8d67ab] to-[#5a3a78]' },
-  { arName: 'هيب هوب وراب', enName: 'Hip-Hop & Rap', query: 'Rap', gradient: 'from-[#ba5d07] to-[#803d00]' },
-  { arName: 'موسيقى هادئة', enName: 'Chill & Relax', query: 'Chill', gradient: 'from-[#1e3264] to-[#111c38]' },
+  { arName: 'هيب هوب وراب', enName: 'Hip-Hop & Rap', query: 'Hip-Hop', gradient: 'from-[#ba5d07] to-[#803d00]' },
+  { arName: 'R&B وهادئة', enName: 'R&B & Chill', query: 'Chill', gradient: 'from-[#1e3264] to-[#111c38]' },
   { arName: 'روك وبديل', enName: 'Rock & Alternative', query: 'Rock', gradient: 'from-[#603080] to-[#381850]' },
   { arName: 'إلكترونيك و EDM', enName: 'EDM & Dance', query: 'EDM', gradient: 'from-[#006450] to-[#003d31]' },
-  { arName: 'طرب وجلسات', enName: 'Classic Tarab', query: 'طرب', gradient: 'from-[#af2896] to-[#6d135c]' },
-  { arName: 'موسيقى عالمية', enName: 'World Music', query: 'Hits', gradient: 'from-[#503750] to-[#2c1d2c]' },
+  { arName: 'طرب وجلسات', enName: 'Classic Tarab', query: 'Tarab', gradient: 'from-[#af2896] to-[#6d135c]' },
+  { arName: 'لاتيني وعالمي', enName: 'Latin & Afrobeats', query: 'Latin', gradient: 'from-[#503750] to-[#2c1d2c]' },
 ];
 
 export const InfiniteSearchView: React.FC = () => {
@@ -139,9 +139,22 @@ export const InfiniteSearchView: React.FC = () => {
       const q = g.query.toLowerCase();
       const matched = tracks.filter((t) => {
         const genre = (t.genre || '').toLowerCase();
+        const cat = (t.category || '').toLowerCase();
         const title = (t.title || '').toLowerCase();
         const artist = (t.artist || '').toLowerCase();
-        return genre.includes(q) || title.includes(q) || artist.includes(q);
+        if (q === 'arabic') {
+          return /arabic|عربي|khaleeji|طرب|tarab/.test(`${genre} ${cat}`) || /[\u0600-\u06FF]/.test(`${title} ${artist}`);
+        }
+        if (q === 'chill') {
+          return /r&b|soul|chill|tarab|acoustic/.test(`${genre} ${cat}`);
+        }
+        if (q === 'tarab') {
+          return /tarab|طرب|classic arabic/.test(`${genre} ${cat}`);
+        }
+        if (q === 'latin') {
+          return /latin|afro|reggaeton|world/.test(`${genre} ${cat}`);
+        }
+        return genre.includes(q) || cat.includes(q) || title.includes(q) || artist.includes(q);
       });
       const count = matched.length;
       const covers: string[] = [];

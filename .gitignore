@@ -36,10 +36,20 @@ __pycache__/
 public/songs
 dist/songs
 public/stream-cache
+.stream-cache
 Liked_Songs
 scratch/
 *.png
+!android/**/*.png
 scripts/verify_*.mjs
 scripts/take_screenshots.mjs
 scripts/test_expanded_player.mjs
+
+# Android build artifacts & release signing keystore
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/
+android/app/aurawav-release.jks
 

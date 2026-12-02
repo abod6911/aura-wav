@@ -95,6 +95,13 @@ class AuraDspProcessor extends AudioWorkletProcessor {
     const tubeDrive = parameters.tubeDrive[0];
     const stereoWidth = parameters.stereoWidth[0];
 
+    // Bit-perfect zero-CPU pass-through when all Studio DSP parameters are neutral
+    if (vocalCut <= 0.001 && tubeDrive <= 0.001 && Math.abs(stereoWidth - 1.0) <= 0.001) {
+      outL.set(inL);
+      outR.set(inR);
+      return true;
+    }
+
     // Mid/Side processing with Sub-Bass protection
     for (let i = 0; i < len; i++) {
       const l = inL[i];

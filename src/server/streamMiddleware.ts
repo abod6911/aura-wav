@@ -13,9 +13,12 @@ interface CachedStream {
 }
 const streamUrlCache = new Map<string, CachedStream>();
 
-// Cache directory for downloaded/streamed audio tracks
-const CACHE_DIR = path.resolve(process.cwd(), 'public', 'stream-cache');
-const SONGS_DIR = path.resolve(process.cwd(), 'public', 'songs');
+// Cache directory for downloaded/streamed audio tracks (kept outside public/ so builds & APKs stay lean)
+const CACHE_DIR = path.resolve(process.cwd(), '.stream-cache');
+const PUBLIC_SONGS_DIR = path.resolve(process.cwd(), 'public', 'songs');
+const SONGS_DIR = fs.existsSync(PUBLIC_SONGS_DIR)
+  ? PUBLIC_SONGS_DIR
+  : path.resolve(process.cwd(), '..', 'Liked_Songs');
 
 // Ensure cache directory exists
 if (!fs.existsSync(CACHE_DIR)) {

@@ -4,6 +4,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Track } from '../../types';
 import { buildVibeQueue } from '../../utils/mixEngine';
+import { normalizeSearchText, expandSearchQueries, matchesSearchFields } from '../../data/tracksCatalog';
 import {
   Search,
   X,
@@ -15,17 +16,7 @@ import {
   } from 'lucide-react';
 import { formatTime } from '../player/TimelineSlider';
 
-// Normalizes Arabic characters (hamzas, tashkeel, etc.) for lightning-fast matching
-function normalizeText(text: string): string {
-  if (!text) return '';
-  return text
-    .toLowerCase()
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .replace(/[\u064B-\u065F\u0670]/g, '') // Remove Arabic diacritics
-    .trim();
-}
+const normalizeText = normalizeSearchText;
 
 interface QuickAction {
   id: string;
@@ -84,8 +75,8 @@ export const SpotlightCommandModal: React.FC = () => {
     return [
       {
         id: 'action-shuffle',
-        title: isRTL ? 'تشغيل عشوائي شامل للمكتبة' : 'Shuffle All 1,940 Tracks',
-        subtitle: isRTL ? 'مزج عشوائي فوري لكافة الأغاني المحلية' : 'Instant shuffle playback across all songs',
+        title: isRTL ? 'تشغيل عشوائي شامل للمكتبة' : `Shuffle All ${tracks.length.toLocaleString()} Tracks`,
+        subtitle: isRTL ? 'مزج عشوائي فوري لكافة الأغاني' : 'Instant shuffle playback across all songs',
         icon: Shuffle,
         action: () => {
           if (tracks.length > 0) {
@@ -144,6 +135,7 @@ export const SpotlightCommandModal: React.FC = () => {
     }
 
     const normQ = normalizeText(rawQ);
+    const queryVariants = expandSearchQueries(rawQ);
 
     // 1. Matched Tracks
     const mTracks: Track[] = [];
@@ -151,19 +143,18 @@ export const SpotlightCommandModal: React.FC = () => {
     const albumSet = new Map<string, Track>();
 
     for (const trk of tracks) {
-      const normTitle = normalizeText(trk.title);
-      const normArtist = normalizeText(trk.artist);
-      const normAlbum = normalizeText(trk.album || '');
-
-      if (normTitle.includes(normQ) || (trk.trackNumber && String(trk.trackNumber).includes(normQ))) {
-        if (mTracks.length < 12) mTracks.push(trk);
+      if (
+        matchesSearchFields(queryVariants, trk.title, trk.artist, trk.album) ||
+        (trk.trackNumber && String(trk.trackNumber).includes(normQ))
+      ) {
+        if (mTracks.length < 15) mTracks.push(trk);
       }
 
-      if (normArtist.includes(normQ) && !artistSet.has(trk.artist)) {
+      if (matchesSearchFields(queryVariants, trk.artist) && !artistSet.has(trk.artist)) {
         if (artistSet.size < 4) artistSet.set(trk.artist, trk);
       }
 
-      if (normAlbum.includes(normQ) && trk.album && !albumSet.has(trk.album)) {
+      if (trk.album && matchesSearchFields(queryVariants, trk.album) && !albumSet.has(trk.album)) {
         if (albumSet.size < 4) albumSet.set(trk.album, trk);
       }
     }

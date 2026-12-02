@@ -301,24 +301,43 @@ export function getGenreDetails(tracks: Track[], genreName: string): GenreDetail
   ensureCache(tracks);
   const cleanGenre = genreName.trim().toLowerCase();
 
-  const genreTracks = tracks.filter((t) => {
-    if (!t.genre) return false;
-    const g = t.genre.toLowerCase();
-    return g === cleanGenre || g.includes(cleanGenre) || cleanGenre.includes(g);
-  });
+  const matchesGenre = (t: Track): boolean => {
+    const g = (t.genre || '').toLowerCase();
+    const cat = (t.category || '').toLowerCase();
+    const text = `${g} ${cat}`;
+    if (text.includes(cleanGenre)) return true;
+    if (cleanGenre === 'chill') {
+      return /r&b|soul|chill|tarab|acoustic|lofi|ambient|jazz|indie/.test(text);
+    }
+    if (cleanGenre === 'hits' || cleanGenre === 'world') {
+      return g.length > 0;
+    }
+    if (cleanGenre === 'rap' || cleanGenre === 'hip-hop') {
+      return /hip|rap|trap/.test(text);
+    }
+    if (cleanGenre === 'arabic' || cleanGenre === 'عمرو دياب') {
+      return /arabic|عربي|khaleeji|طرب|tarab|shaabi|egyptian|levant/.test(text) || /[\u0600-\u06FF]/.test(`${t.title} ${t.artist}`);
+    }
+    if (cleanGenre === 'tarab' || cleanGenre === 'طرب') {
+      return /tarab|طرب|classic arabic/.test(text);
+    }
+    return Boolean(g && cleanGenre.includes(g));
+  };
+
+  const genreTracks = tracks.filter(matchesGenre);
 
   const totalDuration = genreTracks.reduce((acc, t) => acc + (t.duration || 0), 0);
 
   // Prominent artists in this genre
   const allArtists = cachedArtists || [];
   const artistsInGenre = allArtists
-    .filter((a) => a.tracks.some((t) => t.genre && t.genre.toLowerCase().includes(cleanGenre)))
+    .filter((a) => a.tracks.some(matchesGenre))
     .slice(0, 10);
 
   // Prominent albums in this genre
   const allAlbums = cachedAlbums || [];
   const albumsInGenre = allAlbums
-    .filter((a) => a.genre && a.genre.toLowerCase().includes(cleanGenre))
+    .filter((a) => a.tracks.some(matchesGenre))
     .slice(0, 10);
 
   return {

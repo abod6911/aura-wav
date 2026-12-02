@@ -21,12 +21,103 @@ export const TRACKS_CATALOG: CatalogItem[] = [];
 let catalogFetchPromise: Promise<Track[]> | null = null;
 let cachedLibraryTracks: Track[] = [];
 
-function cleanStr(s: string): string {
+export function normalizeSearchText(s: string): string {
+  if (!s) return '';
   return s
     .toLowerCase()
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[\u064B-\u065F\u0670]/g, '')
     .replace(/[^\w\s\u0600-\u06FF]/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const cleanStr = normalizeSearchText;
+
+// Bilingual alias groups so Arabic queries find transliterated catalog artists/titles and vice versa
+const BILINGUAL_SEARCH_GROUPS: string[][] = [
+  ['فيروز', 'fairuz', 'fairouz'],
+  ['ام كلثوم', 'oum kalsoum', 'om kolthoum', 'umm kulthum'],
+  ['عمرو دياب', 'amr diab'],
+  ['تامر حسني', 'tamer hosny'],
+  ['كاظم الساهر', 'kazem al saher', 'kadim al sahir'],
+  ['وائل كفوري', 'wael kfoury'],
+  ['ماجد المهندس', 'majid al muhandis', 'majid almoha'],
+  ['راشد الماجد', 'rashed almajid', 'rashed al majed'],
+  ['محمد عبده', 'mohammed abdu', 'mohamed abdo'],
+  ['عبدالمجيد عبدالله', 'عبد المجيد عبدالله', 'abdul majeed abdullah', 'abdulmajeed'],
+  ['نانسي عجرم', 'nancy ajram'],
+  ['اليسا', 'elissa'],
+  ['شيرين', 'شيرين عبدالوهاب', 'sherine', 'shereen'],
+  ['اصاله', 'assala', 'asala'],
+  ['ورده', 'ورده الجزائريه', 'warda', 'warda el gazaerya'],
+  ['عبد الحليم حافظ', 'عبدالحليم حافظ', 'abdel halim hafez'],
+  ['جورج وسوف', 'george wassouf'],
+  ['حماقي', 'محمد حماقي', 'hamaki', 'mohamed hamaki'],
+  ['ويجز', 'wegz'],
+  ['مروان بابلو', 'marwan pablo'],
+  ['تامر عاشور', 'tamer ashoor', 'tamer ashour'],
+  ['حمزه نمره', 'hamza namira'],
+  ['احمد سعد', 'ahmed saad'],
+  ['بهاء سلطان', 'bahaa sultan'],
+  ['عايض', 'ayed'],
+  ['راغب علامه', 'ragheb alama'],
+  ['ملحم بركات', 'melhem barakat', 'melhim barakat'],
+  ['نجوى كرم', 'najwa karam'],
+  ['ميريام فارس', 'myriam fares'],
+  ['حسين الجسمي', 'hussain al jassmi'],
+  ['كايروكي', 'cairokee'],
+  ['توليت', 'tul8te', 'tulleet'],
+  ['رابح صقر', 'rabeh saqer'],
+  ['فريد الاطرش', 'farid al atrash'],
+  ['امينم', 'eminem'],
+  ['سوبرمان', 'سوبر مان', 'superman'],
+  ['ذا ويكند', 'the weeknd', 'weeknd'],
+  ['ترافيس سكوت', 'travis scott'],
+  ['كيندريك لامار', 'كندريك لامار', 'kendrick lamar'],
+  ['دريك', 'drake'],
+  ['كانييه ويست', 'كاني ويست', 'kanye west', 'ye'],
+  ['ريهانا', 'rihanna'],
+  ['اديل', 'adele'],
+  ['مايكل جاكسون', 'michael jackson'],
+  ['تايلور سويفت', 'taylor swift'],
+  ['لانا ديل راي', 'lana del rey'],
+  ['بيلي ايليش', 'billie eilish'],
+  ['برونو مارس', 'bruno mars'],
+  ['فيوتشر', 'future'],
+  ['مترو بومين', 'metro boomin'],
+  ['بلايبوي كارتي', 'playboi carti'],
+  ['باد باني', 'bad bunny'],
+  ['شاكيرا', 'shakira'],
+];
+
+const NORMALIZED_ALIAS_GROUPS = BILINGUAL_SEARCH_GROUPS.map((grp) => grp.map(normalizeSearchText));
+
+export function expandSearchQueries(rawQuery: string): string[] {
+  const norm = normalizeSearchText(rawQuery);
+  if (!norm) return [];
+  const variants = new Set<string>([norm]);
+  for (const group of NORMALIZED_ALIAS_GROUPS) {
+    if (group.some((alias) => alias === norm || (norm.length >= 3 && (alias.includes(norm) || norm.includes(alias))))) {
+      for (const alias of group) variants.add(alias);
+    }
+  }
+  return Array.from(variants);
+}
+
+export function matchesSearchFields(variants: string[], ...fields: (string | undefined)[]): boolean {
+  const normFields = fields.map((f) => normalizeSearchText(f || '')).filter(Boolean);
+  if (normFields.length === 0 || variants.length === 0) return false;
+  for (const q of variants) {
+    if (normFields.some((fld) => fld.includes(q))) return true;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    if (tokens.length > 1 && tokens.every((tok) => normFields.some((fld) => fld.includes(tok)))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

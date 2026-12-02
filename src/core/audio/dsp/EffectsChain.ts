@@ -70,17 +70,17 @@ export class EffectsChain {
     this.bassHeadroomGain = this.ctx.createGain();
     this.bassHeadroomGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
 
-    // 3. Initialize Master Lookahead Brickwall Limiter (5ms Lookahead, -1.0dBFS ceiling, 0 knee, 20:1 ratio)
+    // 3. Initialize Transparent Soft-Knee Master Safety Limiter (0.0dBFS neutral unless boosted)
     this.preLimiterSum = this.ctx.createGain();
     this.lookaheadDelay = this.ctx.createDelay(0.01);
-    this.lookaheadDelay.delayTime.setValueAtTime(0.005, this.ctx.currentTime);
+    this.lookaheadDelay.delayTime.setValueAtTime(0.003, this.ctx.currentTime);
 
     this.limiterNode = this.ctx.createDynamicsCompressor();
-    this.limiterNode.threshold.setValueAtTime(-1.0, this.ctx.currentTime);
-    this.limiterNode.knee.setValueAtTime(0.0, this.ctx.currentTime);
-    this.limiterNode.ratio.setValueAtTime(20.0, this.ctx.currentTime);
-    this.limiterNode.attack.setValueAtTime(0.001, this.ctx.currentTime);
-    this.limiterNode.release.setValueAtTime(0.08, this.ctx.currentTime);
+    this.limiterNode.threshold.setValueAtTime(0.0, this.ctx.currentTime);
+    this.limiterNode.knee.setValueAtTime(6.0, this.ctx.currentTime);
+    this.limiterNode.ratio.setValueAtTime(6.0, this.ctx.currentTime);
+    this.limiterNode.attack.setValueAtTime(0.003, this.ctx.currentTime);
+    this.limiterNode.release.setValueAtTime(0.12, this.ctx.currentTime);
 
     // 4. Initialize Analog Warmth Waveshaper (Default: null and 'none' oversample for 100% bit-perfect pass-through)
     this.waveshaperNode = this.ctx.createWaveShaper();

@@ -15,6 +15,7 @@ import {
   StorageStats,
 } from '../services/storageManager';
 import { resolvePlayableStream, resolvePlayableStreamInfo, clearResolvedStreamCache } from '../services/streamingEngine';
+import { isDevLocalServer } from '../core/audio/deviceAudioPolicy';
 import { bulkSaveTracksToDexie, dexieDB, migrateAndCleanOldOfflineDB, getPlayStatsMapFromDexie, incrementPlayCountInDexie } from '../db/dexieDB';
 import { queryDirectoryPermission, requestDirectoryPermission } from '../services/fileScanner';
 import { wakeLockManager } from '../services/wakeLockManager';
@@ -68,11 +69,7 @@ async function fetchTrackBlob(track: Track, catalogFallback?: Track[]): Promise<
   const urls: string[] = [];
   const pushUrl = (raw?: string | null) => {
     if (!raw || raw.startsWith('/api/stream')) return;
-    const isLocalHost =
-      typeof window !== 'undefined' &&
-      (window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1' ||
-        window.location.hostname.startsWith('192.168.'));
+    const isLocalHost = isDevLocalServer();
     if (!isLocalHost && raw.startsWith('/songs/')) return;
     const norm = normalizeStreamUrl(raw);
     if (norm && !urls.includes(norm)) urls.push(norm);
@@ -1114,6 +1111,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         djAudioEngine.setVolume(vol);
         djAudioEngine.setAutoMix(automix.enabled, automix.duration);
         djAudioEngine.setAutoMixStyle(get().automixStyle);
+        djAudioEngine.setHapticFeedback(get().hapticFeedbackEnabled);
 
         const playStatsMap = await getPlayStatsMapFromDexie();
 
@@ -1593,11 +1591,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       }
 
-      const isLocalHost = typeof window !== 'undefined' && (
-        window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1' ||
-        window.location.hostname.startsWith('192.168.')
-      );
+      const isLocalHost = isDevLocalServer();
 
       // 1. Check in-memory file/blob or stored audio in AuraWaveOfflineDB / OPFS / Dexie
       if (!playableTrack.file && !playableTrack.blob) {
@@ -1857,10 +1851,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         } else {
           set({ isPlaying: true, playbackState: 'playing', consecutivePlaybackErrors: 0 });
 
-          // Smart Auto-Cache (LRU 25 tracks) in background for offline listening
+          // Smart Auto-Cache (LRU 25 tracks) in background after initial stream/Bluetooth buffer stabilizes
           if (get().isOnline && get().isAutoCacheEnabled && !get().downloadedTrackIds.includes(playableTrack.id)) {
             const trackToCache = { ...playableTrack };
             setTimeout(async () => {
+              if (get().currentTrack?.id !== trackToCache.id || !get().isPlaying) return;
               try {
                 const blob = await fetchTrackBlob(trackToCache);
                 if (blob) {
@@ -1882,7 +1877,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
                   set((s) => ({ downloadedTrackIds: Array.from(new Set([...s.downloadedTrackIds, ...allIds])) }));
                 }
               } catch {}
-            }, 1200);
+            }, 15000);
           }
 
           // Instant Pre-buffering: Prepare the true upcoming track in idle DeckChannel for <15ms skip & exact AutoMix readiness
@@ -3714,6 +3709,20 @@ function getMediaSessionCallbacks(get: () => PlayerState) {
     },
     onSeek: (t: number) => {
       get().seek(t);
+    },
+    onBackPressed: () => {
+      const s = get();
+      if (s.isCarModeOpen) { s.setCarModeOpen(false); return true; }
+      if (s.isMobilePlayerOpen) { s.setMobilePlayerOpen(false); return true; }
+      if (s.isSettingsOpen) { s.setSettingsOpen(false); return true; }
+      if (s.isEqualizerOpen) { s.setEqualizerOpen(false); return true; }
+      if (s.isQueueOpen) { s.setQueueOpen(false); return true; }
+      if (s.isLyricsOpen) { s.setLyricsOpen(false); return true; }
+      if (s.isSleepTimerOpen) { s.setSleepTimerOpen(false); return true; }
+      if (s.isSpotlightOpen) { s.setSpotlightOpen(false); return true; }
+      if (s.isTrackEditOpen) { s.setTrackEditOpen(false); return true; }
+      if (s.canGoBack()) { s.goBack(); return true; }
+      return false;
     },
   };
 }

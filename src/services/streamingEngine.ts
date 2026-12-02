@@ -1,5 +1,12 @@
 import { Track } from '../types';
-import { TRACKS_CATALOG, resolveCatalogTrackItem } from '../data/tracksCatalog';
+import {
+  TRACKS_CATALOG,
+  resolveCatalogTrackItem,
+  normalizeSearchText,
+  expandSearchQueries,
+  matchesSearchFields,
+} from '../data/tracksCatalog';
+import { isDevLocalServer } from '../core/audio/deviceAudioPolicy';
 
 export interface SearchResultsCategorized {
   topResult: Track | null;
@@ -8,16 +15,10 @@ export interface SearchResultsCategorized {
   albums: { id: string; title: string; artist: string; coverUrl: string; year?: string }[];
 }
 
-function cleanStr(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^\w\s\u0600-\u06FF]/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+const cleanStr = normalizeSearchText;
 
 /**
- * Synchronous instant search over the pre-loaded in-memory catalog (1,975+ cloud/studio tracks).
+ * Synchronous instant search over the pre-loaded in-memory catalog (3,000+ cloud/studio tracks).
  */
 export function searchCatalogInstant(query: string): SearchResultsCategorized {
   const cleanQuery = query.trim();
@@ -26,24 +27,14 @@ export function searchCatalogInstant(query: string): SearchResultsCategorized {
   }
 
   const normalizedQuery = cleanStr(cleanQuery);
-  const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  const queryVariants = expandSearchQueries(cleanQuery);
 
   const localMatchingSongs: Track[] = [];
   const artistMap = new Map<string, { id: string; name: string; avatarUrl: string; listeners?: string }>();
   const albumMap = new Map<string, { id: string; title: string; artist: string; coverUrl: string; year?: string }>();
 
   for (const item of TRACKS_CATALOG) {
-    const itemTitle = cleanStr(item.title || '');
-    const itemArtist = cleanStr(item.artists || '');
-    const itemAlbum = cleanStr(item.album || '');
-    const itemGenre = cleanStr(item.genre || '');
-
-    const isMatch =
-      itemTitle.includes(normalizedQuery) ||
-      itemArtist.includes(normalizedQuery) ||
-      itemAlbum.includes(normalizedQuery) ||
-      itemGenre.includes(normalizedQuery) ||
-      (queryTokens.length > 1 && queryTokens.every(tok => itemTitle.includes(tok) || itemArtist.includes(tok)));
+    const isMatch = matchesSearchFields(queryVariants, item.title, item.artists, item.album, item.genre);
 
     if (isMatch) {
       const durSecs = item.durationSecs || 210;
@@ -138,36 +129,44 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
           const trackAlbum = item.collectionName || 'ألبوم فردي';
           const fullDuration = Math.round((item.trackTimeMillis || 210000) / 1000);
 
-          // Check if this online track matches a local catalog song
+          // Check if this online track matches a catalog song (verify BOTH title AND artist across full catalog)
+          const itTitle = cleanStr(trackTitle);
+          const itArtist = cleanStr(trackArtist);
+          const itArtistFirst = itArtist.split(' ')[0] || '';
+          const matchedCatalogItem = resolveCatalogTrackItem(undefined, trackTitle, trackArtist);
           const matchedLocal = localMatchingSongs.find(lt => {
             const ltTitle = cleanStr(lt.title);
-            const itTitle = cleanStr(trackTitle);
-            return ltTitle.includes(itTitle) || itTitle.includes(ltTitle);
+            const ltArtist = cleanStr(lt.artist || '');
+            const titleOk = ltTitle === itTitle || (itTitle.length > 3 && (ltTitle.includes(itTitle) || itTitle.includes(ltTitle)));
+            const artistOk = !itArtistFirst || ltArtist.includes(itArtistFirst) || itArtist.includes(ltArtist.split(' ')[0] || '');
+            return titleOk && artistOk;
           });
 
-          // If local/cloud catalog master exists (with valid http or local url), play it!
-          // Otherwise route through stream resolver (with previewUrl preserved for instant fallback)
-          const hasValidCatalogAudio = Boolean(
-            matchedLocal?.audioUrl &&
-            (matchedLocal.audioUrl.startsWith('http') || matchedLocal.audioUrl.startsWith('/songs/'))
-          );
+          const resolvedAudio =
+            (matchedLocal?.audioUrl && (matchedLocal.audioUrl.startsWith('http') || matchedLocal.audioUrl.startsWith('/songs/')))
+              ? matchedLocal.audioUrl
+              : (matchedCatalogItem?.audioUrl && matchedCatalogItem.audioUrl.startsWith('http') ? matchedCatalogItem.audioUrl : '');
+
+          const hasValidCatalogAudio = Boolean(resolvedAudio);
           const streamAudioUrl = hasValidCatalogAudio
-            ? matchedLocal!.audioUrl!
-            : `/api/stream?query=${encodeURIComponent(`${trackArtist} - ${trackTitle}`)}&dur=${item.trackTimeMillis || 210000}&preview=${encodeURIComponent(item.previewUrl || '')}`;
+            ? resolvedAudio
+            : (isDevLocalServer()
+                ? `/api/stream?query=${encodeURIComponent(`${trackArtist} - ${trackTitle}`)}&dur=${item.trackTimeMillis || 210000}&preview=${encodeURIComponent(item.previewUrl || '')}`
+                : (item.previewUrl || ''));
 
           onlineSongs.push({
-            id: matchedLocal ? matchedLocal.id : `online-${item.trackId || Math.random().toString(36).substring(2, 9)}`,
+            id: matchedLocal ? matchedLocal.id : (matchedCatalogItem ? `track_catalog_${matchedCatalogItem.number}` : `online-${item.trackId || Math.random().toString(36).substring(2, 9)}`),
             title: trackTitle,
             artist: trackArtist,
             album: trackAlbum,
-            genre: matchedLocal?.genre || item.primaryGenreName,
-            category: matchedLocal?.category,
+            genre: matchedLocal?.genre || matchedCatalogItem?.genre || item.primaryGenreName,
+            category: matchedLocal?.category || matchedCatalogItem?.category,
             duration: fullDuration, // FULL DURATION (e.g. 240s, 310s - NOT 30s!)
             artworkUrl: highResArtwork,
             coverUrl: highResArtwork,
             audioUrl: streamAudioUrl, // Full audio stream
             previewUrl: item.previewUrl, // Direct high-fidelity stream fallback
-            source: matchedLocal ? 'local' : 'online',
+            source: (matchedLocal || matchedCatalogItem) ? 'local' : 'online',
             dominantColor: '#121212',
             accentColor: '#1DB954',
             dateAdded: Date.now(),
@@ -274,17 +273,9 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     return resolvedStreamCache.get(cacheKey)!;
   }
 
-  const isLocalHost = typeof window !== 'undefined' && (
-    window.location.hostname === 'localhost' ||
-    window.location.hostname === '127.0.0.1' ||
-    window.location.hostname.startsWith('192.168.')
-  );
+  const isLocalHost = isDevLocalServer();
   const apiBase = ((import.meta as any).env?.VITE_STREAM_API_BASE as string | undefined)?.replace(/\/$/, '') || '';
-  const hasBackendStreamApi = Boolean(
-    apiBase ||
-    isLocalHost ||
-    (typeof window !== 'undefined' && !window.location.hostname.endsWith('github.io'))
-  );
+  const hasBackendStreamApi = Boolean(apiBase || isLocalHost);
 
   // 2. Local /songs/ path ONLY on localhost (production hosts do not host static songs)
   if (isLocalHost && track.audioUrl && track.audioUrl.startsWith('/songs/')) {

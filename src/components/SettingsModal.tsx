@@ -32,7 +32,7 @@ import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
 import { EqualizerPanel } from './EqualizerModal';
 import { toggleNativeFullscreen, isFullscreenActive, onFullscreenChange } from '../utils/fullscreen';
-import { isIOSDevice, isIOSDspEnabled } from '../core/audio/deviceAudioPolicy';
+import { isMobileDevice, isCapacitorNative, isMobileDspEnabled } from '../core/audio/deviceAudioPolicy';
 import { djAudioEngine } from '../lib/audioEngine';
 import { LUXURY_SPRING } from '../utils/motion';
 
@@ -155,7 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(isFullscreenActive());
-  const [iosDspEnabled, setIosDspEnabledState] = useState<boolean>(() => isIOSDspEnabled());
+  const [mobileDspEnabled, setMobileDspEnabledState] = useState<boolean>(() => isMobileDspEnabled());
 
   useEffect(() => {
     return onFullscreenChange(setIsFullscreen);
@@ -171,13 +171,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
 
   if (!isOpen) return null;
 
-  const handleToggleIosDsp = (val: boolean) => {
-    setIosDspEnabledState(val);
-    djAudioEngine.updateIosDspMode(val);
+  const handleToggleMobileDsp = (val: boolean) => {
+    setMobileDspEnabledState(val);
+    djAudioEngine.updateMobileDspMode(val);
     addToast(
       isRTL
-        ? 'تم حفظ الإعداد — يُفضّل إعادة تشغيل المسار لتطبيق الوضع الجديد'
-        : 'Setting saved — re-playing track recommended',
+        ? val
+          ? 'تم تفعيل معالج الاستوديو (DSP) — يُفضّل إعادة تشغيل المسار'
+          : 'تم تفعيل وضع البلوتوث والسيارة المباشر النقي — صفر تشويش أو تأخير'
+        : val
+          ? 'Studio DSP enabled — re-play track to apply'
+          : 'Direct Bluetooth / Car Safe Mode enabled',
       undefined,
       'info'
     );
@@ -654,17 +658,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                         }
                       />
 
-                      {isIOSDevice() && (
+                      {(isMobileDevice() || isCapacitorNative()) && (
                         <SettingRow
                           icon={<Sliders className="w-4 h-4" />}
-                          title={isRTL ? 'معالجة الصوت المتقدمة على iOS' : 'Advanced DSP on iOS'}
-                          subtitle={isRTL ? 'إيقافه يضمن ثبات التشغيل في الخلفية' : 'Disable for rock-solid background playback'}
+                          title={isRTL ? 'معالج الصوت المتقدم (DSP) على الجوال' : 'Mobile Studio DSP'}
+                          subtitle={
+                            isRTL
+                              ? 'إيقافه يشغّل وضع البلوتوث والسيارة المباشر النقي بدون تأخير أو تشويش'
+                              : 'Keep OFF for crystal-clear Car Bluetooth & background stability'
+                          }
                           right={
                             <AppleSwitch
-                              checked={iosDspEnabled}
-                              onChange={handleToggleIosDsp}
+                              checked={mobileDspEnabled}
+                              onChange={handleToggleMobileDsp}
                               activeColor="bg-[#1DB954]"
-                              label="iOS DSP"
+                              label="Mobile DSP"
                               size="sm"
                             />
                           }

@@ -48,27 +48,53 @@ export class DeckChannel {
 
   constructor(name: DeckChannelName) {
     this.name = name;
-    this.audio = new Audio();
-    this.audio.preload = 'auto';
+    this.audio = this.createConfiguredAudioElement();
+  }
 
-    // Only apply anonymous crossOrigin in DSP mode (Desktop, Android, or iOS with DSP).
+  private createConfiguredAudioElement(): HTMLAudioElement {
+    const audio = new Audio();
+    audio.preload = 'auto';
+
+    // Only apply anonymous crossOrigin in DSP mode (Desktop, or Mobile with DSP enabled).
     // In Direct Native Audio Mode, omit crossOrigin to avoid CDN redirect and playback blocks.
     if (!isDirectNativeAudioMode()) {
-      this.audio.crossOrigin = 'anonymous';
+      audio.crossOrigin = 'anonymous';
     } else {
-      this.audio.removeAttribute('crossOrigin');
+      audio.removeAttribute('crossOrigin');
     }
 
     // Optimize mobile audio element behavior & bit-perfect pitch preservation
-    this.audio.preservesPitch = true;
-    (this.audio as any).mozPreservesPitch = true;
-    (this.audio as any).webkitPreservesPitch = true;
-    (this.audio as any).playsInline = true;
-    (this.audio as any).webkitPlaysInline = true;
+    audio.preservesPitch = true;
+    (audio as any).mozPreservesPitch = true;
+    (audio as any).webkitPreservesPitch = true;
+    (audio as any).playsInline = true;
+    (audio as any).webkitPlaysInline = true;
     try {
-      this.audio.setAttribute('playsinline', 'true');
-      this.audio.setAttribute('webkit-playsinline', 'true');
+      audio.setAttribute('playsinline', 'true');
+      audio.setAttribute('webkit-playsinline', 'true');
     } catch {}
+    return audio;
+  }
+
+  /**
+   * Detaches Web Audio MediaElementAudioSourceNode by disposing nodes and provisioning
+   * a fresh native HTMLAudioElement (required by Web Audio spec once bound).
+   */
+  public detachAudioGraph(): HTMLAudioElement {
+    const wasTrack = this.track;
+    try {
+      this.audio.pause();
+      this.audio.src = '';
+      if (this.audio.parentNode) {
+        this.audio.parentNode.removeChild(this.audio);
+      }
+    } catch {}
+    this.disposeNodes();
+    this.ctx = null;
+    this.destination = null;
+    this.audio = this.createConfiguredAudioElement();
+    this.track = wasTrack;
+    return this.audio;
   }
 
   /**

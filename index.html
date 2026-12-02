@@ -22,10 +22,13 @@
     <link rel="stylesheet" href="./fonts/fonts.css" />
     <title>AuraWave — Future Audio Experience</title>
 
-    <!-- Instant Client Cache Invalidation: purges stale SW caches on version bump -->
+    <!-- Instant Client Cache Invalidation: purges stale SW caches on version bump (Web PWA only) -->
     <script>
       (function() {
-        var APP_VERSION = 'v37.0';
+        if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+          return;
+        }
+        var APP_VERSION = 'v38.0';
         var stored = localStorage.getItem('aura_sw_ver');
         if (stored !== APP_VERSION) {
           var tasks = [];

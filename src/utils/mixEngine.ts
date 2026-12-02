@@ -182,6 +182,13 @@ const DAILY_MIX_CONFIGS = [
     keywords: ['rock', 'alternative', 'indie', 'metal'],
     gradient: 'from-[#6E141C] via-[#260508] to-[#121212]',
   },
+  {
+    id: 'daily-mix-6',
+    num: 6,
+    genre: 'Arabic & Tarab',
+    keywords: ['arabic', 'tarab', 'khaleeji', 'عربي', 'طرب'],
+    gradient: 'from-[#0E5A6D] via-[#06242D] to-[#121212]',
+  },
 ];
 
 // In-Memory Cache for Daily Mixes

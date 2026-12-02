@@ -1,5 +1,10 @@
 import { Track } from '../types';
 import { getOfflineArtworkUrl, getSynchronousOfflineArtworkUrl } from '../utils/offlineStorage';
+import {
+  initAndroidMediaBridge,
+  syncAndroidMediaMetadata,
+  syncAndroidMediaPosition,
+} from './androidMediaBridge';
 
 export interface MediaSessionCallbacks {
   onPlay: () => void;
@@ -7,6 +12,7 @@ export interface MediaSessionCallbacks {
   onNext: () => void;
   onPrevious: () => void;
   onSeek: (time: number) => void;
+  onBackPressed?: () => boolean;
 }
 
 const ARTWORK_SIZES = ['96x96', '128x128', '192x192', '256x256', '384x384', '512x512'] as const;
@@ -30,6 +36,7 @@ let lastReportedTime = 0;
  */
 export function initMediaSessionHandlers(callbacks: MediaSessionCallbacks): void {
   activeCallbacks = callbacks;
+  initAndroidMediaBridge(callbacks);
 
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
     return;
@@ -172,7 +179,18 @@ export function updateMediaSession(
     console.warn('[MediaSession] PlaybackState error:', err);
   }
 
-  // 3. Ensure action handlers are bound to active window
+  // 3. Sync with Native Android MediaSession / Foreground Service (Bluetooth AVRCP + Lock Screen)
+  syncAndroidMediaMetadata({
+    title: track.title,
+    artist: track.artist,
+    album: track.album || 'AuraWave',
+    artworkUrl: fullArtworkUrl,
+    duration: track.duration || 0,
+    currentTime: 0,
+    isPlaying,
+  });
+
+  // 4. Ensure action handlers are bound to active window
   initMediaSessionHandlers(callbacks);
 }
 
@@ -202,6 +220,8 @@ export function updateMediaSessionPosition(
   }
   lastPositionUpdate = now;
   lastReportedTime = currentTime;
+
+  syncAndroidMediaPosition(duration, currentTime, playbackRate > 0, force);
 
   if (isFinite(duration) && duration > 0 && isFinite(currentTime) && currentTime >= 0) {
     try {

@@ -41,6 +41,7 @@ import { HandoffBanner } from './components/handoff/HandoffBanner';
 import { extractThemeFromArtwork, getExtractedThemeSync, ExtractedTheme } from './utils/colorExtractor';
 
 import { djAudioEngine } from './lib/audioEngine';
+import { isCapacitorNative } from './core/audio/deviceAudioPolicy';
 
 if (typeof window !== 'undefined') {
   (window as any).usePlayerStore = usePlayerStore;
@@ -317,8 +318,8 @@ export function App() {
       } catch {}
     }
 
-    // Register Service Worker for PWA with automatic instant updates
-    if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    // Register Service Worker for web PWA (skip inside Capacitor APK where assets are local)
+    if ('serviceWorker' in navigator && import.meta.env.PROD && !isCapacitorNative()) {
       navigator.serviceWorker
         .register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' })
         .then((reg) => {

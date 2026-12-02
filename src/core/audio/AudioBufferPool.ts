@@ -12,6 +12,7 @@
  */
 
 import { Track } from '../../types';
+import { isDirectNativeAudioMode, isMobileDevice } from './deviceAudioPolicy';
 
 export class SmartAudioBufferPool {
   private static instance: SmartAudioBufferPool | null = null;
@@ -85,6 +86,9 @@ export class SmartAudioBufferPool {
     nextTrack: Track | null,
     fetchBlobFn: (track: Track) => Promise<Blob | null>
   ): void {
+    // Never fetch+decode entire uncompressed PCM AudioBuffers on mobile/Direct Native devices
+    // to prevent Bluetooth buffer underruns, RAM spikes, and cellular bandwidth contention.
+    if (isDirectNativeAudioMode() || isMobileDevice()) return;
     if (!nextTrack || !this.ctx || duration < 35) return;
     const remainingTime = duration - currentTime;
 
