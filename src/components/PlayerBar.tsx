@@ -15,6 +15,7 @@ import {
   ListMusic,
   Sliders,
   Loader2,
+  Radio,
 } from 'lucide-react';
 import { TimelineSlider } from './player/TimelineSlider';
 import { getOptimizedCoverUrl } from '../utils/imageOptimizer';
@@ -37,6 +38,7 @@ export const PlayerBar: React.FC = () => {
   const isRightSidebarOpen = usePlayerStore((state) => state.isRightSidebarOpen);
   const userQueue = usePlayerStore((state) => state.userQueue);
   const isEqualizerOpen = usePlayerStore((state) => state.isEqualizerOpen);
+  const isSyncPartyOpen = usePlayerStore((state) => state.isSyncPartyOpen);
 
   const togglePlayPause = usePlayerStore((state) => state.togglePlayPause);
   const nextTrack = usePlayerStore((state) => state.nextTrack);
@@ -49,6 +51,7 @@ export const PlayerBar: React.FC = () => {
   const setLyricsOpen = usePlayerStore((state) => state.setLyricsOpen);
   const toggleRightSidebar = usePlayerStore((state) => state.toggleRightSidebar);
   const setEqualizerOpen = usePlayerStore((state) => state.setEqualizerOpen);
+  const setSyncPartyOpen = usePlayerStore((state) => state.setSyncPartyOpen);
   const setMobilePlayerOpen = usePlayerStore((state) => state.setMobilePlayerOpen);
   const openArtist = usePlayerStore((state) => state.openArtist);
   const openAlbum = usePlayerStore((state) => state.openAlbum);
@@ -316,6 +319,25 @@ export const PlayerBar: React.FC = () => {
           }`}
         >
           <Sliders className="w-4 h-4" />
+        </motion.button>
+
+        {/* Tool 3B: Live Aura Jam Party */}
+        <motion.button
+          type="button"
+          data-testid="playerbar-aura-jam-btn"
+          whileHover={{ scale: 1.08 }}
+          whileTap={{ scale: 0.9 }}
+          transition={LUXURY_SPRING}
+          onClick={() => setSyncPartyOpen(true)}
+          title={t.syncParty}
+          aria-label={t.syncParty}
+          className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer border ${
+            isSyncPartyOpen
+              ? 'text-[#1DB954] bg-[#1DB954]/14 border-[#1DB954]/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
+              : 'bg-white/[0.04] text-zinc-400 hover:text-white border-white/[0.08] hover:border-white/[0.16] hover:bg-white/[0.09]'
+          }`}
+        >
+          <Radio className="w-4 h-4" />
         </motion.button>
 
         {/* Tool 4: Volume Control with Smooth Slider */}

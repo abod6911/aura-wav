@@ -4,6 +4,15 @@
 
 import { Track } from '../types';
 import { supabase } from '../lib/supabase';
+import { authService, AuthUser } from './authService';
+
+export function getHandoffChannelName(user: Pick<AuthUser, 'id' | 'isGuest'> | null | undefined): string | null {
+  const userId = user?.id?.trim();
+  if (!userId || user?.isGuest || userId === 'guest_user') {
+    return null;
+  }
+  return `aura_handoff_room:${userId}`;
+}
 
 export interface DeviceInfo {
   id: string;
@@ -38,6 +47,7 @@ class HandoffService {
   
   private broadcastChannel: BroadcastChannel | null = null;
   private realtimeChannel: any = null;
+  private activeRealtimeChannelName: string | null = null;
   private remoteStateListeners = new Set<(payload: HandoffPayload | null) => void>();
   private activeDevicesListeners = new Set<(devices: DeviceInfo[]) => void>();
 
@@ -67,6 +77,9 @@ class HandoffService {
 
   // --- Device Detection ---
   private initDeviceId(): string {
+    if (typeof localStorage === 'undefined') {
+      return `dev_${Math.random().toString(36).substring(2, 10)}_${Date.now().toString(36)}`;
+    }
     let id = localStorage.getItem(STORAGE_KEY_DEVICE_ID);
     if (!id) {
       id = `dev_${Math.random().toString(36).substring(2, 10)}_${Date.now().toString(36)}`;
@@ -136,20 +149,50 @@ class HandoffService {
   }
 
   private initRealtimeSync(): void {
-    if (supabase) {
+    this.syncRealtimeSubscription(authService.getCurrentUser());
+    authService.onAuthStateChange((user) => {
+      this.syncRealtimeSubscription(user);
+    });
+  }
+
+  public syncRealtimeSubscription(user: AuthUser | null): void {
+    const targetChannel = getHandoffChannelName(user);
+    if (targetChannel === this.activeRealtimeChannelName) {
+      return;
+    }
+
+    if (this.realtimeChannel && supabase) {
       try {
-        this.realtimeChannel = supabase.channel('aura_handoff_room');
-        this.realtimeChannel.on('broadcast', { event: 'handoff_state' }, ({ payload }: { payload: any }) => {
-          this.handleIncomingPayload(payload);
-        });
-        this.realtimeChannel.subscribe();
-      } catch (err) {
-        console.warn('[Handoff] Supabase Realtime init notice:', err);
-      }
+        supabase.removeChannel(this.realtimeChannel).catch(() => {});
+      } catch {}
+    }
+    this.realtimeChannel = null;
+    this.activeRealtimeChannelName = null;
+
+    // Strictly no-op Supabase Realtime for unauthenticated or guest users
+    if (!targetChannel || !supabase) {
+      return;
+    }
+
+    try {
+      const channel = supabase.channel(targetChannel);
+      channel.on('broadcast', { event: 'handoff_state' }, ({ payload }: { payload: any }) => {
+        this.handleIncomingPayload(payload);
+      });
+      channel.subscribe();
+      this.realtimeChannel = channel;
+      this.activeRealtimeChannelName = targetChannel;
+    } catch (err) {
+      console.warn('[Handoff] Supabase Realtime init notice:', err);
     }
   }
 
+  public getActiveRealtimeChannelName(): string | null {
+    return this.activeRealtimeChannelName;
+  }
+
   private checkInitialStoredState(): void {
+    if (typeof localStorage === 'undefined') return;
     try {
       const stored = localStorage.getItem(STORAGE_KEY_LAST_STATE);
       if (stored) {
@@ -189,8 +232,9 @@ class HandoffService {
       } catch {}
     }
 
-    // Broadcast via Supabase Realtime
-    if (this.realtimeChannel) {
+    // Broadcast via user-scoped Supabase Realtime channel (strictly skips guests / unauthenticated)
+    const activeUser = authService.getCurrentUser();
+    if (this.realtimeChannel && getHandoffChannelName(activeUser)) {
       try {
         this.realtimeChannel.send({
           type: 'broadcast',

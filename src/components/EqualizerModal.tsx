@@ -15,9 +15,11 @@ import {
   MicOff,
   Flame,
   Gauge,
+  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
+import { useTranslation } from '../i18n/useTranslation';
 
 interface PrecisionSliderProps {
   value: number;
@@ -210,8 +212,11 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
   const triggerAutoMixNow = usePlayerStore((state) => state.triggerAutoMixNow);
 
   // Pro DSP States & Actions
+  const { t } = useTranslation();
   const loudnessNormalization = usePlayerStore((state) => state.loudnessNormalization);
   const setLoudnessNormalization = usePlayerStore((state) => state.setLoudnessNormalization);
+  const harmonicMixEnabled = usePlayerStore((state) => state.harmonicMixEnabled);
+  const setHarmonicMixEnabled = usePlayerStore((state) => state.setHarmonicMixEnabled);
   const analogWarmth = usePlayerStore((state) => state.analogWarmth);
   const setAnalogWarmth = usePlayerStore((state) => state.setAnalogWarmth);
   const karaokeMode = usePlayerStore((state) => state.karaokeMode);
@@ -874,6 +879,26 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   onChange={() => setLoudnessNormalization(!loudnessNormalization)}
                   activeColor="bg-[#1DB954]"
                   label="تطبيع الصوت الذكي (Smart Loudness)"
+                />
+              </div>
+
+              {/* 3B. Harmonic DJ Engine (Camelot + BPM) */}
+              <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-5 flex items-center justify-between">
+                <div className="flex items-center gap-3.5">
+                  <div className="p-2.5 rounded-xl bg-white/[0.06] text-zinc-300">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-white">{t.smartHarmonicMix}</h4>
+                    <p className="text-xs text-zinc-400 mt-0.5">{t.harmonicMixDesc}</p>
+                  </div>
+                </div>
+
+                <AppleSwitch
+                  checked={harmonicMixEnabled}
+                  onChange={() => setHarmonicMixEnabled(!harmonicMixEnabled)}
+                  activeColor="bg-[#1DB954]"
+                  label={t.smartHarmonicMix}
                 />
               </div>
 

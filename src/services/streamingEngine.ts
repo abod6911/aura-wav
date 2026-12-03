@@ -1,10 +1,8 @@
 import { Track } from '../types';
 import {
-  TRACKS_CATALOG,
   resolveCatalogTrackItem,
   normalizeSearchText,
-  expandSearchQueries,
-  matchesSearchFields,
+  searchIndexedCatalog,
 } from '../data/tracksCatalog';
 import { isDevLocalServer } from '../core/audio/deviceAudioPolicy';
 
@@ -26,65 +24,51 @@ export function searchCatalogInstant(query: string): SearchResultsCategorized {
     return { topResult: null, songs: [], artists: [], albums: [] };
   }
 
-  const normalizedQuery = cleanStr(cleanQuery);
-  const queryVariants = expandSearchQueries(cleanQuery);
-
+  const matchedItems = searchIndexedCatalog(cleanQuery);
   const localMatchingSongs: Track[] = [];
   const artistMap = new Map<string, { id: string; name: string; avatarUrl: string; listeners?: string }>();
   const albumMap = new Map<string, { id: string; title: string; artist: string; coverUrl: string; year?: string }>();
 
-  for (const item of TRACKS_CATALOG) {
-    const isMatch = matchesSearchFields(queryVariants, item.title, item.artists, item.album, item.genre);
+  for (const item of matchedItems) {
+    const durSecs = item.durationSecs || 210;
+    const track: Track = {
+      id: `track_catalog_${item.number}`,
+      title: item.title,
+      artist: item.artists,
+      album: item.album || 'Studio Master',
+      genre: item.genre,
+      category: item.category,
+      duration: durSecs,
+      trackNumber: item.number,
+      artworkUrl: item.coverUrl,
+      coverUrl: item.coverUrl,
+      audioUrl: item.audioUrl,
+      fileName: item.fileName,
+      source: 'local',
+      dominantColor: '#121212',
+      accentColor: '#1DB954',
+      dateAdded: Date.now(),
+    };
+    localMatchingSongs.push(track);
 
-    if (isMatch) {
-      const durSecs = item.durationSecs || 210;
-      const track: Track = {
-        id: `track_catalog_${item.number}`,
-        title: item.title,
+    if (item.artists && !artistMap.has(item.artists)) {
+      artistMap.set(item.artists, {
+        id: `artist-${item.artists}`,
+        name: item.artists,
+        avatarUrl: item.coverUrl,
+        listeners: 'مسار كامل',
+      });
+    }
+
+    if (item.album && !albumMap.has(item.album)) {
+      albumMap.set(item.album, {
+        id: `album-${item.album}`,
+        title: item.album,
         artist: item.artists,
-        album: item.album || 'Studio Master',
-        genre: item.genre,
-        category: item.category,
-        duration: durSecs,
-        trackNumber: item.number,
-        artworkUrl: item.coverUrl,
         coverUrl: item.coverUrl,
-        audioUrl: item.audioUrl,
-        fileName: item.fileName,
-        source: 'local',
-        dominantColor: '#121212',
-        accentColor: '#1DB954',
-        dateAdded: Date.now(),
-      };
-      localMatchingSongs.push(track);
-
-      if (item.artists && !artistMap.has(item.artists)) {
-        artistMap.set(item.artists, {
-          id: `artist-${item.artists}`,
-          name: item.artists,
-          avatarUrl: item.coverUrl,
-          listeners: 'مسار كامل',
-        });
-      }
-
-      if (item.album && !albumMap.has(item.album)) {
-        albumMap.set(item.album, {
-          id: `album-${item.album}`,
-          title: item.album,
-          artist: item.artists,
-          coverUrl: item.coverUrl,
-        });
-      }
+      });
     }
   }
-
-  localMatchingSongs.sort((a, b) => {
-    const aExact = cleanStr(a.title) === normalizedQuery || cleanStr(a.artist) === normalizedQuery;
-    const bExact = cleanStr(b.title) === normalizedQuery || cleanStr(b.artist) === normalizedQuery;
-    if (aExact && !bExact) return -1;
-    if (!aExact && bExact) return 1;
-    return 0;
-  });
 
   const limitedSongs = localMatchingSongs.slice(0, 80);
   return {

@@ -31,6 +31,8 @@ export interface Track {
   // Professional DJ & Acoustic Metadata
   bpm?: number;
   key?: string; // Camelot standard (e.g. '8A', '8B')
+  camelotKey?: string; // Explicit Camelot alias (e.g. '8A', '11B')
+  keyLabel?: string; // Musical key notation (e.g. 'A minor')
   lufs?: number; // Integrated loudness (e.g. -14.0)
   gain?: number; // ReplayGain track gain in dB (e.g. -2.5)
   isPreview?: boolean;

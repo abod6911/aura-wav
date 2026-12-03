@@ -2,8 +2,9 @@ import { TrackActionSheet } from './TrackActionSheet';
 import { MobileTrackRow } from '../common/MobileTrackRow';
 import { PlaylistsView } from '../PlaylistsView';
 import { triggerHaptic } from '../../utils/haptics';
-import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { isCloudConfigured } from '../../lib/supabase';
 import { Track } from '../../types';
@@ -55,6 +56,162 @@ type SortOption = 'number' | 'title' | 'artist' | 'duration' | 'most_played';
 
 export type RangeOption = 'all' | '1-100' | '101-250' | '251-500' | '501-1000' | '1001-1750';
 
+export const TRACKLIST_VIRTUALIZATION_CONFIG = {
+  desktopRowHeight: 72,
+  desktopOverscan: 8,
+  mobileRowHeight: 58,
+  mobileOverscan: 10,
+} as const;
+
+export const VirtualizedDesktopTrackList: React.FC<{
+  tracks: Track[];
+  onContextMenu: (track: Track, clientX?: number, clientY?: number) => void;
+  getScrollElement?: () => HTMLElement | null;
+}> = React.memo(({ tracks, onContextMenu, getScrollElement }) => {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+
+  const resolveScrollEl = useCallback(() => {
+    if (getScrollElement) return getScrollElement();
+    return typeof document !== 'undefined' ? (document.querySelector('main') as HTMLElement | null) : null;
+  }, [getScrollElement]);
+
+  useLayoutEffect(() => {
+    const listEl = listRef.current;
+    const scrollEl = resolveScrollEl();
+    if (!listEl || !scrollEl) return;
+
+    const measure = () => {
+      const offset = listEl.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop;
+      const nextMargin = Math.max(0, Math.round(offset));
+      setScrollMargin((prev) => (prev !== nextMargin ? nextMargin : prev));
+    };
+    measure();
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      ro.observe(scrollEl);
+    }
+    window.addEventListener('resize', measure, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [tracks.length, resolveScrollEl]);
+
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: tracks.length,
+    getScrollElement: resolveScrollEl,
+    estimateSize: () => TRACKLIST_VIRTUALIZATION_CONFIG.desktopRowHeight,
+    overscan: TRACKLIST_VIRTUALIZATION_CONFIG.desktopOverscan,
+    scrollMargin,
+    initialRect: { width: 1024, height: 800 },
+  });
+
+  const virtualItems = virtualizer.getVirtualItems();
+
+  return (
+    <div
+      ref={listRef}
+      data-testid="virtualized-desktop-tracklist"
+      className="relative w-full pt-1"
+      style={{ height: `${virtualizer.getTotalSize()}px` }}
+    >
+      {virtualItems.map((virtualRow) => {
+        const track = tracks[virtualRow.index];
+        if (!track) return null;
+        return (
+          <div
+            key={track.id}
+            data-index={virtualRow.index}
+            ref={virtualizer.measureElement}
+            className="absolute top-0 left-0 w-full"
+            style={{
+              transform: `translateY(${virtualRow.start - virtualizer.options.scrollMargin}px)`,
+            }}
+          >
+            <TrackTableRow
+              track={track}
+              index={virtualRow.index}
+              contextList={tracks}
+              onContextMenu={onContextMenu}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+VirtualizedDesktopTrackList.displayName = 'VirtualizedDesktopTrackList';
+
+export const VirtualizedMobileTrackList: React.FC<{
+  tracks: Track[];
+  onOpenActionSheet: (track: Track) => void;
+}> = React.memo(({ tracks, onOpenActionSheet }) => {
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+
+  useLayoutEffect(() => {
+    const listEl = listRef.current;
+    if (!listEl || typeof window === 'undefined') return;
+    const measure = () => {
+      const offset = listEl.getBoundingClientRect().top + (window.scrollY || 0);
+      const nextMargin = Math.max(0, Math.round(offset));
+      setScrollMargin((prev) => (prev !== nextMargin ? nextMargin : prev));
+    };
+    measure();
+    window.addEventListener('resize', measure, { passive: true });
+    return () => window.removeEventListener('resize', measure);
+  }, [tracks.length]);
+
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useWindowVirtualizer({
+    count: tracks.length,
+    estimateSize: () => TRACKLIST_VIRTUALIZATION_CONFIG.mobileRowHeight,
+    overscan: TRACKLIST_VIRTUALIZATION_CONFIG.mobileOverscan,
+    scrollMargin,
+    initialRect: { width: 390, height: 844 },
+  });
+
+  const virtualItems = virtualizer.getVirtualItems();
+
+  return (
+    <div
+      ref={listRef}
+      data-testid="virtualized-mobile-tracklist"
+      className="relative w-full"
+      style={{ height: `${virtualizer.getTotalSize()}px` }}
+    >
+      {virtualItems.map((virtualRow) => {
+        const track = tracks[virtualRow.index];
+        if (!track) return null;
+        return (
+          <div
+            key={track.id}
+            data-index={virtualRow.index}
+            ref={virtualizer.measureElement}
+            className="absolute top-0 left-0 w-full pb-1"
+            style={{
+              transform: `translateY(${virtualRow.start - virtualizer.options.scrollMargin}px)`,
+            }}
+          >
+            <MobileTrackRow
+              track={track}
+              index={virtualRow.index}
+              showIndex={true}
+              contextList={tracks}
+              onOpenActionSheet={onOpenActionSheet}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+VirtualizedMobileTrackList.displayName = 'VirtualizedMobileTrackList';
+
 export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   const { t, isRTL, dir } = useTranslation();
   const rawTracks = usePlayerStore((state) => state.tracks);
@@ -86,6 +243,15 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; track: Track } | null>(null);
   const [actionSheetTrack, setActionSheetTrack] = useState<Track | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobileViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const mobileArtists = useMemo(() => {
     return libraryTab === 'artists' ? getAllArtists(tracks) : [];
@@ -107,14 +273,16 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   };
 
   useEffect(() => {
+    if (!contextMenu) return;
     const handleClose = () => setContextMenu(null);
     window.addEventListener('click', handleClose);
-    window.addEventListener('scroll', handleClose, { capture: true });
+    const scrollTarget: EventTarget = isMobileViewport ? window : (document.querySelector('main') || window);
+    scrollTarget.addEventListener('scroll', handleClose, { passive: true });
     return () => {
       window.removeEventListener('click', handleClose);
-      window.removeEventListener('scroll', handleClose, { capture: true } as any);
+      scrollTarget.removeEventListener('scroll', handleClose);
     };
-  }, []);
+  }, [contextMenu, isMobileViewport]);
 
   const handleContextMenu = useCallback((track: Track, clientX?: number, clientY?: number) => {
     if (window.innerWidth < 768 || clientX === undefined) {
@@ -271,93 +439,35 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
     return list;
   }, [tracks, activeFilter, downloadedTrackIds, searchQuery]);
 
-  // 120fps Viewport Virtualization
-  const ROW_HEIGHT = 72;
+  // Scroll-to-top threshold toggle (zero per-frame scrollTop React state updates)
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const tableTopRef = useRef(450);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(800);
 
   useEffect(() => {
-    if (containerRef.current) {
-      tableTopRef.current = containerRef.current.offsetTop || 450;
-    }
-  }, [filtered.length]);
-
-  useEffect(() => {
-    let rafId: number | null = null;
-    const handleScroll = (e: Event) => {
-      const target = e.target as HTMLElement | Document;
-      const st = target instanceof HTMLElement ? target.scrollTop : (window.scrollY || 0);
-      const vh = target instanceof HTMLElement ? target.clientHeight : window.innerHeight;
-      if (rafId !== null) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        setScrollTop(st);
-        if (vh > 0) setViewportHeight(vh);
-        setShowScrollTop(st > 350);
-      });
+    const checkScrollThreshold = () => {
+      const mainEl = document.querySelector('main');
+      const st = isMobileViewport ? (window.scrollY || 0) : (mainEl?.scrollTop || 0);
+      const nextShow = st > 350;
+      setShowScrollTop((prev) => (prev !== nextShow ? nextShow : prev));
     };
-    window.addEventListener('scroll', handleScroll, { passive: true, capture: true });
-    return () => {
-      window.removeEventListener('scroll', handleScroll, { capture: true } as any);
-      if (rafId !== null) cancelAnimationFrame(rafId);
-    };
-  }, []);
-
-  const totalCount = filtered.length;
-  const tableTop = tableTopRef.current;
-  const relativeScroll = Math.max(0, scrollTop - tableTop);
-  const startIndex = Math.max(0, Math.floor(relativeScroll / ROW_HEIGHT) - 5);
-  const endIndex = Math.min(totalCount, Math.ceil((relativeScroll + viewportHeight) / ROW_HEIGHT) + 8);
-  const visibleTracks = useMemo(() => {
-    return filtered.slice(startIndex, endIndex);
-  }, [filtered, startIndex, endIndex]);
-
-  const topSpacer = startIndex * ROW_HEIGHT;
-  const bottomSpacer = Math.max(0, (totalCount - endIndex) * ROW_HEIGHT);
+    const scrollTarget: EventTarget = isMobileViewport ? window : (document.querySelector('main') || window);
+    scrollTarget.addEventListener('scroll', checkScrollThreshold, { passive: true });
+    return () => scrollTarget.removeEventListener('scroll', checkScrollThreshold);
+  }, [isMobileViewport]);
 
   // Handle Play All
-  const handlePlayAll = () => {
+  const handlePlayAll = useCallback(() => {
     if (filtered.length > 0) {
       playTrack(filtered[0], filtered);
     }
-  };
+  }, [filtered, playTrack]);
 
   // Handle Shuffle Play
-  const handleShufflePlay = () => {
+  const handleShufflePlay = useCallback(() => {
     if (filtered.length > 0) {
       const shuffled = [...filtered].sort(() => Math.random() - 0.5);
       playTrack(shuffled[0], shuffled);
     }
-  };
-
-  // Progressive loading for 120fps Mobile view (initial 35 tracks, appends +35 as user scrolls)
-  const [mobileDisplayLimit, setMobileDisplayLimit] = useState(35);
-  const mobileLoadMoreRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setMobileDisplayLimit(35);
-  }, [searchQuery, activeFilter, selectedFolderId, libraryTab]);
-
-  useEffect(() => {
-    const el = mobileLoadMoreRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          setMobileDisplayLimit((prev) => Math.min(prev + 35, filtered.length));
-        }
-      },
-      { rootMargin: '300px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [filtered.length]);
-
-  const progressiveMobileTracks = useMemo(() => {
-    return filtered.slice(0, mobileDisplayLimit);
-  }, [filtered, mobileDisplayLimit]);
+  }, [filtered, playTrack]);
 
   // Total duration calculation
   const totalSeconds = useMemo(() => {
@@ -1173,26 +1283,14 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
             </span>
           </div>
 
-          {/* Mobile Unified 120fps List with Swipe-to-Queue */}
+          {/* Mobile Unified 120fps Windowed List with Swipe-to-Queue */}
+          {isMobileViewport && (
           <div className="block md:hidden space-y-1">
             {filtered.length > 0 ? (
-              <>
-                {progressiveMobileTracks.map((track, idx) => (
-                  <MobileTrackRow
-                    key={track.id}
-                    track={track}
-                    index={idx}
-                    showIndex={true}
-                    contextList={filtered}
-                    onOpenActionSheet={setActionSheetTrack}
-                  />
-                ))}
-                {progressiveMobileTracks.length < filtered.length && (
-                  <div ref={mobileLoadMoreRef} className="h-10 w-full flex items-center justify-center py-2">
-                    <div className="w-5 h-5 rounded-full border-2 border-[#1DB954]/20 border-t-[#1DB954] animate-spin" />
-                  </div>
-                )}
-              </>
+              <VirtualizedMobileTrackList
+                tracks={filtered}
+                onOpenActionSheet={setActionSheetTrack}
+              />
             ) : (
               <div className="text-center py-10 space-y-2.5 bg-white/[0.01] border border-dashed border-white/[0.06] rounded-2xl mt-2 px-4">
                 {selectedFolderId === 'liked' ? (
@@ -1251,23 +1349,16 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
               </div>
             )}
           </div>
+          )}
 
-          {/* Desktop Track Rows List with True Viewport Windowing */}
+          {/* Desktop Track Rows List with True TanStack Viewport Windowing */}
+          {!isMobileViewport && (
           <div className="hidden md:block">
             {filtered.length > 0 ? (
-              <div className="divide-y divide-white/[0.02] pt-1">
-                {topSpacer > 0 && <div style={{ height: `${topSpacer}px` }} aria-hidden="true" />}
-                {visibleTracks.map((track, idx) => (
-                  <TrackTableRow
-                    key={track.id}
-                    track={track}
-                    index={startIndex + idx}
-                    contextList={filtered}
-                    onContextMenu={handleContextMenu}
-                  />
-                ))}
-                {bottomSpacer > 0 && <div style={{ height: `${bottomSpacer}px` }} aria-hidden="true" />}
-              </div>
+              <VirtualizedDesktopTrackList
+                tracks={filtered}
+                onContextMenu={handleContextMenu}
+              />
             ) : (
               <div className="text-center py-14 space-y-3 bg-white/[0.01] border border-dashed border-white/[0.06] rounded-2xl mt-2 px-4">
                 <Download className="w-10 h-10 mx-auto text-zinc-600" />
@@ -1308,6 +1399,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
       </>
@@ -1487,8 +1579,9 @@ const TrackTableRow: React.FC<TrackTableRowProps> = React.memo(({ track, index, 
   const isNextUp = usePlayerStore((state) => state.nextUpTrackId === track.id);
   const isDownloaded = usePlayerStore((state) => state.downloadedTrackIds.includes(track.id));
   const isDownloading = usePlayerStore((state) => state.downloadingTrackIds.includes(track.id));
-  const unavailableTrackIds = usePlayerStore((state) => state.unavailableTrackIds);
-  const isUnavailable = unavailableTrackIds.includes(track.id) || !!track.unavailable;
+  const isUnavailable = usePlayerStore(
+    (state) => state.unavailableTrackIds.includes(track.id) || !!track.unavailable
+  );
 
   const [isAddedFeedback, setIsAddedFeedback] = useState(false);
 

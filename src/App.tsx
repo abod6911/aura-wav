@@ -37,6 +37,7 @@ const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) =
 const CarPlayMode = lazy(() => import('./components/carplay/CarPlayMode').then((m) => ({ default: m.CarPlayMode })));
 const SpotlightCommandModal = lazy(() => import('./components/search/SpotlightCommandModal').then((m) => ({ default: m.SpotlightCommandModal })));
 const CloudUploaderModal = lazy(() => import('./components/cloud/CloudUploaderModal').then((m) => ({ default: m.CloudUploaderModal })));
+const SyncPartyModal = lazy(() => import('./components/party/SyncPartyModal').then((m) => ({ default: m.SyncPartyModal })));
 import { HandoffBanner } from './components/handoff/HandoffBanner';
 import { extractThemeFromArtwork, getExtractedThemeSync, ExtractedTheme } from './utils/colorExtractor';
 
@@ -44,7 +45,6 @@ import { djAudioEngine } from './lib/audioEngine';
 import { isCapacitorNative } from './core/audio/deviceAudioPolicy';
 
 if (typeof window !== 'undefined') {
-  (window as any).usePlayerStore = usePlayerStore;
   (window as any).djAudioEngine = djAudioEngine;
 }
 
@@ -196,6 +196,7 @@ export function App() {
   const isSpotlightOpen = usePlayerStore((state) => state.isSpotlightOpen);
   const isCloudUploaderOpen = usePlayerStore((state) => state.isCloudUploaderOpen);
   const setCloudUploaderOpen = usePlayerStore((state) => state.setCloudUploaderOpen);
+  const isSyncPartyOpen = usePlayerStore((state) => state.isSyncPartyOpen);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
 
   const prevVolumeRef = useRef(0.8);
@@ -216,7 +217,8 @@ export function App() {
     isEqualizerOpen ||
     isQueueOpen ||
     isSleepTimerOpen ||
-    isShortcutsOpen;
+    isShortcutsOpen ||
+    isSyncPartyOpen;
 
   useEffect(() => {
     if (!isMobile) return;
@@ -301,6 +303,12 @@ export function App() {
   // Initialize DB, Party URL invite, and Service Worker
   useEffect(() => {
     initStore();
+    if (typeof window !== 'undefined') {
+      const partyCode = new URLSearchParams(window.location.search).get('party');
+      if (partyCode && partyCode.trim()) {
+        usePlayerStore.getState().setSyncPartyOpen(true);
+      }
+    }
     authService.init().then((user) => {
       if (user) {
         setCurrentUser(user);
@@ -394,6 +402,7 @@ export function App() {
         state.setLyricsOpen(false);
         state.setMobilePlayerOpen(false);
         state.setSpotlightOpen(false);
+        state.setSyncPartyOpen(false);
         setIsImportModalOpen(false);
         state.setSettingsOpen(false);
         return;
@@ -669,6 +678,7 @@ export function App() {
             onClose={() => setCloudUploaderOpen(false)}
           />
         )}
+        {isSyncPartyOpen && <SyncPartyModal />}
       </Suspense>
 
       {/* 9. Real Authentication & Account Screen */}

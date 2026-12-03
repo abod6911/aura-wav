@@ -20,8 +20,13 @@ export class SmartAudioBufferPool {
   private readonly maxBuffers = 3;
   private ctx: AudioContext | null = null;
   private prefetchInFlight = new Set<string>();
+  private onDecodedCb: ((track: Track, buffer: AudioBuffer) => void) | null = null;
 
   private constructor() {}
+
+  public setOnDecodedCallback(cb: (track: Track, buffer: AudioBuffer) => void): void {
+    this.onDecodedCb = cb;
+  }
 
   public static getInstance(): SmartAudioBufferPool {
     if (!SmartAudioBufferPool.instance) {
@@ -70,6 +75,7 @@ export class SmartAudioBufferPool {
       // Decode audio on dedicated Web Audio decoding thread
       const decoded = await this.ctx.decodeAudioData(arrayBuffer.slice(0));
       this.put(track.id, decoded);
+      this.onDecodedCb?.(track, decoded);
       return decoded;
     } catch (err) {
       console.warn(`[AudioBufferPool] Failed to decode audio for track ${track.id}:`, err);

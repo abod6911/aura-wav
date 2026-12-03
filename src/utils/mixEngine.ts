@@ -1,5 +1,6 @@
 import { Track } from '../types';
 import { splitArtists } from './catalogSelectors';
+import { getCamelotCompatibility } from '../services/audioAnalysisService';
 
 export interface DailyMix {
   id: string; // 'daily-mix-1' to 'daily-mix-5'
@@ -594,10 +595,36 @@ export function getVibeLabel(vibe: TrackVibe, isRTL = true): string {
   }
 }
 
+export function computeHarmonicScoreDelta(
+  currentTrack: Track,
+  candidate: Track
+): number {
+  let delta = 0;
+  const keyA = currentTrack.camelotKey || currentTrack.key;
+  const keyB = candidate.camelotKey || candidate.key;
+  if (keyA && keyB) {
+    const compat = getCamelotCompatibility(keyA, keyB);
+    delta += compat.score * 0.45;
+  }
+  if (
+    typeof currentTrack.bpm === 'number' &&
+    currentTrack.bpm > 0 &&
+    typeof candidate.bpm === 'number' &&
+    candidate.bpm > 0
+  ) {
+    const bpmDiff = Math.abs(currentTrack.bpm - candidate.bpm);
+    if (bpmDiff <= 6) delta += 28;
+    else if (bpmDiff <= 14) delta += 12;
+    else if (bpmDiff >= 35) delta -= 18;
+  }
+  return delta;
+}
+
 export function getVibeMatchedNextTrack(
   currentTrack: Track,
   allTracks: Track[],
-  recentHistoryIds: string[] = []
+  recentHistoryIds: string[] = [],
+  options: { harmonicMixEnabled?: boolean } = {}
 ): Track | null {
   if (allTracks.length === 0) return null;
 
@@ -647,6 +674,9 @@ export function getVibeMatchedNextTrack(
     if (candArtists.some((a) => currentArtists.has(a))) score -= 22;
 
     if (candidate.file || candidate.blob || candidate.audioUrl) score += 40;
+    if (options.harmonicMixEnabled) {
+      score += computeHarmonicScoreDelta(currentTrack, candidate);
+    }
 
     scored.push({ track: candidate, score });
   }

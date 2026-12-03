@@ -12,6 +12,11 @@ import { resolvePlayableStream } from '../../services/streamingEngine';
 import { SpatialReverbEngine, SpatialMode } from './dsp/SpatialReverbEngine';
 import { VocalAttenuator } from './dsp/VocalAttenuator';
 import { AuraDspNode } from './worklets/auraDspProcessor';
+import { SmartAudioBufferPool } from './AudioBufferPool';
+import {
+  scheduleBackgroundAnalysis,
+  type AcousticAnalysisResult,
+} from '../../services/audioAnalysisService';
 import {
   isDirectNativeAudioMode,
   isIOSDevice,
@@ -33,6 +38,7 @@ export interface DJEngineCallbacks {
   onAutoMixStateChange?: (isMixing: boolean, style: AutoMixStyle) => void;
   onTrackError?: (track: Track | null, error: any) => void;
   onNetworkStalled?: (track: Track | null, currentTime: number) => void;
+  onAcousticMetricsResolved?: (trackId: string, metrics: AcousticAnalysisResult) => void;
 }
 
 export class DJAudioEngineFacade {
@@ -404,7 +410,7 @@ export class DJAudioEngineFacade {
       this.swapActiveDecks();
       const newActive = this.getActiveDeck();
       newActive.setVolume(this.masterGain ? 1.0 : this.masterVolume);
-      newActive.setPreampGain(this.normalizer.computeLinearGain(track));
+      this.applyAndHydratePreampGain(track, newActive);
       try {
         await newActive.play();
         if (switchSeq !== this.trackSwitchSeq) return true;
@@ -429,8 +435,7 @@ export class DJAudioEngineFacade {
       inactive.setVolume(0);
     }
 
-    const targetGain = this.normalizer.computeLinearGain(track);
-    active.setPreampGain(targetGain);
+    this.applyAndHydratePreampGain(track, active);
 
     try {
       const audioUrl = await this.resolveTrackUrl(track);
@@ -711,8 +716,7 @@ export class DJAudioEngineFacade {
 
     try {
       // Prepare incoming deck
-      const targetGain = this.normalizer.computeLinearGain(targetTrack);
-      incoming.setPreampGain(targetGain);
+      this.applyAndHydratePreampGain(targetTrack, incoming);
 
       if (!incoming.track || incoming.track.id !== targetTrack.id || !incoming.audio.src) {
         const audioUrl = await this.resolveTrackUrl(targetTrack);
@@ -938,6 +942,33 @@ export class DJAudioEngineFacade {
     if (active.track) {
       active.setPreampGain(this.normalizer.computeLinearGain(active.track));
     }
+  }
+
+  public refreshPreampForTrack(trackId: string, lufs: number): void {
+    const active = this.getActiveDeck();
+    if (active.track?.id === trackId) {
+      active.track = { ...active.track, lufs };
+      active.setPreampGain(this.normalizer.computeLinearGain(active.track));
+    }
+  }
+
+  private applyAndHydratePreampGain(track: Track, deck: DeckChannel): void {
+    deck.setPreampGain(this.normalizer.computeLinearGain(track));
+    const buffered = SmartAudioBufferPool.getInstance().get(track.id);
+    scheduleBackgroundAnalysis(track, buffered, (metrics) => {
+      if (deck.track?.id === track.id) {
+        deck.track = {
+          ...deck.track,
+          bpm: deck.track.bpm ?? metrics.bpm,
+          key: deck.track.key ?? metrics.camelotKey,
+          camelotKey: deck.track.camelotKey ?? metrics.camelotKey,
+          keyLabel: deck.track.keyLabel ?? metrics.keyLabel,
+          lufs: deck.track.lufs ?? metrics.lufs,
+        };
+        deck.setPreampGain(this.normalizer.computeLinearGain(deck.track));
+      }
+      this.callbacks.onAcousticMetricsResolved?.(track.id, metrics);
+    });
   }
 
   public setHapticFeedback(enabled: boolean): void {

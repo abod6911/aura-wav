@@ -3,10 +3,16 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { parseAudioFileMetadata, ParsedAudioMetadata } from '../../services/metadataParser';
-import { uploadAudioToCloud, uploadCoverToCloud } from '../../services/cloudStorageService';
+import {
+  uploadAudioToCloud,
+  uploadCoverToCloud,
+  MAX_AUDIO_UPLOAD_BYTES,
+  MAX_COVER_UPLOAD_BYTES,
+  validateUploadFileSize,
+} from '../../services/cloudStorageService';
 import { insertCloudTrack } from '../../services/cloudLibraryService';
 import { isCloudConfigured } from '../../lib/supabase';
-import { authService } from '../../services/authService';
+import { authService, isAuthorizedOwner } from '../../services/authService';
 import { Track } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import confetti from 'canvas-confetti';
@@ -58,12 +64,12 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
 
   const cloudReady = isCloudConfigured();
 
-  // Owner authentication state
-  const isOwner = Boolean(currentUser && !currentUser.isGuest);
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [ownerEmail, setOwnerEmail] = useState(() => (import.meta as any).env?.VITE_OWNER_EMAIL || '');
+  // Fail-closed owner authentication state (requires exact match to VITE_OWNER_EMAIL)
+  const configuredOwnerEmail = ((import.meta as any).env?.VITE_OWNER_EMAIL || '').trim();
+  const isOwnerConfigured = Boolean(configuredOwnerEmail);
+  const isOwner = isAuthorizedOwner(currentUser);
+  const [ownerEmail, setOwnerEmail] = useState(() => configuredOwnerEmail);
   const [ownerPassword, setOwnerPassword] = useState('');
-  const [ownerName, setOwnerName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -81,6 +87,15 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
     setAuthError(null);
     triggerHaptic('light');
 
+    if (!isOwnerConfigured) {
+      setAuthError(
+        isRTL
+          ? 'رفع السحابة معطّل: لم يتم ضبط VITE_OWNER_EMAIL في إعدادات البيئة.'
+          : 'Cloud upload disabled: VITE_OWNER_EMAIL is not configured.'
+      );
+      return;
+    }
+
     if (!ownerEmail.trim() || !ownerPassword) {
       setAuthError(isRTL ? 'يرجى إدخال البريد الإلكتروني وكلمة المرور' : 'Please enter email and password');
       return;
@@ -88,38 +103,25 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
 
     setAuthLoading(true);
     try {
-      if (authMode === 'signin') {
-        const { user, error } = await authService.signIn(ownerEmail.trim(), ownerPassword);
-        if (error || !user) {
-          setAuthError(error || (isRTL ? 'بيانات تسجيل الدخول غير صحيحة' : 'Invalid credentials'));
-          triggerHaptic('warning');
-        } else {
-          setCurrentUser(user);
-          triggerHaptic('success');
-          addToast(
-            isRTL ? `مرحباً، تم تسجيل دخول المالك (${user.email}) بنجاح!` : `Welcome! Owner authenticated as ${user.email}`,
-            undefined,
-            'success'
-          );
-        }
+      const { user, error } = await authService.signIn(ownerEmail.trim(), ownerPassword);
+      if (error || !user) {
+        setAuthError(error || (isRTL ? 'بيانات تسجيل الدخول غير صحيحة' : 'Invalid credentials'));
+        triggerHaptic('warning');
+      } else if (!isAuthorizedOwner(user)) {
+        setAuthError(
+          isRTL
+            ? 'هذا الحساب غير مصرح له بالرفع. يلزم تسجيل الدخول ببريد المالك المعتمد.'
+            : 'Unauthorized account. Only the configured platform owner email can upload.'
+        );
+        triggerHaptic('warning');
       } else {
-        const { user, error } = await authService.signUp({
-          email: ownerEmail.trim(),
-          password: ownerPassword,
-          name: ownerName.trim() || 'Owner',
-        });
-        if (error || !user) {
-          setAuthError(error || (isRTL ? 'تعذر إنشاء الحساب' : 'Failed to register'));
-          triggerHaptic('warning');
-        } else {
-          setCurrentUser(user);
-          triggerHaptic('success');
-          addToast(
-            isRTL ? 'تم إنشاء حساب المالك وتأكيد الدخول بنجاح!' : 'Owner account created successfully!',
-            undefined,
-            'success'
-          );
-        }
+        setCurrentUser(user);
+        triggerHaptic('success');
+        addToast(
+          isRTL ? `مرحباً، تم تسجيل دخول المالك (${user.email}) بنجاح!` : `Welcome! Owner authenticated as ${user.email}`,
+          undefined,
+          'success'
+        );
       }
     } catch (err: any) {
       setAuthError(err.message || (isRTL ? 'حدث خطأ في الاتصال بالسحابة' : 'Connection error'));
@@ -138,17 +140,38 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
 
   const handleFiles = useCallback(async (files: FileList | File[]) => {
     const rawList = Array.from(files);
-    const validAudioFiles = rawList.filter((f) => {
+    const audioFormatValid = rawList.filter((f) => {
       const ext = '.' + f.name.split('.').pop()?.toLowerCase();
       return SUPPORTED_EXTENSIONS.includes(ext) || f.type.startsWith('audio/');
     });
 
-    if (validAudioFiles.length === 0) {
+    if (audioFormatValid.length === 0) {
       addToast(
         isRTL ? 'يرجى اختيار ملفات صوتية صالحة (MP3, WAV, FLAC, M4A)' : 'Please select valid audio files (MP3, WAV, FLAC, M4A)',
         undefined,
         'warning'
       );
+      return;
+    }
+
+    const oversizedFiles = audioFormatValid.filter(
+      (f) => !validateUploadFileSize(f, MAX_AUDIO_UPLOAD_BYTES, 'audio').valid
+    );
+    const validAudioFiles = audioFormatValid.filter(
+      (f) => validateUploadFileSize(f, MAX_AUDIO_UPLOAD_BYTES, 'audio').valid
+    );
+
+    if (oversizedFiles.length > 0) {
+      addToast(
+        isRTL
+          ? `تم استبعاد ${oversizedFiles.length} ملف يتجاوز الحد الأقصى المسموح (50 ميجابايت)`
+          : `Skipped ${oversizedFiles.length} audio file(s) exceeding the 50 MB size limit`,
+        undefined,
+        'warning'
+      );
+    }
+
+    if (validAudioFiles.length === 0) {
       return;
     }
 
@@ -225,6 +248,14 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
   };
 
   const startUpload = async () => {
+    if (!isOwner) {
+      addToast(
+        isRTL ? 'صلاحية الرفع محصورة بمالك المنصة المعتمد فقط' : 'Upload permission is strictly restricted to the authorized platform owner',
+        undefined,
+        'warning'
+      );
+      return;
+    }
     if (!cloudReady) {
       addToast(
         isRTL ? 'إعدادات السحابة غير مكتملة — يرجى إضافة مفاتيح Supabase في ملف .env' : 'Cloud not configured. Please add Supabase keys to .env',
@@ -256,13 +287,24 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
         const trackId = `trk_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
         let coverUrl = item.metadata?.artworkUrl || '';
 
-        // 1. Upload Cover Art (if embedded picture found)
+        // 1. Upload Cover Art (if embedded picture found and within 5 MB limit)
         if (item.metadata?.artworkBlob) {
-          try {
-            const uploadedCover = await uploadCoverToCloud(item.metadata.artworkBlob, trackId);
-            if (uploadedCover) coverUrl = uploadedCover;
-          } catch (coverErr) {
-            console.warn('[CloudUploader] Cover upload non-fatal error:', coverErr);
+          const coverCheck = validateUploadFileSize(item.metadata.artworkBlob, MAX_COVER_UPLOAD_BYTES, 'cover');
+          if (!coverCheck.valid) {
+            addToast(
+              isRTL
+                ? `تم تخطي غلاف "${item.file.name}" لتجاوزه حد 5 ميجابايت`
+                : `Skipped cover art for "${item.file.name}": exceeds 5 MB limit`,
+              undefined,
+              'warning'
+            );
+          } else {
+            try {
+              const uploadedCover = await uploadCoverToCloud(item.metadata.artworkBlob, trackId);
+              if (uploadedCover) coverUrl = uploadedCover;
+            } catch (coverErr) {
+              console.warn('[CloudUploader] Cover upload non-fatal error:', coverErr);
+            }
           }
         }
 
@@ -410,31 +452,17 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
             </h3>
             <p className="text-xs text-white/60 mt-1 max-w-sm leading-relaxed">
               {isRTL
-                ? 'رفع الملفات الصوتية وإدارة السحابة محمي ومخصص لمالك المكتبة فقط لمنع أي رفع أو تعديل غير مصرح به.'
-                : 'Cloud audio uploading and storage modification is restricted to the platform owner.'}
+                ? 'رفع الملفات الصوتية وإدارة السحابة محمي ومخصص لمالك المنصة المعتمد فقط (VITE_OWNER_EMAIL).'
+                : 'Cloud audio uploading and storage modification is strictly restricted to the configured platform owner.'}
             </p>
 
-            {/* Tab Switcher */}
-            <div className="w-full mt-4 p-1 rounded-xl bg-white/[0.05] border border-white/[0.08] flex items-center">
-              <button
-                type="button"
-                onClick={() => { setAuthMode('signin'); setAuthError(null); }}
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  authMode === 'signin' ? 'bg-white text-black shadow-sm' : 'text-white/50 hover:text-white'
-                }`}
-              >
-                {isRTL ? 'تسجيل الدخول' : 'Sign In'}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setAuthMode('signup'); setAuthError(null); }}
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                  authMode === 'signup' ? 'bg-white text-black shadow-sm' : 'text-white/50 hover:text-white'
-                }`}
-              >
-                {isRTL ? 'إنشاء حساب مالك جديد' : 'New Owner Sign Up'}
-              </button>
-            </div>
+            {!isOwnerConfigured && (
+              <div className="w-full mt-3 p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs font-medium text-center">
+                {isRTL
+                  ? 'تحذير: متغير VITE_OWNER_EMAIL غير مُعد، لذا بوابة الرفع مقفلة تلقائياً.'
+                  : 'VITE_OWNER_EMAIL is not configured; owner upload access is disabled (fail-closed).'}
+              </div>
+            )}
 
             {authError && (
               <div className="w-full mt-3 p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs font-medium text-center">
@@ -443,23 +471,6 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
             )}
 
             <form onSubmit={handleOwnerAuth} className="w-full mt-4 space-y-3 text-start">
-              {authMode === 'signup' && (
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-white/70 block">
-                    {isRTL ? 'اسم المالك' : 'Owner Name'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={ownerName}
-                    onChange={(e) => setOwnerName(e.target.value)}
-                    placeholder={isRTL ? 'مثال: عبدالمجيد' : 'e.g. Platform Owner'}
-                    style={{ fontSize: '16px' }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white/[0.06] border border-white/10 focus:border-[#1DB954] text-white text-base sm:text-xs outline-none transition-colors"
-                  />
-                </div>
-              )}
-
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-white/70 block">
                   {isRTL ? 'البريد الإلكتروني للمالك (Supabase Email)' : 'Owner Email'}
@@ -492,7 +503,7 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
 
               <button
                 type="submit"
-                disabled={authLoading}
+                disabled={authLoading || !isOwnerConfigured}
                 className="w-full py-3 rounded-xl bg-[#1DB954] hover:bg-[#1ED760] text-black text-xs font-black shadow-md shadow-black/40 flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-50 mt-4"
               >
                 {authLoading ? (
@@ -503,11 +514,7 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" />
-                    <span>
-                      {authMode === 'signin'
-                        ? (isRTL ? 'تسجيل الدخول وفتح صلاحية الرفع' : 'Sign In & Unlock Uploads')
-                        : (isRTL ? 'إنشاء الحساب وتفعيل الصلاحية' : 'Create Owner Account')}
-                    </span>
+                    <span>{isRTL ? 'تسجيل الدخول وفتح صلاحية الرفع' : 'Sign In & Unlock Uploads'}</span>
                   </>
                 )}
               </button>

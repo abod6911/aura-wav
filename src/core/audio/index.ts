@@ -1,6 +1,5 @@
 export * from './types';
 export * from './DeckChannel';
-export { DeckChannel as CoreDeckChannel } from './core/DeckChannel';
 export * from './dsp/AutoMixController';
 export * from './dsp/EffectsChain';
 export * from './dsp/HapticsEngine';

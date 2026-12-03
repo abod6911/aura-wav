@@ -1,5 +1,8 @@
 import { supabase, isCloudConfigured, getPublicStorageUrl } from '../lib/supabase';
-import { authService } from './authService';
+import { authService, AuthUser } from './authService';
+
+export const MAX_AUDIO_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_COVER_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export interface UploadProgressEvent {
   loaded: number;
@@ -9,6 +12,26 @@ export interface UploadProgressEvent {
 
 export type UploadProgressCallback = (progress: UploadProgressEvent) => void;
 
+export function validateUploadFileSize(
+  file: Pick<Blob, 'size'>,
+  maxBytes: number,
+  kind: 'audio' | 'cover'
+): { valid: boolean; error?: string } {
+  if (!file || typeof file.size !== 'number' || file.size <= 0) {
+    return {
+      valid: false,
+      error: kind === 'audio' ? 'AUDIO_FILE_INVALID' : 'COVER_FILE_INVALID',
+    };
+  }
+  if (file.size > maxBytes) {
+    return {
+      valid: false,
+      error: kind === 'audio' ? 'AUDIO_FILE_TOO_LARGE' : 'COVER_FILE_TOO_LARGE',
+    };
+  }
+  return { valid: true };
+}
+
 /**
  * Sanitizes file names for safe S3/Supabase storage keys.
  */
@@ -17,6 +40,20 @@ function sanitizeStorageKey(filename: string): string {
     .replace(/[^a-zA-Z0-9._-]/g, '_')
     .replace(/_+/g, '_')
     .toLowerCase();
+}
+
+/**
+ * Builds an authenticated user-scoped storage path and fails closed if userId is absent or guest.
+ */
+export function buildAuthorizedStoragePath(
+  user: Pick<AuthUser, 'id' | 'isGuest'> | null | undefined,
+  fileNameOrSuffix: string
+): string {
+  const userId = user?.id?.trim();
+  if (!userId || user?.isGuest || userId === 'guest_user') {
+    throw new Error('UNAUTHORIZED_STORAGE_UPLOAD: Authenticated non-guest userId is required.');
+  }
+  return `${userId}/${fileNameOrSuffix}`;
 }
 
 /**
@@ -31,11 +68,15 @@ export async function uploadAudioToCloud(
     throw new Error('CLOUD_NOT_CONFIGURED');
   }
 
+  const sizeCheck = validateUploadFileSize(file, MAX_AUDIO_UPLOAD_BYTES, 'audio');
+  if (!sizeCheck.valid) {
+    throw new Error(sizeCheck.error || 'AUDIO_FILE_TOO_LARGE');
+  }
+
   const user = authService.getCurrentUser();
-  const userPrefix = user?.id ? `${user.id}` : 'public';
-  const cleanName = sanitizeStorageKey(file.name);
-  const ext = file.name.split('.').pop()?.toLowerCase() || 'mp3';
-  const storagePath = `${userPrefix}/${trackId}_${Date.now()}.${ext}`;
+  const safeId = sanitizeStorageKey(trackId || 'track');
+  const ext = sanitizeStorageKey(file.name.split('.').pop()?.toLowerCase() || 'mp3') || 'mp3';
+  const storagePath = buildAuthorizedStoragePath(user, `${safeId}_${Date.now()}.${ext}`);
 
   const supabaseUrl = (import.meta as any).env?.VITE_SUPABASE_URL || '';
   const supabaseKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '';
@@ -120,9 +161,14 @@ export async function uploadCoverToCloud(
     return '';
   }
 
+  const sizeCheck = validateUploadFileSize(artworkBlobOrFile, MAX_COVER_UPLOAD_BYTES, 'cover');
+  if (!sizeCheck.valid) {
+    throw new Error(sizeCheck.error || 'COVER_FILE_TOO_LARGE');
+  }
+
   const user = authService.getCurrentUser();
-  const userPrefix = user?.id ? `${user.id}` : 'public';
-  const storagePath = `${userPrefix}/${trackId}_cover.jpg`;
+  const safeId = sanitizeStorageKey(trackId || 'track');
+  const storagePath = buildAuthorizedStoragePath(user, `${safeId}_cover.jpg`);
 
   try {
     const { error } = await supabase.storage.from('covers').upload(storagePath, artworkBlobOrFile, {

@@ -52,24 +52,131 @@ export interface UserAccountDataSnapshot {
 
 const supabaseClient = sharedSupabaseClient;
 
+const PBKDF2_PREFIX = 'pbkdf2_sha256';
+const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_SALT_BYTES = 16;
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const clean = hex.trim();
+  const buffer = new ArrayBuffer(Math.floor(clean.length / 2));
+  const out = new Uint8Array(buffer);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+  }
+  return out;
+}
+
+function constantTimeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function requireWebCrypto(): Crypto {
+  if (typeof crypto === 'undefined' || !crypto.subtle || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Web Crypto API (PBKDF2) is required for secure credential hashing.');
+  }
+  return crypto;
+}
+
+async function derivePbkdf2Hex(plain: string, saltBytes: Uint8Array<ArrayBuffer>, iterations: number): Promise<string> {
+  const webCrypto = requireWebCrypto();
+  const keyMaterial = await webCrypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(plain),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await webCrypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      salt: saltBytes,
+      iterations,
+    },
+    keyMaterial,
+    256
+  );
+  return bytesToHex(new Uint8Array(derivedBits));
+}
+
 /**
- * Hash password locally with SHA-256 for secure client-side vault storage
+ * Hash password locally with Web Crypto PBKDF2 (SHA-256) and a per-user random salt.
+ * Fails closed if Web Crypto is unavailable (no non-cryptographic fallback).
  */
-async function hashPassword(plain: string): Promise<string> {
-  if (typeof crypto !== 'undefined' && crypto.subtle) {
-    try {
-      const buffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(plain));
-      const hashArray = Array.from(new Uint8Array(buffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-    } catch {}
+export async function hashPassword(plain: string): Promise<string> {
+  const webCrypto = requireWebCrypto();
+  const saltBuffer = new ArrayBuffer(PBKDF2_SALT_BYTES);
+  const salt = new Uint8Array(saltBuffer);
+  webCrypto.getRandomValues(salt);
+  const derivedHex = await derivePbkdf2Hex(plain, salt, PBKDF2_ITERATIONS);
+  return `${PBKDF2_PREFIX}$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${derivedHex}`;
+}
+
+/**
+ * Verify password against stored PBKDF2 hash (or migrate legacy 64-char SHA-256 hashes).
+ */
+export async function verifyPassword(
+  plain: string,
+  storedHash: string
+): Promise<{ valid: boolean; needsRehash: boolean }> {
+  if (!storedHash || typeof storedHash !== 'string') {
+    return { valid: false, needsRehash: false };
   }
-  // Simple fallback hash if crypto.subtle is unavailable
-  let hash = 0;
-  for (let i = 0; i < plain.length; i++) {
-    hash = (hash << 5) - hash + plain.charCodeAt(i);
-    hash |= 0;
+
+  if (storedHash.startsWith(`${PBKDF2_PREFIX}$`)) {
+    const parts = storedHash.split('$');
+    if (parts.length !== 4) return { valid: false, needsRehash: false };
+    const iterations = parseInt(parts[1], 10);
+    const saltHex = parts[2];
+    const expectedHex = parts[3];
+    if (!Number.isFinite(iterations) || iterations < 10_000 || !saltHex || !expectedHex) {
+      return { valid: false, needsRehash: false };
+    }
+    const candidateHex = await derivePbkdf2Hex(plain, hexToBytes(saltHex), iterations);
+    return { valid: constantTimeEqualHex(candidateHex, expectedHex), needsRehash: false };
   }
-  return `hash_${Math.abs(hash)}`;
+
+  // Legacy unsalted SHA-256 verification strictly for transparent upgrade to PBKDF2 on sign-in
+  if (/^[0-9a-f]{64}$/i.test(storedHash)) {
+    const webCrypto = requireWebCrypto();
+    const buffer = await webCrypto.subtle.digest('SHA-256', new TextEncoder().encode(plain));
+    const legacyHex = bytesToHex(new Uint8Array(buffer));
+    const valid = constantTimeEqualHex(legacyHex, storedHash.toLowerCase());
+    return { valid, needsRehash: valid };
+  }
+
+  // Reject any legacy non-cryptographic hashes (`hash_*`)
+  return { valid: false, needsRehash: false };
+}
+
+/**
+ * Strict fail-closed owner verification against VITE_OWNER_EMAIL.
+ * Returns false whenever configured email is unset, blank, user is missing/guest, or emails differ.
+ */
+export function isAuthorizedOwner(user: AuthUser | null, configuredOwnerEmail?: string): boolean {
+  const expectedEmail = (
+    configuredOwnerEmail ??
+    ((import.meta as any).env?.VITE_OWNER_EMAIL || '')
+  )
+    .trim()
+    .toLowerCase();
+
+  if (!expectedEmail || !user || user.isGuest || !user.email) {
+    return false;
+  }
+
+  return user.email.trim().toLowerCase() === expectedEmail;
 }
 
 class AuthService {
@@ -252,13 +359,7 @@ class AuthService {
 
         if (error) {
           // Check if local vault has an account before showing cloud error
-          const users = this.getVaultUsers();
-          const pwdHash = await hashPassword(password);
-          const foundLocal = users.find(
-            (u) =>
-              (u.email.toLowerCase() === cleanId || u.name.toLowerCase() === cleanId) &&
-              u.passwordHash === pwdHash
-          );
+          const foundLocal = await this.findMatchingVaultUser(cleanId, password);
 
           if (foundLocal) {
             const user: AuthUser = {
@@ -287,14 +388,7 @@ class AuthService {
 
     // 2. Local Vault Fallback verification
     try {
-      const users = this.getVaultUsers();
-      const pwdHash = await hashPassword(password);
-
-      const found = users.find(
-        (u) =>
-          (u.email.toLowerCase() === cleanId || u.name.toLowerCase() === cleanId) &&
-          u.passwordHash === pwdHash
-      );
+      const found = await this.findMatchingVaultUser(cleanId, password);
 
       if (!found) {
         return { user: null, error: 'بيانات الدخول غير صحيحة، يرجى التأكد من اسم المستخدم وكلمة المرور' };
@@ -313,6 +407,24 @@ class AuthService {
     } catch (err: any) {
       return { user: null, error: err.message || 'حدث خطأ أثناء تسجيل الدخول' };
     }
+  }
+
+  private async findMatchingVaultUser(cleanId: string, password: string): Promise<StoredVaultUser | null> {
+    const users = this.getVaultUsers();
+    const candidates = users.filter(
+      (u) => u.email.toLowerCase() === cleanId || u.name.toLowerCase() === cleanId
+    );
+    for (const candidate of candidates) {
+      const { valid, needsRehash } = await verifyPassword(password, candidate.passwordHash);
+      if (valid) {
+        if (needsRehash) {
+          candidate.passwordHash = await hashPassword(password);
+          this.saveVaultUsers(users);
+        }
+        return candidate;
+      }
+    }
+    return null;
   }
 
   /**
@@ -687,10 +799,8 @@ class AuthService {
     } catch {}
   }
 
-  public isOwnerAuthenticated(): boolean {
-    const user = this.getCurrentUser();
-    if (!user || user.isGuest) return false;
-    return true;
+  public isOwnerAuthenticated(configuredOwnerEmail?: string): boolean {
+    return isAuthorizedOwner(this.getCurrentUser(), configuredOwnerEmail);
   }
 
   private mapSupabaseUser(user: SupabaseUser, fallbackName?: string): AuthUser {

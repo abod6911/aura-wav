@@ -1,53 +1,129 @@
-import { createClient, RealtimeChannel } from '@supabase/supabase-js';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { djAudioEngine } from '../lib/audioEngine';
 
+export interface AuraJamParticipant {
+  peerId: string;
+  name: string;
+  isHost: boolean;
+  joinedAt: number;
+}
+
+export type AuraJamEventType = 'track' | 'play' | 'pause' | 'seek' | 'heartbeat';
+
 export interface RoomSyncPayload {
+  type?: AuraJamEventType;
   trackId: string;
   trackTitle: string;
   artist: string;
   currentTime: number;
   isPlaying: boolean;
-  timestamp: number; // Host performance.now() or Date.now()
+  timestamp: number;
   hostId: string;
 }
+
+export type SyncConnectionStatus =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'offline'
+  | 'unconfigured'
+  | 'error';
 
 export interface SyncRoomState {
   roomId: string | null;
   isHost: boolean;
   participantCount: number;
+  participants: AuraJamParticipant[];
   driftMs: number;
   isSyncing: boolean;
+  connectionStatus: SyncConnectionStatus;
+  errorMessage?: string | null;
 }
 
-const SUPABASE_URL = (import.meta as any).env?.VITE_SUPABASE_URL || '';
-const SUPABASE_KEY = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || '';
+export interface DriftAdjustmentResult {
+  action: 'seek' | 'rate';
+  playbackRate: 0.98 | 1.0 | 1.02;
+}
 
-let supabaseClient: any = null;
-if (SUPABASE_URL && SUPABASE_KEY) {
-  try {
-    supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
-  } catch (err) {
-    console.warn('[SyncParty] Supabase initialization notice:', err);
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateCryptoId(length: number, alphabet: string): string {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
   }
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
+export function generateRoomCode(): string {
+  return `AURA-${generateCryptoId(6, ROOM_CODE_ALPHABET)}`;
+}
+
+/** Ensures display names never leak raw email addresses over public room presence. */
+function sanitizeDisplayName(rawName: string | undefined, isHost: boolean): string {
+  const fallback = isHost ? 'Host' : 'Listener';
+  if (!rawName) return fallback;
+  const trimmed = rawName.trim();
+  if (!trimmed) return fallback;
+  const noEmail = trimmed.includes('@') ? trimmed.split('@')[0].trim() : trimmed;
+  return (noEmail || fallback).slice(0, 28);
 }
 
 /**
- * Real-time Sync Listening Party Service
- * Synchronizes playback between host and listeners with auto-drift clock alignment
+ * Computes bounded clock-drift correction parameters:
+ * - > 2.0s drift -> hard seek + unity 1.0x
+ * - > +0.15s drift (behind host) -> gentle 1.02x catchup
+ * - < -0.15s drift (ahead of host) -> gentle 0.98x wait
+ * - within 150ms -> locked 1.0x
+ */
+export function computeDriftAdjustment(driftSec: number): DriftAdjustmentResult {
+  if (Math.abs(driftSec) > 2.0) {
+    return { action: 'seek', playbackRate: 1.0 };
+  }
+  if (driftSec > 0.15) {
+    return { action: 'rate', playbackRate: 1.02 };
+  }
+  if (driftSec < -0.15) {
+    return { action: 'rate', playbackRate: 0.98 };
+  }
+  return { action: 'rate', playbackRate: 1.0 };
+}
+
+/**
+ * Live Aura Jam Listening Party Service
+ * Uses Supabase Realtime Presence + Broadcast (`aura_jam:<roomCode>`)
+ * with host-authoritative transport control and bounded clock drift alignment.
  */
 export class SyncPartyService {
   private static instance: SyncPartyService;
   private currentRoomId: string | null = null;
   private isHost = false;
-  private hostId = `user_${Math.random().toString(36).substring(2, 9)}`;
+  private readonly peerId = `peer_${generateCryptoId(10, 'abcdefghijklmnopqrstuvwxyz0123456789')}`;
+  private displayName = 'Listener';
   private realtimeChannel: RealtimeChannel | null = null;
   private localBroadcast: BroadcastChannel | null = null;
-  private syncInterval: any = null;
-  private driftCheckInterval: any = null;
+  private syncInterval: ReturnType<typeof setInterval> | null = null;
+  private driftCheckInterval: ReturnType<typeof setInterval> | null = null;
+
+  private participants: AuraJamParticipant[] = [];
+  private connectionStatus: SyncConnectionStatus = 'idle';
+  private errorMessage: string | null = null;
+  private hasReceivedPresenceSync = false;
 
   private onStateChangeCb: ((state: SyncRoomState) => void) | null = null;
+  private onHostTrackChangeCb: ((payload: RoomSyncPayload) => void) | null = null;
   private listeners: Set<(state: SyncRoomState) => void> = new Set();
   private lastHostPayload: RoomSyncPayload | null = null;
+  private lastSyncedTrackId: string | null = null;
   private currentDriftMs = 0;
 
   private constructor() {
@@ -70,6 +146,18 @@ export class SyncPartyService {
     return SyncPartyService.instance;
   }
 
+  public getAvailability():
+    | { available: true; reason: 'ok' }
+    | { available: false; reason: 'unconfigured' | 'offline' } {
+    if (!isSupabaseConfigured() || !supabase) {
+      return { available: false, reason: 'unconfigured' };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { available: false, reason: 'offline' };
+    }
+    return { available: true, reason: 'ok' };
+  }
+
   public subscribe(cb: (state: SyncRoomState) => void): () => void {
     this.listeners.add(cb);
     cb(this.getState());
@@ -83,39 +171,67 @@ export class SyncPartyService {
     this.subscribe(cb);
   }
 
+  public setOnHostTrackChange(cb: ((payload: RoomSyncPayload) => void) | null): void {
+    this.onHostTrackChangeCb = cb;
+  }
+
   public getState(): SyncRoomState {
     return {
       roomId: this.currentRoomId,
       isHost: this.isHost,
-      participantCount: this.currentRoomId ? (this.isHost ? 2 : 1) : 0,
+      participantCount: this.currentRoomId ? this.participants.length : 0,
+      participants: this.currentRoomId ? [...this.participants] : [],
       driftMs: this.currentDriftMs,
       isSyncing: !this.isHost && this.currentRoomId !== null,
+      connectionStatus: this.connectionStatus,
+      errorMessage: this.errorMessage,
     };
   }
 
   /**
-   * Host a new Listening Room
+   * Host a new Aura Jam listening room using Supabase Realtime Presence & Broadcast.
    */
-  public async hostRoom(roomId?: string): Promise<string> {
-    const id = roomId || `aura_${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+  public async hostRoom(roomId?: string, displayName?: string): Promise<string> {
     await this.leaveRoom();
 
-    this.currentRoomId = id;
-    this.isHost = true;
-
-    if (supabaseClient) {
-      try {
-        const channel = supabaseClient.channel(`listening-room:${id}`);
-        this.realtimeChannel = channel;
-        channel.subscribe();
-      } catch (err) {
-        console.warn('[SyncParty] Realtime subscription notice:', err);
-      }
+    const availability = this.getAvailability();
+    if (!availability.available) {
+      this.connectionStatus = availability.reason;
+      this.errorMessage =
+        availability.reason === 'unconfigured'
+          ? 'Realtime sync requires cloud configuration.'
+          : 'You appear to be offline.';
+      this.notifyState();
+      throw new Error(this.errorMessage);
+    }
+    if (!supabase) {
+      this.connectionStatus = 'unconfigured';
+      this.errorMessage = 'Realtime sync requires cloud configuration.';
+      this.notifyState();
+      throw new Error(this.errorMessage);
     }
 
-    // Broadcast host clock every 1.5 seconds
+    const id = (roomId || generateRoomCode()).trim().toUpperCase();
+    this.currentRoomId = id;
+    this.isHost = true;
+    this.displayName = sanitizeDisplayName(displayName, true);
+    this.connectionStatus = 'connecting';
+    this.errorMessage = null;
+    this.hasReceivedPresenceSync = false;
+    this.participants = [
+      {
+        peerId: this.peerId,
+        name: this.displayName,
+        isHost: true,
+        joinedAt: Date.now(),
+      },
+    ];
+
+    this.connectRealtimeChannel(id);
+
+    // Host authoritative heartbeat every 1.5s
     this.syncInterval = setInterval(() => {
-      this.broadcastHostState();
+      this.broadcastHostState('heartbeat');
     }, 1500);
 
     this.notifyState();
@@ -123,28 +239,51 @@ export class SyncPartyService {
   }
 
   /**
-   * Join an existing Listening Room
+   * Join an existing Aura Jam listening room by room code.
    */
-  public async joinRoom(roomId: string): Promise<void> {
+  public async joinRoom(roomId: string, displayName?: string): Promise<void> {
     await this.leaveRoom();
 
-    this.currentRoomId = roomId.trim();
-    this.isHost = false;
-
-    if (supabaseClient) {
-      try {
-        const channel = supabaseClient.channel(`listening-room:${this.currentRoomId}`);
-        this.realtimeChannel = channel;
-        channel.on('broadcast', { event: 'host_sync' }, ({ payload }: { payload: RoomSyncPayload }) => {
-          this.handleIncomingHostSync(payload);
-        });
-        channel.subscribe();
-      } catch (err) {
-        console.warn('[SyncParty] Join room error:', err);
-      }
+    const availability = this.getAvailability();
+    if (!availability.available) {
+      this.connectionStatus = availability.reason;
+      this.errorMessage =
+        availability.reason === 'unconfigured'
+          ? 'Realtime sync requires cloud configuration.'
+          : 'You appear to be offline.';
+      this.notifyState();
+      throw new Error(this.errorMessage);
+    }
+    if (!supabase) {
+      this.connectionStatus = 'unconfigured';
+      this.errorMessage = 'Realtime sync requires cloud configuration.';
+      this.notifyState();
+      throw new Error(this.errorMessage);
     }
 
-    // Start auto-drift clock alignment loop
+    const cleanCode = roomId.trim().toUpperCase();
+    if (!cleanCode) {
+      throw new Error('Room code is required.');
+    }
+
+    this.currentRoomId = cleanCode;
+    this.isHost = false;
+    this.displayName = sanitizeDisplayName(displayName, false);
+    this.connectionStatus = 'connecting';
+    this.errorMessage = null;
+    this.hasReceivedPresenceSync = false;
+    this.participants = [
+      {
+        peerId: this.peerId,
+        name: this.displayName,
+        isHost: false,
+        joinedAt: Date.now(),
+      },
+    ];
+
+    this.connectRealtimeChannel(cleanCode);
+
+    // Start bounded drift alignment loop
     this.driftCheckInterval = setInterval(() => {
       this.correctClockDrift();
     }, 500);
@@ -152,8 +291,108 @@ export class SyncPartyService {
     this.notifyState();
   }
 
+  private connectRealtimeChannel(roomCode: string): void {
+    if (!supabase) return;
+    try {
+      const channel = supabase.channel(`aura_jam:${roomCode}`, {
+        config: {
+          presence: {
+            key: this.peerId,
+          },
+        },
+      });
+      this.realtimeChannel = channel;
+
+      channel
+        .on('presence', { event: 'sync' }, () => {
+          this.syncPresenceState();
+        })
+        .on('presence', { event: 'join' }, () => {
+          this.syncPresenceState();
+        })
+        .on('presence', { event: 'leave' }, () => {
+          this.syncPresenceState();
+        });
+
+      if (!this.isHost) {
+        channel.on(
+          'broadcast',
+          { event: 'host_sync' },
+          ({ payload }: { payload: RoomSyncPayload }) => {
+            this.handleIncomingHostSync(payload);
+          }
+        );
+      }
+
+      channel.subscribe(async (status: string) => {
+        if (this.realtimeChannel !== channel) return;
+        if (status === 'SUBSCRIBED') {
+          this.connectionStatus = 'connected';
+          this.errorMessage = null;
+          try {
+            await channel.track({
+              peerId: this.peerId,
+              name: this.displayName,
+              isHost: this.isHost,
+              joinedAt: Date.now(),
+            });
+          } catch {}
+          this.syncPresenceState();
+          if (this.isHost) {
+            this.broadcastHostState('heartbeat');
+          }
+          this.notifyState();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          this.connectionStatus = 'error';
+          this.errorMessage = 'Realtime channel connection interrupted.';
+          this.notifyState();
+        }
+      });
+    } catch (err) {
+      this.connectionStatus = 'error';
+      this.errorMessage = err instanceof Error ? err.message : 'Realtime connection error';
+    }
+  }
+
+  private syncPresenceState(): void {
+    if (!this.realtimeChannel || !this.currentRoomId) return;
+    try {
+      const rawState = this.realtimeChannel.presenceState() as Record<
+        string,
+        Array<Partial<AuraJamParticipant>>
+      >;
+      const entries = Object.entries(rawState || {});
+      if (entries.length === 0 && !this.hasReceivedPresenceSync) {
+        return;
+      }
+
+      this.hasReceivedPresenceSync = true;
+      const byPeer = new Map<string, AuraJamParticipant>();
+
+      for (const [key, presences] of entries) {
+        const list = Array.isArray(presences) ? presences : [];
+        for (const item of list) {
+          const peerId = String(item.peerId || key);
+          if (!peerId) continue;
+          byPeer.set(peerId, {
+            peerId,
+            name: sanitizeDisplayName(item.name, Boolean(item.isHost)),
+            isHost: Boolean(item.isHost),
+            joinedAt: typeof item.joinedAt === 'number' ? item.joinedAt : Date.now(),
+          });
+        }
+      }
+
+      this.participants = Array.from(byPeer.values()).sort((a, b) => {
+        if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
+        return a.joinedAt - b.joinedAt;
+      });
+      this.notifyState();
+    } catch {}
+  }
+
   /**
-   * Leave currently joined room
+   * Leave currently joined room and tear down subscriptions cleanly.
    */
   public async leaveRoom(): Promise<void> {
     if (this.syncInterval) {
@@ -165,11 +404,17 @@ export class SyncPartyService {
       this.driftCheckInterval = null;
     }
 
-    if (this.realtimeChannel && supabaseClient) {
+    const activeChannel = this.realtimeChannel;
+    this.realtimeChannel = null;
+    if (activeChannel) {
       try {
-        await supabaseClient.removeChannel(this.realtimeChannel);
+        await (activeChannel as unknown as { untrack?: () => Promise<unknown> }).untrack?.();
       } catch {}
-      this.realtimeChannel = null;
+      if (supabase) {
+        try {
+          await supabase.removeChannel(activeChannel);
+        } catch {}
+      }
     }
 
     // Restore natural playback rate
@@ -177,30 +422,40 @@ export class SyncPartyService {
 
     this.currentRoomId = null;
     this.isHost = false;
+    this.participants = [];
+    this.hasReceivedPresenceSync = false;
     this.lastHostPayload = null;
+    this.lastSyncedTrackId = null;
     this.currentDriftMs = 0;
+    this.connectionStatus = 'idle';
+    this.errorMessage = null;
     this.notifyState();
   }
 
-  // --- Clock Synchronization & Drift Correction ---
+  /**
+   * Explicit host transport broadcast (track change, play/pause toggle, manual seek).
+   */
+  public broadcastHostEvent(type: AuraJamEventType): void {
+    this.broadcastHostState(type);
+  }
 
-  private broadcastHostState(): void {
+  private broadcastHostState(type: AuraJamEventType = 'heartbeat'): void {
     if (!this.isHost || !this.currentRoomId) return;
 
     const track = djAudioEngine.getActiveTrack();
     if (!track) return;
 
     const payload: RoomSyncPayload = {
+      type,
       trackId: track.id,
       trackTitle: track.title,
       artist: track.artist,
       currentTime: djAudioEngine.getCurrentTime(),
       isPlaying: djAudioEngine.isPlaying(),
       timestamp: Date.now(),
-      hostId: this.hostId,
+      hostId: this.peerId,
     };
 
-    // 1. Supabase Realtime broadcast
     const ch = this.realtimeChannel;
     if (ch) {
       ch.send({
@@ -210,7 +465,6 @@ export class SyncPartyService {
       }).catch(() => {});
     }
 
-    // 2. Local BroadcastChannel broadcast
     if (this.localBroadcast) {
       this.localBroadcast.postMessage({
         type: 'ROOM_HEARTBEAT',
@@ -221,25 +475,34 @@ export class SyncPartyService {
 
   private handleIncomingHostSync(payload: RoomSyncPayload): void {
     if (this.isHost || !payload) return;
+    const isTrackChanged =
+      Boolean(payload.trackId) && payload.trackId !== this.lastSyncedTrackId;
     this.lastHostPayload = payload;
+
+    if (isTrackChanged) {
+      this.lastSyncedTrackId = payload.trackId;
+      this.onHostTrackChangeCb?.(payload);
+    }
+
+    if (payload.type === 'play' && !djAudioEngine.isPlaying()) {
+      djAudioEngine.play().catch(() => {});
+    } else if (payload.type === 'pause' && djAudioEngine.isPlaying()) {
+      djAudioEngine.pause();
+    }
+
     this.correctClockDrift();
   }
 
   /**
-   * Auto-drift clock synchronization:
-   * Compares listener time against projected host time (compensating for network latency).
-   * - If drift > 2.0s: Performs instant hard seek
-   * - If drift > 150ms: Smoothly micro-adjusts playbackRate (0.98x - 1.02x) without audio crackle
-   * - If drift < 80ms: Resets playbackRate to 1.00x
+   * Auto-drift clock synchronization using bounded playback-rate micro adjustments (0.98 / 1.0 / 1.02).
    */
-  private correctClockDrift(): void {
+  public correctClockDrift(): void {
     if (this.isHost || !this.lastHostPayload) return;
 
     const payload = this.lastHostPayload;
     const now = Date.now();
     const networkLatencySec = Math.max(0, (now - payload.timestamp) / 1000);
 
-    // Projected current host position
     const projectedHostTime = payload.isPlaying
       ? payload.currentTime + networkLatencySec
       : payload.currentTime;
@@ -248,31 +511,18 @@ export class SyncPartyService {
     const driftSec = projectedHostTime - myTime;
     this.currentDriftMs = Math.round(driftSec * 1000);
 
-    // Hard seek on major desync
-    if (Math.abs(driftSec) > 2.0) {
-      djAudioEngine.seek(projectedHostTime);
-      djAudioEngine.setPlaybackRate(1.0);
-      if (payload.isPlaying && !djAudioEngine.isPlaying()) {
-        djAudioEngine.play().catch(() => {});
-      } else if (!payload.isPlaying && djAudioEngine.isPlaying()) {
-        djAudioEngine.pause();
-      }
-      this.notifyState();
-      return;
+    if (payload.isPlaying && !djAudioEngine.isPlaying()) {
+      djAudioEngine.play().catch(() => {});
+    } else if (!payload.isPlaying && djAudioEngine.isPlaying()) {
+      djAudioEngine.pause();
     }
 
-    // Auto-drift micro adjustments
-    if (Math.abs(driftSec) > 0.15) {
-      if (driftSec > 0) {
-        // Listener is slightly behind host -> speed up gently
-        djAudioEngine.setPlaybackRate(1.02);
-      } else {
-        // Listener is slightly ahead of host -> slow down gently
-        djAudioEngine.setPlaybackRate(0.98);
-      }
-    } else {
-      // Well within tight sync threshold (< 100ms)
+    const adjustment = computeDriftAdjustment(driftSec);
+    if (adjustment.action === 'seek') {
+      djAudioEngine.seek(projectedHostTime);
       djAudioEngine.setPlaybackRate(1.0);
+    } else {
+      djAudioEngine.setPlaybackRate(adjustment.playbackRate);
     }
 
     this.notifyState();

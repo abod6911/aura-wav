@@ -35,6 +35,7 @@ import {
   Disc3,
   Loader2,
   Search,
+  Radio,
 } from 'lucide-react';
 
 interface ExpandedPlayerProps {
@@ -632,6 +633,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const setMobilePlayerOpen = usePlayerStore((state) => state.setMobilePlayerOpen);
   const setEqualizerOpen = usePlayerStore((state) => state.setEqualizerOpen);
   const setSleepTimerOpen = usePlayerStore((state) => state.setSleepTimerOpen);
+  const setSyncPartyOpen = usePlayerStore((state) => state.setSyncPartyOpen);
   const openArtist = usePlayerStore((state) => state.openArtist);
   const openAlbum = usePlayerStore((state) => state.openAlbum);
 
@@ -871,6 +873,20 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
               <button
                 type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setSyncPartyOpen(true);
+                }}
+                className="h-8 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.09] transition-colors cursor-pointer"
+                title={isRTL ? 'بث مباشر مع الأصدقاء (Aura Jam)' : 'Aura Jam Live'}
+                aria-label="Aura Jam"
+              >
+                <Radio className="w-3.5 h-3.5 text-[#1DB954]" />
+                <span>{isRTL ? 'جلسة حية' : 'Jam'}</span>
+              </button>
+
+              <button
+                type="button"
                 data-testid="more-options-btn"
                 onClick={() => {
                   triggerHaptic('light');
@@ -942,6 +958,20 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   >
                     {currentTrack.artist}
                   </p>
+                  {(currentTrack.bpm || currentTrack.camelotKey || currentTrack.key) && (
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] text-[10px] font-mono font-semibold text-zinc-300 tabular-nums">
+                        <bdi dir="auto">
+                          {[
+                            currentTrack.bpm ? `${currentTrack.bpm} BPM` : null,
+                            currentTrack.camelotKey || currentTrack.key || null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </bdi>
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <SmartSaveButton
@@ -1410,9 +1440,38 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   >
                     {currentTrack.artist}
                   </p>
+                  {(currentTrack.bpm || currentTrack.camelotKey || currentTrack.key) && (
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.09] text-[10px] font-mono font-semibold text-zinc-300 tabular-nums">
+                        <bdi dir="auto">
+                          {[
+                            currentTrack.bpm ? `${currentTrack.bpm} BPM` : null,
+                            currentTrack.camelotKey || currentTrack.key || null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </bdi>
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <motion.button
+                    type="button"
+                    data-testid="mobile-aura-jam-btn"
+                    whileTap={{ scale: 0.88 }}
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setSyncPartyOpen(true);
+                    }}
+                    className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full satin-metal-button text-[#1DB954] cursor-pointer shrink-0"
+                    aria-label="Aura Jam"
+                    title={isRTL ? 'بث مباشر مع الأصدقاء' : 'Aura Jam'}
+                  >
+                    <Radio className="w-4 h-4" />
+                  </motion.button>
+
                   <motion.button
                     type="button"
                     data-testid="expanded-download-btn"

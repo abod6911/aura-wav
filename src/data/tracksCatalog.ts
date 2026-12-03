@@ -120,9 +120,101 @@ export function matchesSearchFields(variants: string[], ...fields: (string | und
   return false;
 }
 
+export interface CatalogSearchIndexEntry {
+  item: CatalogItem;
+  normTitle: string;
+  normArtist: string;
+  normAlbum: string;
+  normGenre: string;
+  searchableText: string;
+}
+
+// Pre-computed normalized search index built once on catalog load for O(n) microsecond substring/token scans
+export const CATALOG_SEARCH_INDEX: CatalogSearchIndexEntry[] = [];
+
+export function buildCatalogSearchIndex(items: CatalogItem[]): CatalogSearchIndexEntry[] {
+  const entries: CatalogSearchIndexEntry[] = new Array(items.length);
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const normTitle = normalizeSearchText(item.title || '');
+    const normArtist = normalizeSearchText(item.artists || '');
+    const normAlbum = normalizeSearchText(item.album || '');
+    const normGenre = normalizeSearchText(item.genre || '');
+
+    const parts = [normTitle, normArtist, normAlbum, normGenre];
+    for (const group of NORMALIZED_ALIAS_GROUPS) {
+      if (
+        group.some(
+          (alias) =>
+            alias === normArtist ||
+            alias === normTitle ||
+            (alias.length >= 3 && (normArtist.includes(alias) || normTitle.includes(alias)))
+        )
+      ) {
+        for (const alias of group) parts.push(alias);
+      }
+    }
+
+    entries[i] = {
+      item,
+      normTitle,
+      normArtist,
+      normAlbum,
+      normGenre,
+      searchableText: parts.filter(Boolean).join(' '),
+    };
+  }
+
+  return entries;
+}
+
+/**
+ * Queries pre-indexed catalog entries with zero per-keystroke normalization of catalog rows.
+ */
+export function searchIndexedCatalog(
+  rawQuery: string,
+  entries: CatalogSearchIndexEntry[] = CATALOG_SEARCH_INDEX
+): CatalogItem[] {
+  const normQuery = normalizeSearchText(rawQuery);
+  if (!normQuery || entries.length === 0) return [];
+
+  const variants = expandSearchQueries(rawQuery);
+  const variantTokens = variants.map((v) => v.split(/\s+/).filter(Boolean));
+  const exactMatches: CatalogItem[] = [];
+  const partialMatches: CatalogItem[] = [];
+
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    let matched = false;
+    for (let vIdx = 0; vIdx < variants.length; vIdx++) {
+      const v = variants[vIdx];
+      if (entry.searchableText.includes(v)) {
+        matched = true;
+        break;
+      }
+      const tokens = variantTokens[vIdx];
+      if (tokens.length > 1 && tokens.every((tok) => entry.searchableText.includes(tok))) {
+        matched = true;
+        break;
+      }
+    }
+
+    if (matched) {
+      if (entry.normTitle === normQuery || entry.normArtist === normQuery) {
+        exactMatches.push(entry.item);
+      } else {
+        partialMatches.push(entry.item);
+      }
+    }
+  }
+
+  return exactMatches.length > 0 ? [...exactMatches, ...partialMatches] : partialMatches;
+}
+
 /**
  * Asynchronously loads /data/cloudCatalog.json on application boot.
- * Populates TRACKS_CATALOG and cachedLibraryTracks.
+ * Populates TRACKS_CATALOG, CATALOG_SEARCH_INDEX, and cachedLibraryTracks.
  */
 export async function fetchCatalogTracks(): Promise<Track[]> {
   if (cachedLibraryTracks.length > 0) return cachedLibraryTracks;
@@ -165,6 +257,11 @@ export async function fetchCatalogTracks(): Promise<Track[]> {
             fileName: t.fileName || `${t.title}.mp3`,
             audioUrl: t.audioUrl || '',
           });
+        }
+        const builtIndex = buildCatalogSearchIndex(TRACKS_CATALOG);
+        CATALOG_SEARCH_INDEX.length = 0;
+        for (let i = 0; i < builtIndex.length; i++) {
+          CATALOG_SEARCH_INDEX.push(builtIndex[i]);
         }
         return data;
       }

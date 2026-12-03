@@ -24,6 +24,81 @@ interface PendingQueueItem {
 const SYNC_QUEUE_KEY = 'aura_pending_sync_queue';
 const LAST_SYNCED_KEY = 'aura_last_synced_at';
 const SETTINGS_UPDATED_AT_KEY = 'aura_settings_updated_at';
+const DEFAULT_EQ_GAINS: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+
+/**
+ * Safely normalizes arbitrary or legacy (e.g. 10-band) EQ gain arrays to the engine's 5-band tuple.
+ */
+export function normalizeEqGains(raw: unknown): [number, number, number, number, number] {
+  if (!Array.isArray(raw)) {
+    return [...DEFAULT_EQ_GAINS] as [number, number, number, number, number];
+  }
+
+  const sanitized = raw.map((v) => {
+    const num = typeof v === 'number' ? v : Number(v);
+    return Number.isFinite(num) ? Math.max(-12, Math.min(12, Number(num.toFixed(2)))) : 0;
+  });
+
+  // Downsample legacy 10-band EQ arrays by averaging adjacent frequency pairs into 5 bands
+  if (sanitized.length >= 10) {
+    const out: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+    for (let i = 0; i < 5; i++) {
+      out[i] = Number(((sanitized[i * 2] + sanitized[i * 2 + 1]) / 2).toFixed(2));
+    }
+    return out;
+  }
+
+  return [
+    sanitized[0] ?? 0,
+    sanitized[1] ?? 0,
+    sanitized[2] ?? 0,
+    sanitized[3] ?? 0,
+    sanitized[4] ?? 0,
+  ];
+}
+
+export function buildUserSettingsUpsertPayload(
+  userId: string,
+  storage: Pick<Storage, 'getItem'> | undefined,
+  storeState?: { automixDuration?: number; automixStyle?: string }
+) {
+  let eqGains: [number, number, number, number, number] = [...DEFAULT_EQ_GAINS];
+  try {
+    const rawEq = storage?.getItem('aura_eq_gains');
+    if (rawEq) {
+      eqGains = normalizeEqGains(JSON.parse(rawEq));
+    }
+  } catch {}
+
+  const rawDuration = storeState?.automixDuration ?? Number(storage?.getItem('aura_automix_duration') || 6);
+  const automixDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 6;
+  const automixStyle = storeState?.automixStyle || storage?.getItem('aura_automix_style') || 'crossfade';
+
+  return {
+    user_id: userId,
+    eq_gains: eqGains,
+    eq_preset: storage?.getItem('aura_eq_preset') || 'Flat',
+    automix_duration: automixDuration,
+    automix_style: automixStyle,
+    shuffle: storage?.getItem('aura_shuffle') === 'true',
+    repeat_mode: storage?.getItem('aura_repeat_mode') || 'off',
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export interface SyncStoreBridge {
+  getState: () => { automixDuration?: number; automixStyle?: string };
+  setState: (partial: Record<string, any>) => void;
+}
+
+let registeredStoreBridge: SyncStoreBridge | null = null;
+
+/**
+ * Registers the Zustand store accessor cleanly without attaching mutable globals to window.
+ */
+export function registerUserSyncStoreBridge(bridge: SyncStoreBridge | null): void {
+  registeredStoreBridge = bridge;
+}
 
 class UserSyncService {
   private static instance: UserSyncService;
@@ -239,11 +314,9 @@ class UserSyncService {
       );
     }
 
-    // Update Zustand store if running in browser
+    // Update Zustand store via registered typed bridge
     const mergedAll = Array.from(new Set([...cloudTrackIds, ...localTrackIds]));
-    if (typeof window !== 'undefined' && (window as any).usePlayerStore) {
-      (window as any).usePlayerStore.setState({ favorites: mergedAll });
-    }
+    registeredStoreBridge?.setState({ favorites: mergedAll });
   }
 
   /**
@@ -333,10 +406,8 @@ class UserSyncService {
         .upsert(toUpload, { onConflict: 'user_id,id' });
     }
 
-    // Update Zustand store
-    if (typeof window !== 'undefined' && (window as any).usePlayerStore) {
-      (window as any).usePlayerStore.setState({ playlists: mergedPlaylists });
-    }
+    // Update Zustand store via registered typed bridge
+    registeredStoreBridge?.setState({ playlists: mergedPlaylists });
   }
 
   /**
@@ -419,8 +490,12 @@ class UserSyncService {
     if (cloudSettings && cloudUpdatedAt > localUpdatedAt) {
       // Cloud is newer -> Apply to Local
       try {
-        if (cloudSettings.eq_gains) {
-          localStorage.setItem('aura_eq_gains', JSON.stringify(cloudSettings.eq_gains));
+        const normalizedEq = cloudSettings.eq_gains
+          ? normalizeEqGains(cloudSettings.eq_gains)
+          : undefined;
+
+        if (normalizedEq) {
+          localStorage.setItem('aura_eq_gains', JSON.stringify(normalizedEq));
         }
         if (cloudSettings.eq_preset) {
           localStorage.setItem('aura_eq_preset', cloudSettings.eq_preset);
@@ -431,35 +506,32 @@ class UserSyncService {
         if (cloudSettings.repeat_mode) {
           localStorage.setItem('aura_repeat_mode', cloudSettings.repeat_mode);
         }
+        if (cloudSettings.automix_duration) {
+          localStorage.setItem('aura_automix_duration', String(Number(cloudSettings.automix_duration)));
+        }
+        if (cloudSettings.automix_style) {
+          localStorage.setItem('aura_automix_style', cloudSettings.automix_style);
+        }
         localStorage.setItem(SETTINGS_UPDATED_AT_KEY, String(cloudUpdatedAt));
 
-        if (typeof window !== 'undefined' && (window as any).usePlayerStore) {
-          (window as any).usePlayerStore.setState({
-            ...(cloudSettings.eq_gains ? { eqGains: cloudSettings.eq_gains } : {}),
-            ...(cloudSettings.eq_preset ? { activeEqPreset: cloudSettings.eq_preset } : {}),
-            ...(typeof cloudSettings.shuffle === 'boolean' ? { shuffle: cloudSettings.shuffle } : {}),
-            ...(cloudSettings.repeat_mode ? { repeatMode: cloudSettings.repeat_mode } : {}),
-            ...(cloudSettings.automix_duration ? { automixDuration: Number(cloudSettings.automix_duration) } : {}),
-            ...(cloudSettings.automix_style ? { automixStyle: cloudSettings.automix_style } : {}),
-          });
-        }
+        registeredStoreBridge?.setState({
+          ...(normalizedEq ? { eqGains: normalizedEq } : {}),
+          ...(cloudSettings.eq_preset ? { activeEqPreset: cloudSettings.eq_preset } : {}),
+          ...(typeof cloudSettings.shuffle === 'boolean' ? { shuffle: cloudSettings.shuffle } : {}),
+          ...(cloudSettings.repeat_mode ? { repeatMode: cloudSettings.repeat_mode } : {}),
+          ...(cloudSettings.automix_duration ? { automixDuration: Number(cloudSettings.automix_duration) } : {}),
+          ...(cloudSettings.automix_style ? { automixStyle: cloudSettings.automix_style } : {}),
+        });
       } catch {}
     } else {
       // Local is newer or Cloud is empty -> Upload to Cloud
-      let eqGains = [0, 0, 0, 0, 0];
-      try {
-        const rawEq = localStorage.getItem('aura_eq_gains');
-        if (rawEq) eqGains = JSON.parse(rawEq);
-      } catch {}
+      const storeState = registeredStoreBridge?.getState?.();
 
-      const payload = {
-        user_id: userId,
-        eq_gains: eqGains,
-        eq_preset: localStorage.getItem('aura_eq_preset') || 'Flat',
-        shuffle: localStorage.getItem('aura_shuffle') === 'true',
-        repeat_mode: localStorage.getItem('aura_repeat_mode') || 'off',
-        updated_at: new Date().toISOString(),
-      };
+      const payload = buildUserSettingsUpsertPayload(
+        userId,
+        typeof localStorage !== 'undefined' ? localStorage : undefined,
+        storeState
+      );
 
       await supabase
         .from('user_settings')
@@ -592,7 +664,12 @@ class UserSyncService {
     const user = authService.getCurrentUser();
     if (!user || user.isGuest) return;
 
-    this.pendingSettings = { ...this.pendingSettings, ...settings };
+    const sanitizedSettings: Partial<UserSettingsSyncPayload> = {
+      ...settings,
+      ...(settings.eq_gains !== undefined ? { eq_gains: normalizeEqGains(settings.eq_gains) } : {}),
+    };
+
+    this.pendingSettings = { ...this.pendingSettings, ...sanitizedSettings };
     const now = Date.now();
     try {
       localStorage.setItem(SETTINGS_UPDATED_AT_KEY, String(now));

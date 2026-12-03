@@ -1,4 +1,3 @@
-import { DeckChannel as CoreDeckChannel } from '../core/DeckChannel';
 import { AutoMixMode, AutoMixStyle } from '../types';
 import { createTimerWorker, TimerWorkerController } from '../../../lib/timerWorker';
 
@@ -77,14 +76,7 @@ export class AutoMixController {
     }
 
     const clampedDuration = Math.max(1.0, Math.min(30.0, durationSec));
-    const normalizedMode = (mode || 'crossfade').toString().replace('_', '-') as AutoMixMode;
 
-    // Check if this is the new Core DeckChannel (with getFaderGainNode)
-    if (typeof outgoingDeck.getFaderGainNode === 'function' && typeof incomingDeck.getFaderGainNode === 'function') {
-      return this.executeCoreTransition(outgoingDeck, incomingDeck, normalizedMode, clampedDuration);
-    }
-
-    // Otherwise run legacy DeckChannel transition
     this.cancelTransition(outgoingDeck, incomingDeck);
     this.isTransitionActive = true;
     const abortCtrl = new AbortController();
@@ -123,142 +115,7 @@ export class AutoMixController {
     }
   }
 
-  // --- Core DeckChannel (Mathematical Web Audio Curves) ---
-
-  private executeCoreTransition(
-    outgoingDeck: CoreDeckChannel,
-    incomingDeck: CoreDeckChannel,
-    mode: AutoMixMode,
-    durationSec: number
-  ): Promise<void> {
-    return new Promise((resolve) => {
-      if (!this.ctx) {
-        outgoingDeck.pause();
-        incomingDeck.play(0);
-        resolve();
-        return;
-      }
-
-      const now = this.ctx.currentTime;
-      incomingDeck.play(0);
-
-      switch (mode) {
-        case 'crossfade':
-          this.applyEqualPowerCrossfade(outgoingDeck, incomingDeck, now, durationSec);
-          break;
-        case 'vinyl-brake':
-          this.applyVinylBrake(outgoingDeck, incomingDeck, now, durationSec);
-          break;
-        case 'echo-out':
-          this.applyEchoOut(outgoingDeck, incomingDeck, now, durationSec);
-          break;
-        case 'filter-sweep':
-          this.applyFilterSweep(outgoingDeck, incomingDeck, now, durationSec);
-          break;
-        default:
-          this.applyEqualPowerCrossfade(outgoingDeck, incomingDeck, now, durationSec);
-          break;
-      }
-
-      setTimeout(() => {
-        outgoingDeck.pause();
-        resolve();
-      }, durationSec * 1000);
-    });
-  }
-
-  private applyEqualPowerCrossfade(
-    outDeck: CoreDeckChannel,
-    inDeck: CoreDeckChannel,
-    startTime: number,
-    duration: number
-  ): void {
-    const steps = 30;
-    const interval = duration / steps;
-
-    for (let i = 0; i <= steps; i++) {
-      const t = startTime + i * interval;
-      const progress = i / steps;
-      const gainOut = Math.cos(progress * 0.5 * Math.PI);
-      const gainIn = Math.sin(progress * 0.5 * Math.PI);
-
-      outDeck.getFaderGainNode().gain.setValueAtTime(gainOut, t);
-      inDeck.getFaderGainNode().gain.setValueAtTime(gainIn, t);
-    }
-  }
-
-  private applyVinylBrake(
-    outDeck: CoreDeckChannel,
-    inDeck: CoreDeckChannel,
-    startTime: number,
-    duration: number
-  ): void {
-    const filter = outDeck.getFilterNode();
-    filter.frequency.setValueAtTime(20000, startTime);
-    filter.frequency.exponentialRampToValueAtTime(120, startTime + duration * 0.8);
-
-    outDeck.getFaderGainNode().gain.setValueAtTime(1.0, startTime);
-    outDeck.getFaderGainNode().gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-
-    inDeck.setFaderGain(0, 0);
-    inDeck.getFaderGainNode().gain.linearRampToValueAtTime(1.0, startTime + duration * 0.5);
-  }
-
-  private applyEchoOut(
-    outDeck: CoreDeckChannel,
-    inDeck: CoreDeckChannel,
-    startTime: number,
-    duration: number
-  ): void {
-    if (!this.ctx) return;
-    const delay = this.ctx.createDelay();
-    const feedback = this.ctx.createGain();
-
-    delay.delayTime.setValueAtTime(0.35, startTime);
-    feedback.gain.setValueAtTime(0.65, startTime);
-    feedback.gain.exponentialRampToValueAtTime(0.01, startTime + duration);
-
-    outDeck.outputNode.connect(delay);
-    delay.connect(feedback);
-    feedback.connect(delay);
-    delay.connect(this.ctx.destination);
-
-    outDeck.getFaderGainNode().gain.setValueAtTime(1.0, startTime);
-    outDeck.getFaderGainNode().gain.setValueAtTime(0.0, startTime + 0.1);
-
-    inDeck.getFaderGainNode().gain.setValueAtTime(0, startTime);
-    inDeck.getFaderGainNode().gain.linearRampToValueAtTime(1.0, startTime + 0.8);
-
-    setTimeout(() => {
-      try {
-        delay.disconnect();
-        feedback.disconnect();
-      } catch {}
-    }, duration * 1000);
-  }
-
-  private applyFilterSweep(
-    outDeck: CoreDeckChannel,
-    inDeck: CoreDeckChannel,
-    startTime: number,
-    duration: number
-  ): void {
-    const outFilter = outDeck.getFilterNode();
-    outFilter.Q.setValueAtTime(8, startTime);
-    outFilter.frequency.setValueAtTime(20000, startTime);
-    outFilter.frequency.exponentialRampToValueAtTime(200, startTime + duration);
-
-    outDeck.getFaderGainNode().gain.setValueAtTime(1.0, startTime);
-    outDeck.getFaderGainNode().gain.linearRampToValueAtTime(0.0, startTime + duration);
-
-    const inFilter = inDeck.getFilterNode();
-    inFilter.frequency.setValueAtTime(250, startTime);
-    inFilter.frequency.exponentialRampToValueAtTime(20000, startTime + duration);
-    inDeck.getFaderGainNode().gain.setValueAtTime(0.0, startTime);
-    inDeck.getFaderGainNode().gain.linearRampToValueAtTime(1.0, startTime + duration * 0.7);
-  }
-
-  // --- Legacy DeckChannel Algorithms ---
+  // --- Transition Algorithms (Direct Native & Studio DSP DeckChannel) ---
 
   private async waitForIncomingReady(incoming: any, signal: AbortSignal, timeoutMs = 4000): Promise<void> {
     const audio: HTMLAudioElement | undefined = incoming?.audio;

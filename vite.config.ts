@@ -78,7 +78,7 @@ export default defineConfig({
     },
   },
   build: {
-    emptyOutDir: false,
+    emptyOutDir: true,
     rollupOptions: {
       external: ['react-native-fs'],
       output: {

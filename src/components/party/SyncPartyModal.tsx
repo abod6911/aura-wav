@@ -21,6 +21,8 @@ export const SyncPartyModal: React.FC = () => {
   const isSyncPartyOpen = usePlayerStore((state) => state.isSyncPartyOpen);
   const setSyncPartyOpen = usePlayerStore((state) => state.setSyncPartyOpen);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
+  const currentUser = usePlayerStore((state) => state.currentUser);
+  const isOnline = usePlayerStore((state) => state.isOnline);
   const addToast = usePlayerStore((state) => state.addToast);
 
   const [roomState, setRoomState] = useState<SyncRoomState>(syncPartyService.getState());
@@ -29,8 +31,24 @@ export const SyncPartyModal: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Subscribe to real-time sync party state
+  const availability = syncPartyService.getAvailability();
+  const canConnect = isOnline && availability.available;
+  const safeDisplayName =
+    currentUser && !currentUser.isGuest && currentUser.name
+      ? currentUser.name
+      : isRTL
+      ? 'مستمع'
+      : 'Listener';
+
+  // Subscribe to real-time sync party state and prefill invite link code if present
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const codeParam = new URLSearchParams(window.location.search).get('party');
+      if (codeParam && codeParam.trim()) {
+        setJoinCodeInput(codeParam.trim().toUpperCase());
+        setActiveTab('join');
+      }
+    }
     const unsubscribe = syncPartyService.subscribe((state) => {
       setRoomState(state);
     });
@@ -100,10 +118,19 @@ export const SyncPartyModal: React.FC = () => {
   };
 
   const handleHostRoom = async () => {
+    if (!canConnect) {
+      addToast(
+        availability.reason === 'unconfigured'
+          ? (isRTL ? 'مزامنة Aura Jam تتطلب اتصال السحابة' : 'Aura Jam requires cloud configuration')
+          : (isRTL ? 'أنت غير متصل بالإنترنت حالياً' : 'You are currently offline'),
+        undefined,
+        'warning'
+      );
+      return;
+    }
     setIsSubmitting(true);
     try {
-      const generatedId = `AURA_${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-      await syncPartyService.hostRoom(generatedId);
+      await syncPartyService.hostRoom(undefined, safeDisplayName);
       addToast(isRTL ? 'تم إنشاء غرفة الاستماع بنجاح' : 'Listening room created successfully', undefined, 'success');
     } catch {
       addToast(isRTL ? 'تعذر إنشاء الغرفة' : 'Failed to host room', undefined, 'warning');
@@ -116,10 +143,20 @@ export const SyncPartyModal: React.FC = () => {
     e.preventDefault();
     const code = joinCodeInput.trim().toUpperCase();
     if (!code) return;
+    if (!canConnect) {
+      addToast(
+        availability.reason === 'unconfigured'
+          ? (isRTL ? 'مزامنة Aura Jam تتطلب اتصال السحابة' : 'Aura Jam requires cloud configuration')
+          : (isRTL ? 'أنت غير متصل بالإنترنت حالياً' : 'You are currently offline'),
+        undefined,
+        'warning'
+      );
+      return;
+    }
 
     setIsSubmitting(true);
     try {
-      await syncPartyService.joinRoom(code);
+      await syncPartyService.joinRoom(code, safeDisplayName);
       addToast(isRTL ? `تم الانضمام إلى الغرفة: ${code}` : `Joined room: ${code}`, undefined, 'success');
     } catch {
       addToast(isRTL ? 'فشل الانضمام إلى الغرفة' : 'Failed to join room', undefined, 'warning');
@@ -255,8 +292,10 @@ export const SyncPartyModal: React.FC = () => {
                     <Users className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[10px] text-zinc-400 block font-medium">المستمعون</span>
-                    <span className="text-sm font-bold text-white font-mono">
+                    <span className="text-[10px] text-zinc-400 block font-medium">
+                      {isRTL ? 'المستمعون المتصلون' : 'Live Participants'}
+                    </span>
+                    <span className="text-sm font-bold text-white font-mono tabular-nums">
                       {roomState.participantCount} {t.listenersCount}
                     </span>
                   </div>
@@ -267,13 +306,39 @@ export const SyncPartyModal: React.FC = () => {
                     <Zap className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-[10px] text-zinc-400 block font-medium">الانجراف الزمني</span>
-                    <span className="text-sm font-bold text-white font-mono">
+                    <span className="text-[10px] text-zinc-400 block font-medium">
+                      {isRTL ? 'الانجراف الزمني' : 'Clock Drift'}
+                    </span>
+                    <span className="text-sm font-bold text-white font-mono tabular-nums">
                       {Math.abs(roomState.driftMs)}ms
                     </span>
                   </div>
                 </div>
               </div>
+
+              {/* Ephemeral Realtime Presence List */}
+              {roomState.participants.length > 0 && (
+                <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2">
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">
+                    {isRTL ? 'المتصلون الآن' : 'In Session'}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {roomState.participants.map((peer) => (
+                      <span
+                        key={peer.peerId}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                          peer.isHost
+                            ? 'bg-[#1DB954]/15 border-[#1DB954]/35 text-[#1DB954]'
+                            : 'bg-white/[0.06] border-white/[0.1] text-zinc-200'
+                        }`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${peer.isHost ? 'bg-[#1DB954]' : 'bg-emerald-400'}`} />
+                        <bdi dir="auto">{peer.name}</bdi>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Currently Syncing Track Preview */}
               {currentTrack && (
@@ -311,6 +376,18 @@ export const SyncPartyModal: React.FC = () => {
             /* INACTIVE STATE: HOST OR JOIN                                             */
             /* ========================================================================= */
             <div className="space-y-4">
+              {!canConnect && (
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-200 text-xs leading-relaxed">
+                  {availability.reason === 'unconfigured'
+                    ? isRTL
+                      ? 'البث الجماعي Aura Jam غير مفعّل لأن إعدادات السحابة غير مهيأة في هذه البيئة.'
+                      : 'Aura Jam live rooms are disabled because cloud Realtime credentials are not configured.'
+                    : isRTL
+                    ? 'أنت غير متصل بالإنترنت حالياً. أعد الاتصال لاستضافة جلسة أو الانضمام إليها.'
+                    : 'You appear to be offline. Reconnect to host or join a live Aura Jam.'}
+                </div>
+              )}
+
               {/* Tab Selector */}
               <div className="flex rounded-2xl bg-white/[0.05] p-1 border border-white/10">
                 <button
@@ -354,8 +431,8 @@ export const SyncPartyModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={handleHostRoom}
-                    disabled={isSubmitting}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-[#1DB954] hover:bg-[#1ED760] text-black font-black text-sm shadow-md shadow-black/40 flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-colors disabled:opacity-50"
+                    disabled={isSubmitting || !canConnect}
+                    className="w-full py-3.5 px-4 rounded-2xl bg-[#1DB954] hover:bg-[#1ED760] text-black font-black text-sm shadow-md shadow-black/40 flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <Radio className="w-4 h-4 animate-pulse stroke-[2.5]" />
                     <span>{isSubmitting ? t.connectingParty : t.hostParty}</span>
@@ -371,19 +448,20 @@ export const SyncPartyModal: React.FC = () => {
                       type="text"
                       value={joinCodeInput}
                       onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                      placeholder="AURA_XXXX"
+                      placeholder="AURA-XXXXXX"
+                      disabled={!canConnect}
                       autoCapitalize="characters"
                       autoCorrect="off"
                       spellCheck="false"
-                      className="w-full px-4 py-3 rounded-2xl bg-white/[0.06] border border-white/14 text-white placeholder-zinc-500 font-mono text-base focus:outline-none focus:border-[#1DB954] transition-colors"
+                      className="w-full px-4 py-3 rounded-2xl bg-white/[0.06] border border-white/14 text-white placeholder-zinc-500 font-mono text-base focus:outline-none focus:border-[#1DB954] transition-colors disabled:opacity-50"
                       style={{ fontSize: '16px' }} // Strict 16px to prevent iOS Safari auto-zoom
                     />
                   </div>
 
                   <button
                     type="submit"
-                    disabled={isSubmitting || !joinCodeInput.trim()}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-[#1DB954] hover:bg-[#1ED760] text-black font-black text-sm shadow-md shadow-black/40 flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-colors disabled:opacity-40"
+                    disabled={isSubmitting || !canConnect || !joinCodeInput.trim()}
+                    className="w-full py-3.5 px-4 rounded-2xl bg-[#1DB954] hover:bg-[#1ED760] text-black font-black text-sm shadow-md shadow-black/40 flex items-center justify-center gap-2 cursor-pointer active:scale-98 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Users className="w-4 h-4 stroke-[2.5]" />
                     <span>{isSubmitting ? t.connectingParty : t.joinParty}</span>

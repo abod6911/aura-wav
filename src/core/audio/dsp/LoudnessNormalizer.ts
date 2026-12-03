@@ -31,9 +31,9 @@ export class LoudnessNormalizer {
       return 1.0;
     }
 
-    // 1. Direct LUFS metadata (e.g. track.lufs = -11.5)
-    const trackLufs = (track as any).lufs;
-    if (typeof trackLufs === 'number' && isFinite(trackLufs) && trackLufs < 0) {
+    // 1. Direct LUFS metadata (e.g. track.lufs = -11.5); skip digital-silence sentinels (<= -65 LUFS)
+    const trackLufs = track.lufs;
+    if (typeof trackLufs === 'number' && Number.isFinite(trackLufs) && trackLufs <= 0 && trackLufs > -65) {
       const diffDb = this.targetLufs - trackLufs;
       // Clamp between -12dB (0.25x) and +5dB (1.77x) to prevent excessive amplification
       const clampedDiff = Math.max(-12.0, Math.min(5.0, diffDb));
@@ -41,8 +41,8 @@ export class LoudnessNormalizer {
     }
 
     // 2. ReplayGain metadata (e.g. track.gain = -2.8 dB)
-    const trackGain = (track as any).gain;
-    if (typeof trackGain === 'number' && isFinite(trackGain)) {
+    const trackGain = track.gain;
+    if (typeof trackGain === 'number' && Number.isFinite(trackGain)) {
       const clampedGain = Math.max(-12.0, Math.min(5.0, trackGain));
       return Math.pow(10, clampedGain / 20);
     }

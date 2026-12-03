@@ -41,6 +41,15 @@ export interface PlayStatRecord {
   lastPlayedAt: number;
 }
 
+export interface AcousticMetricRecord {
+  trackId: string;
+  bpm: number;
+  camelotKey: string;
+  keyLabel: string;
+  lufs: number;
+  analyzedAt: number;
+}
+
 export class SpotifyAuraDB extends Dexie {
   tracks!: Table<Track, string>;
   audioBlobs!: Table<AudioBlobRecord, string>;
@@ -50,6 +59,7 @@ export class SpotifyAuraDB extends Dexie {
   lyrics!: Table<LyricsRecord, string>;
   favorites!: Table<FavoriteRecord, string>;
   playStats!: Table<PlayStatRecord, string>;
+  acousticMetrics!: Table<AcousticMetricRecord, string>;
 
   constructor() {
     super('SpotifyAuraDexieDB');
@@ -78,10 +88,35 @@ export class SpotifyAuraDB extends Dexie {
     this.version(5).stores({
       playStats: 'trackId, playCount, lastPlayedAt',
     });
+
+    this.version(6).stores({
+      acousticMetrics: 'trackId, analyzedAt',
+    });
   }
 }
 
 export const dexieDB = new SpotifyAuraDB();
+
+export async function getAcousticMetricFromDexie(
+  trackId: string
+): Promise<AcousticMetricRecord | null> {
+  if (!trackId) return null;
+  try {
+    const rec = await dexieDB.acousticMetrics.get(trackId);
+    return rec ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveAcousticMetricToDexie(record: AcousticMetricRecord): Promise<void> {
+  if (!record?.trackId) return;
+  try {
+    await dexieDB.acousticMetrics.put(record);
+  } catch {
+    // Non-fatal in environments without IndexedDB
+  }
+}
 
 /**
  * Bulk save tracks, audio blobs, and artwork blobs in high-speed chunked transactions
