@@ -111,8 +111,8 @@ export const createDspSlice: StoreSlice<DspSliceState> = (set, get) => ({
     set({ loudnessNormalization: enabled });
     get().addToast(
       enabled
-        ? 'تم تفعيل تطبيع الصوت الذكي (Smart Loudness EBU R128)'
-        : 'تم إيقاف تطبيع الصوت (Standard Dynamics)',
+        ? 'تم تفعيل توازن مستوى الصوت'
+        : 'تم إيقاف توازن مستوى الصوت',
       undefined,
       'info'
     );
@@ -128,8 +128,8 @@ export const createDspSlice: StoreSlice<DspSliceState> = (set, get) => ({
     } catch {}
     get().addToast(
       enabled
-        ? 'تم تفعيل الميكس الهارموني الذكي (Camelot + BPM)'
-        : 'تم إيقاف الترتيب الهارموني التلقائي',
+        ? 'تم تفعيل الترتيب المتناسق للأغاني'
+        : 'تم إيقاف الترتيب المتناسق',
       undefined,
       'info'
     );

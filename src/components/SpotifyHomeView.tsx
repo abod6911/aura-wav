@@ -461,13 +461,14 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
         </div>
       )}
 
-      {/* ── 2A. Compact Mobile Spotlight Hero Card ── */}
+      {/* ── 2A. Compact Mobile Spotlight Hero Card + Up Next ── */}
       {homeFilter === 'all' && spotlightTrack && (
+        <div className="md:hidden space-y-2.5">
         <motion.div
           whileTap={{ scale: 0.985 }}
           transition={LUXURY_SPRING}
           onClick={() => handleTrackClick(spotlightTrack)}
-          className="md:hidden relative overflow-hidden rounded-2xl p-3.5 bg-[#16161C] border border-white/[0.08] shadow-xl flex items-center gap-3.5 cursor-pointer select-none"
+          className="relative overflow-hidden rounded-2xl p-3.5 bg-[#16161C] border border-white/[0.08] shadow-xl flex items-center gap-3.5 cursor-pointer select-none"
         >
           <div
             className="absolute inset-0 pointer-events-none opacity-45"
@@ -533,6 +534,48 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
             </motion.button>
           </div>
         </motion.div>
+
+        {upNextTracks.length > 0 && (
+          <div className="rounded-2xl p-3 bg-[#15151B] border border-white/[0.07] space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-300">
+                {isRTL ? 'التالي في القائمة' : 'Up Next'}
+              </span>
+              <button
+                type="button"
+                onClick={() => usePlayerStore.getState().setQueueOpen(true)}
+                className="text-[11px] font-semibold text-[#1DB954] cursor-pointer"
+              >
+                {isRTL ? 'عرض الكل' : 'View all'}
+              </button>
+            </div>
+            <div className="space-y-1">
+              {upNextTracks.map((trk) => (
+                <div
+                  key={`mobile-upnext-${trk.id}`}
+                  onClick={() => handleTrackClick(trk, sourcePool)}
+                  className="flex items-center gap-2.5 p-1.5 rounded-xl bg-white/[0.03] active:bg-white/[0.08] cursor-pointer"
+                >
+                  <img
+                    src={trk.artworkUrl || trk.coverUrl || './logo.svg'}
+                    alt={trk.title}
+                    className="w-9 h-9 rounded-lg object-cover shrink-0 bg-black/40"
+                  />
+                  <div className="min-w-0 flex-1 text-start">
+                    <span className="text-xs font-semibold text-white truncate block" dir="auto">
+                      {trk.title}
+                    </span>
+                    <span className="text-[10.5px] text-zinc-400 truncate block" dir="auto">
+                      {trk.artist}
+                    </span>
+                  </div>
+                  <Play className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        </div>
       )}
 
       {/* ── 2. Editorial Matte Hero Card (Desktop only, displayed on 'all') ── */}

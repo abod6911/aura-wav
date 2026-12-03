@@ -408,8 +408,8 @@ export function generateRediscoverMix(
   const mix: SmartMix = {
     id: 'rediscover',
     title: 'اكتشف من مكتبتك',
-    subtitle: 'كنوز ومسارات مميزة لم تستمع إليها مؤخراً',
-    badge: 'كنوز لم تكتشفها',
+    subtitle: 'مسارات لم تستمع إليها مؤخراً',
+    badge: 'من مكتبتك',
     collageCovers: extractCollageCovers(finalTracks),
     accentGradient: 'from-[#1E3048] via-[#0B1524] to-[#121212]',
     tracks: finalTracks,
@@ -446,9 +446,9 @@ export function generateAuraFlowSmartMix(
 
   return {
     id: 'aura-flow',
-    title: isRTL ? 'Aura Flow — تدفقك الشخصي' : 'Aura Flow — Personal Mix',
+    title: isRTL ? 'ميكس مخصص لك' : 'Personal Mix',
     subtitle: flow.reasonTag,
-    badge: isRTL ? 'ميكس تكيّفي ذكي' : 'Adaptive Taste Flow',
+    badge: isRTL ? 'مختارات لك' : 'Made For You',
     reasonTag: flow.reasonTag,
     isAuraFlow: true,
     collageCovers: extractCollageCovers(ordered),

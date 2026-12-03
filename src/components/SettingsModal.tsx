@@ -17,10 +17,7 @@ import {
   User,
   LogOut,
   Plus,
-  Maximize,
-  Minimize,
   Cloud,
-  Car,
   ChevronRight,
   ChevronLeft,
   Palette,
@@ -30,7 +27,6 @@ import {
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
 import { EqualizerPanel } from './EqualizerModal';
-import { toggleNativeFullscreen, isFullscreenActive, onFullscreenChange } from '../utils/fullscreen';
 import { isMobileDevice, isCapacitorNative, isMobileDspEnabled } from '../core/audio/deviceAudioPolicy';
 import { djAudioEngine } from '../lib/audioEngine';
 import { LUXURY_SPRING } from '../utils/motion';
@@ -136,7 +132,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const syncStatus = usePlayerStore((state) => state.syncStatus);
   const lastSyncedAt = usePlayerStore((state) => state.lastSyncedAt);
   const triggerManualSync = usePlayerStore((state) => state.triggerManualSync);
-  const setCarModeOpen = usePlayerStore((state) => state.setCarModeOpen);
 
   const automixEnabled = usePlayerStore((state) => state.automixEnabled);
   const setAutoMix = usePlayerStore((state) => state.setAutoMix);
@@ -152,12 +147,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const [editNameValue, setEditNameValue] = useState('');
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(isFullscreenActive());
   const [mobileDspEnabled, setMobileDspEnabledState] = useState<boolean>(() => isMobileDspEnabled());
-
-  useEffect(() => {
-    return onFullscreenChange(setIsFullscreen);
-  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -248,17 +238,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
       }
     } finally {
       setIsUpdatingAvatar(false);
-    }
-  };
-
-  const handleFullscreenToggle = async () => {
-    const res = await toggleNativeFullscreen();
-    if (res.isIos) {
-      addToast(
-        'لتشغيل ملء الشاشة على iPhone: اضغط زر المشاركة في Safari ثم "إضافة إلى الصفحة الرئيسية"',
-        undefined,
-        'info'
-      );
     }
   };
 
@@ -625,7 +604,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                     <div className="rounded-2xl bg-[#181818] border border-white/[0.06] overflow-hidden divide-y divide-white/[0.05]">
                       <SettingRow
                         icon={<Sliders className="w-4 h-4 text-[#1DB954]" />}
-                        title={isRTL ? 'المعادل الصوتي ومؤثرات الاستوديو' : 'Equalizer & Studio DSP'}
+                        title={isRTL ? 'الإيكولايزر وضبط الصوت' : 'Equalizer & Audio'}
                         onClick={() => setSettingsTab('equalizer')}
                         isRTL={isRTL}
                         showChevron
@@ -633,7 +612,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
 
                       <SettingRow
                         icon={<Disc3 className="w-4 h-4" />}
-                        title={isRTL ? 'الدمج التلقائي (AutoMix)' : 'AutoMix'}
+                        title={isRTL ? 'الانتقال التلقائي (Crossfade)' : 'Crossfade'}
                         right={
                           <AppleSwitch
                             checked={automixEnabled}
@@ -708,25 +687,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                             size="sm"
                           />
                         }
-                      />
-
-                      <SettingRow
-                        icon={isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-                        title={isRTL ? 'وضع ملء الشاشة' : 'Fullscreen Mode'}
-                        onClick={handleFullscreenToggle}
-                        isRTL={isRTL}
-                        showChevron
-                      />
-
-                      <SettingRow
-                        icon={<Car className="w-4 h-4" />}
-                        title={isRTL ? 'وضع السيارة (CarPlay)' : 'CarPlay Mode'}
-                        onClick={() => {
-                          onClose();
-                          setCarModeOpen(true);
-                        }}
-                        isRTL={isRTL}
-                        showChevron
                       />
                     </div>
                   </section>

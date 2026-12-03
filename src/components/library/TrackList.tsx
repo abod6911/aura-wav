@@ -318,18 +318,29 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
     return tracks.filter((t) => t.source === 'local' || Boolean(t.file));
   }, [tracks]);
 
-  // Spotify-authentic Your Library: ONLY user-owned collections (Liked Songs, User Playlists, and imported local folder if non-empty)
+  // Spotify-authentic Your Library: All Songs, Liked Songs, Offline, User Playlists, and Local Folder
   const libraryFolders = useMemo(() => {
+    const offlineTracksList = tracks.filter((t) => !!(t.blob || t.file || downloadedTrackIds.includes(t.id)));
     const list: Array<{
       id: string;
       title: string;
       subtitle: string;
       count: number;
       covers: string[];
-      kind: 'liked' | 'local' | 'playlist';
+      kind: 'all' | 'liked' | 'offline' | 'local' | 'playlist';
       pinned?: boolean;
       tracksSample: Track[];
     }> = [
+      {
+        id: 'all-tracks',
+        title: isRTL ? 'كل الأغاني' : 'All Songs',
+        subtitle: isRTL ? `المكتبة الكاملة • ${tracks.length} أغنية` : `Full Catalog • ${tracks.length} songs`,
+        count: tracks.length,
+        covers: tracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
+        kind: 'all',
+        pinned: true,
+        tracksSample: tracks,
+      },
       {
         id: 'liked',
         title: isRTL ? 'الأغاني المفضلة' : 'Liked Songs',
@@ -339,6 +350,16 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
         kind: 'liked',
         pinned: true,
         tracksSample: tracks.filter((t) => favorites.includes(t.id)),
+      },
+      {
+        id: 'offline',
+        title: isRTL ? 'المحمّلة أوفلاين' : 'Downloaded Offline',
+        subtitle: isRTL ? `محفوظة • ${offlineTracksList.length} أغنية` : `Saved • ${offlineTracksList.length} songs`,
+        count: offlineTracksList.length,
+        covers: offlineTracksList.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
+        kind: 'offline',
+        pinned: true,
+        tracksSample: offlineTracksList,
       },
     ];
 
@@ -370,7 +391,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
     }
 
     return list;
-  }, [tracks, favorites, localTracks, savedFolderName, playlists, isRTL]);
+  }, [tracks, favorites, downloadedTrackIds, localTracks, savedFolderName, playlists, isRTL]);
 
   const activeFolderInfo = useMemo(() => {
     if (!selectedFolderId) return null;
@@ -383,6 +404,8 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
 
     if (selectedFolderId === 'liked') {
       list = list.filter((t) => favorites.includes(t.id));
+    } else if (selectedFolderId === 'offline') {
+      list = list.filter((t) => !!(t.blob || t.file || downloadedTrackIds.includes(t.id)));
     } else if (selectedFolderId === 'local') {
       list = list.filter((t) => t.source === 'local' || Boolean(t.file));
     } else if (selectedFolderId?.startsWith('playlist:')) {
@@ -637,13 +660,17 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                     onClick={() => {
                       triggerHaptic('light');
                       setSelectedFolderId(folder.id);
-                      setActiveFilter('all');
+                      setActiveFilter(folder.kind === 'offline' ? 'offline' : 'all');
                     }}
                     className="group flex items-center gap-3.5 p-2 rounded-xl hover:bg-white/[0.06] active:bg-white/[0.1] transition-colors cursor-pointer select-none"
                   >
                     {folder.kind === 'liked' ? (
                       <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] flex items-center justify-center shrink-0 shadow-md">
                         <Heart className="w-6 h-6 text-white fill-white" />
+                      </div>
+                    ) : folder.kind === 'offline' ? (
+                      <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-[#0F5E34] to-[#1DB954]/80 flex items-center justify-center shrink-0 shadow-md">
+                        <Download className="w-6 h-6 text-white" />
                       </div>
                     ) : folder.kind === 'local' && folder.covers.length === 0 ? (
                       <div className="w-14 h-14 rounded-lg bg-[#242424] flex items-center justify-center shrink-0">
@@ -705,7 +732,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                     onClick={() => {
                       triggerHaptic('light');
                       setSelectedFolderId(folder.id);
-                      setActiveFilter('all');
+                      setActiveFilter(folder.kind === 'offline' ? 'offline' : 'all');
                     }}
                     className="group p-3 sm:p-3.5 rounded-xl bg-[#181818] hover:bg-[#242424] transition-colors duration-200 cursor-pointer select-none flex flex-col"
                   >
@@ -714,6 +741,10 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                       {folder.kind === 'liked' ? (
                         <div className="w-full h-full bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] flex items-center justify-center">
                           <Heart className="w-12 h-12 sm:w-14 sm:h-14 text-white fill-white drop-shadow" />
+                        </div>
+                      ) : folder.kind === 'offline' && folder.covers.length === 0 ? (
+                        <div className="w-full h-full bg-gradient-to-br from-[#0F5E34] to-[#1DB954]/80 flex items-center justify-center">
+                          <Download className="w-12 h-12 sm:w-14 sm:h-14 text-white drop-shadow" />
                         </div>
                       ) : folder.covers.length >= 4 ? (
                         <div className="w-full h-full grid grid-cols-2 grid-rows-2">
@@ -779,25 +810,95 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
             );
           })()}
 
-          {/* Direct matching tracks only when user types a search inside Library */}
-          {searchQuery.trim().length > 0 && filtered.length > 0 && (
-            <div className="space-y-2 pt-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-xs font-bold text-zinc-300">
-                  {isRTL ? `نتائج الأغاني المطابقة (${filtered.length})` : `Matching Tracks (${filtered.length})`}
-                </span>
+          {/* All Songs Smooth Virtualized Section (Full Parity on Mobile & Desktop) */}
+          {tracks.length > 0 && (
+            <div className="space-y-3 pt-4 border-t border-white/[0.06]">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <Music className="w-4.5 h-4.5 text-[#1DB954]" />
+                  <h2 className="text-base sm:text-lg font-black text-white">
+                    {isRTL ? 'كل الأغاني' : 'All Songs'}
+                  </h2>
+                  <span className="text-xs font-mono text-zinc-400 tabular-nums">
+                    ({filtered.length})
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.93 }}
+                    onClick={handlePlayAll}
+                    className="h-8 px-3.5 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-extrabold text-xs flex items-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-black text-black" />
+                    <span>{isRTL ? 'تشغيل الكل' : 'Play All'}</span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.93 }}
+                    onClick={handleShufflePlay}
+                    className="h-8 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Shuffle className="w-3.5 h-3.5 text-zinc-300" />
+                    <span>{isRTL ? 'خلط' : 'Shuffle'}</span>
+                  </motion.button>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.93 }}
+                    onClick={() => setActiveFilter(activeFilter === 'offline' ? 'all' : 'offline')}
+                    className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                      activeFilter === 'offline'
+                        ? 'bg-[#1DB954] text-black border-[#1DB954]'
+                        : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 border-white/[0.08]'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{isRTL ? 'المحمّلة' : 'Offline'}</span>
+                  </motion.button>
+                </div>
               </div>
-              <div className="space-y-1">
-                {filtered.slice(0, 20).map((track, idx) => (
-                  <MobileTrackRow
-                    key={`folder-search-${track.id}`}
-                    track={track}
-                    index={idx}
-                    showIndex={false}
-                    contextList={filtered}
-                    onOpenActionSheet={setActionSheetTrack}
-                  />
-                ))}
+
+              <div className="md:bg-[#121216]/90 md:rounded-[28px] p-0 md:p-5 md:shadow-[0_24px_64px_rgba(0,0,0,0.65)] md:border md:border-white/[0.08]">
+                <div dir={dir} className="w-full max-w-full">
+                  <div className="hidden md:grid grid-cols-[44px_minmax(240px,3fr)_minmax(140px,1.5fr)_auto] items-center gap-4 px-4 py-3 text-xs font-extrabold text-white/55 border-b border-white/[0.08] select-none uppercase tracking-wider">
+                    <span className="text-center font-mono">#</span>
+                    <span>{isRTL ? 'المسار والفنان' : 'Track & Artist'}</span>
+                    <span>{isRTL ? 'الألبوم' : 'Album'}</span>
+                    <span className="text-end font-mono flex items-center justify-end gap-1 pe-2">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{isRTL ? 'المدة' : 'Time'}</span>
+                    </span>
+                  </div>
+
+                  {filtered.length > 0 ? (
+                    isMobileViewport ? (
+                      <div className="block md:hidden space-y-1">
+                        <VirtualizedMobileTrackList
+                          tracks={filtered}
+                          onOpenActionSheet={setActionSheetTrack}
+                        />
+                      </div>
+                    ) : (
+                      <div className="hidden md:block">
+                        <VirtualizedDesktopTrackList
+                          tracks={filtered}
+                          onContextMenu={handleContextMenu}
+                        />
+                      </div>
+                    )
+                  ) : (
+                    <div className="text-center py-10 text-xs text-zinc-400">
+                      {searchQuery
+                        ? `لا توجد مسارات مطابقة لبحثك عن "${searchQuery}".`
+                        : activeFilter === 'offline'
+                        ? (isRTL ? 'لا توجد أغانٍ محفوظة أوفلاين بعد.' : 'No offline tracks saved yet.')
+                        : (isRTL ? 'لا توجد مسارات حالياً.' : 'No tracks available.')}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1019,17 +1120,16 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
         </div>
       )}
 
-      {/* 1.5 Featured Picks Editorial Shelf (Apple Music Style: Desktop only to prevent mobile clutter) */}
+      {/* 1.5 Featured Picks Editorial Shelf (Unified Mobile & Desktop) */}
       {tracks.length > 0 && (
-        <div className="hidden sm:block space-y-3.5">
+        <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Radio className="w-4 h-4 text-[#1DB954]" />
               <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
-                مختارات Apple Music لك
+                {isRTL ? 'مختارات لك' : 'Featured Picks'}
               </h3>
             </div>
-            <span className="text-xs text-zinc-400 font-medium">استمع فوراً لأبرز الأغاني</span>
           </div>
 
           <div className="flex overflow-x-auto no-scrollbar pb-2 sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 -mx-1 px-1">
@@ -1104,7 +1204,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                   setActiveFilter(next);
                   setLibraryTab(next === 'offline' ? 'downloaded' : 'tracks');
                 }}
-                className={`hidden sm:inline-flex px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 border transition-colors cursor-pointer shrink-0 ${
+                className={`inline-flex px-3 py-2 rounded-xl text-xs font-bold items-center gap-1.5 border transition-colors cursor-pointer shrink-0 ${
                   activeFilter === 'offline'
                     ? 'bg-[#1DB954] text-black border-[#1DB954]'
                     : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 border-white/[0.08]'

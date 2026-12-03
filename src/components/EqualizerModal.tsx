@@ -155,32 +155,32 @@ const REVERB_SPACES: {
 }[] = [
   {
     id: 'off',
-    title: 'مباشر (Studio Direct)',
-    subtitle: 'بدون أي صدى أو معالجة انعكاسات مكانية',
+    title: 'قياسي',
+    subtitle: 'صوت طبيعي بدون صدى',
     icon: <Headphones className="w-4 h-4" />,
   },
   {
     id: 'studio',
-    title: 'استوديو صوتي (Acoustic Studio)',
-    subtitle: 'غرفة عازلة مع انعكاسات أولية محكمة (0.6s)',
+    title: 'استوديو',
+    subtitle: 'انعكاس خفيف ومتوازن',
     icon: <Building2 className="w-4 h-4" />,
   },
   {
     id: 'arena',
-    title: 'صالة حفلات (Live Arena)',
-    subtitle: 'فضاء ضخم بصدى كونسرت عميق وممتد (3.2s)',
+    title: 'قاعة',
+    subtitle: 'اتساع وصدى حي',
     icon: <Waves className="w-4 h-4" />,
   },
   {
     id: 'car',
-    title: 'سيارة فاخرة (Car Cabin)',
-    subtitle: 'مقصورة مركبة مع انعكاسات قريبة ومكثفة',
+    title: 'السيارة',
+    subtitle: 'مضبوط لمقصورة السيارة',
     icon: <Car className="w-4 h-4" />,
   },
   {
     id: 'vinyl_lounge',
-    title: 'صالون الفينيل (Vinyl Lounge)',
-    subtitle: 'مساحة حميمية دافئة مع امتصاص الترددات الخشنة',
+    title: 'دافئ',
+    subtitle: 'طابع صوتي دافئ وهادئ',
     icon: <Disc className="w-4 h-4" />,
   },
 ];
@@ -192,6 +192,8 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
   const [modalTab, setModalTab] = useState<'eq' | 'pro_dsp'>('eq');
 
   const setEqualizerOpen = usePlayerStore((state) => state.setEqualizerOpen);
+  const setSettingsOpen = usePlayerStore((state) => state.setSettingsOpen);
+  const setSettingsTab = usePlayerStore((state) => state.setSettingsTab);
 
   // Equalizer & AutoMix
   const eqGains = usePlayerStore((state) => state.eqGains);
@@ -375,7 +377,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                المعادل الترددي
+                {embedded ? 'الإيكولايزر' : 'أنماط الصوت'}
               </motion.button>
               <motion.button
                 type="button"
@@ -387,11 +389,11 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                مؤثرات الاستوديو
+                المؤثرات
               </motion.button>
             </div>
 
-            {modalTab === 'eq' && (
+            {modalTab === 'eq' && embedded && (
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.06 }}
@@ -409,16 +411,16 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
           {(isMobileDevice() || isCapacitorNative()) && isDirectNativeAudioMode() && !mobileDspActive && (
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
               <div className="min-w-0 text-start">
-                <p className="text-xs font-bold text-amber-200">وضع البلوتوث والسيارة النقي مفعّل</p>
+                <p className="text-xs font-bold text-amber-200">وضع الصوت المباشر مفعّل</p>
                 <p className="text-[11px] text-amber-200/75 mt-0.5 leading-snug">
-                  لتطبيق المعادل الصوتي والبيز على الجوال فعّل المعالج (إطفاؤه يمنع أي تأخير أو تشويش في السيارة)
+                  فعّل معالج الصوت لتطبيق الأنماط والبيز على الجوال
                 </p>
               </div>
               <AppleSwitch
                 checked={mobileDspActive}
                 onChange={handleToggleMobileDsp}
                 activeColor="bg-[#1DB954]"
-                label="تفعيل المعالج الصوتي على الجوال"
+                label="تفعيل معالج الصوت"
               />
             </div>
           )}
@@ -426,8 +428,11 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
           {/* ── TAB 1: PARAMETRIC EQUALIZER & CONSOLE ── */}
           {modalTab === 'eq' && (
             <div className="flex flex-col gap-3.5 sm:gap-5">
-              {/* Top Half: Studio SVG Interactive Frequency Graph */}
-              <div className="relative w-full h-[120px] sm:h-[160px] bg-[#09090B] rounded-xl border border-white/[0.05] overflow-hidden select-none touch-none">
+              {/* Manual 5-Band Equalizer Graph & Sliders — Strictly inside Settings */}
+              {embedded && (
+                <>
+                  {/* Top Half: Studio SVG Interactive Frequency Graph */}
+                  <div className="relative w-full h-[120px] sm:h-[160px] bg-[#09090B] rounded-xl border border-white/[0.05] overflow-hidden select-none touch-none">
                 {/* Calibration Grid Lines */}
                 <svg
                   ref={svgRef}
@@ -660,10 +665,12 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   );
                 })}
               </div>
+                </>
+              )}
 
               {/* Presets Bar (Full Names, 100% Readable, No Truncation, No Icons) */}
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-semibold text-zinc-400">الإعدادات المسبقة</span>
+                <span className="text-xs font-semibold text-zinc-400">أنماط الصوت</span>
                 <div className="flex flex-wrap gap-1.5 sm:gap-2">
                   {STUDIO_PRESETS.map((p) => {
                     const isActive = activeEqPreset === p.name;
@@ -686,17 +693,17 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                 </div>
               </div>
 
-              {/* Bottom Half: AutoMix & Bass Engine Studio Units */}
+              {/* Bottom Half: Crossfade & Bass Engine Studio Units */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {/* AutoMix Unit */}
+                {/* Crossfade Unit */}
                 <div className="bg-[#16161A] border border-white/[0.07] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5">
                   <div className="flex items-center justify-between gap-3">
-                    <h4 className="text-sm font-bold text-white truncate">الدمج التلقائي (AutoMix)</h4>
+                    <h4 className="text-sm font-bold text-white truncate">الانتقال التلقائي (Crossfade)</h4>
                     <AppleSwitch
                       checked={automixEnabled}
                       onChange={() => setAutoMix(!automixEnabled)}
                       activeColor="bg-[#1DB954]"
-                      label="الدمج التلقائي (AutoMix)"
+                      label="الانتقال التلقائي (Crossfade)"
                     />
                   </div>
 
@@ -720,10 +727,10 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                     <div className="grid grid-cols-2 gap-1.5 pt-1">
                       {(
                         [
-                          { id: 'crossfade', label: 'تداخل سلس' },
-                          { id: 'filter_sweep', label: 'تصفية DJ' },
-                          { id: 'echo_out', label: 'صدى متدرج' },
-                          { id: 'vinyl_brake', label: 'توقف فينيل' },
+                          { id: 'crossfade', label: 'عادي' },
+                          { id: 'filter_sweep', label: 'تلاشي ناعم' },
+                          { id: 'echo_out', label: 'صدى خفيف' },
+                          { id: 'vinyl_brake', label: 'إيقاف بطيء' },
                         ] as const
                       ).map((opt) => (
                         <motion.button
@@ -745,14 +752,14 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                     {(isMobileDevice() || isCapacitorNative()) && isDirectNativeAudioMode() && (
                       <div className="mt-2 rounded-xl bg-white/[0.04] border border-white/[0.06] p-2.5 flex items-center justify-between gap-2">
                         <p className="text-[11px] text-zinc-400 leading-snug">
-                          لتفعيل مؤثرات Filter وEcho الكاملة على الجوال:
+                          لتفعيل مؤثرات الانتقال على الجوال:
                         </p>
                         <button
                           type="button"
                           onClick={() => handleToggleMobileDsp(true)}
                           className="shrink-0 px-2.5 py-1 rounded-full bg-[#1DB954]/20 text-[#1DB954] border border-[#1DB954]/30 text-[11px] font-bold hover:bg-[#1DB954]/30 cursor-pointer"
                         >
-                          تفعيل DSP
+                          تفعيل
                         </button>
                       </div>
                     )}
@@ -771,7 +778,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                           }`}
                         >
                           <Disc className={`w-3.5 h-3.5 ${isAutoMixingLive ? 'animate-spin text-[#1DB954]' : ''}`} />
-                          {isAutoMixingLive ? 'جاري تنفيذ الدمج...' : 'تجربة الدمج الآن'}
+                          {isAutoMixingLive ? 'جاري الانتقال...' : 'معاينة الانتقال للتالي'}
                         </motion.button>
                       </div>
                     )}
@@ -830,8 +837,8 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
               <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-sm font-bold text-white">محاكي البيئات الصوتية (Spatial Audio)</h4>
-                    <p className="text-xs text-zinc-400 mt-0.5">انعكاسات صوتية نبضية تحاكي غرف وعوازل حقيقية</p>
+                    <h4 className="text-sm font-bold text-white">المحيط الصوتي</h4>
+                    <p className="text-xs text-zinc-400 mt-0.5">اختر طابع الصوت المناسب لاستماعك</p>
                   </div>
                 </div>
 
@@ -872,8 +879,8 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                     {karaokeMode ? <MicOff className="w-5 h-5 text-[#1DB954]" /> : <Mic className="w-5 h-5" />}
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">عزل صوت المغني (Vocal Attenuator)</h4>
-                    <p className="text-xs text-zinc-400 mt-0.5">طرح إشارة الوسط لعزل الصوت البشري فورياً مع بقاء الآلات</p>
+                    <h4 className="text-sm font-bold text-white">تقليل صوت الغناء</h4>
+                    <p className="text-xs text-zinc-400 mt-0.5">إبراز الموسيقى وخفض صوت المغني</p>
                   </div>
                 </div>
 
@@ -881,19 +888,19 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   checked={karaokeMode}
                   onChange={() => setKaraokeMode(!karaokeMode)}
                   activeColor="bg-[#1DB954]"
-                  label="عزل صوت المغني (Vocal Attenuator)"
+                  label="تقليل صوت الغناء"
                 />
               </div>
 
-              {/* 3. Smart Loudness Normalization */}
+              {/* 3. Loudness Normalization */}
               <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-5 flex items-center justify-between">
                 <div className="flex items-center gap-3.5">
                   <div className="p-2.5 rounded-xl bg-white/[0.06] text-zinc-300">
                     <Gauge className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">تطبيع الصوت الذكي (Smart Loudness)</h4>
-                    <p className="text-xs text-zinc-400 mt-0.5">توحيد مستوى الطاقة الصوتية تلقائياً لمنع القفزات المفاجئة</p>
+                    <h4 className="text-sm font-bold text-white">توازن مستوى الصوت</h4>
+                    <p className="text-xs text-zinc-400 mt-0.5">تثبيت مستوى الصوت بين الأغاني</p>
                   </div>
                 </div>
 
@@ -901,19 +908,19 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   checked={loudnessNormalization}
                   onChange={() => setLoudnessNormalization(!loudnessNormalization)}
                   activeColor="bg-[#1DB954]"
-                  label="تطبيع الصوت الذكي (Smart Loudness)"
+                  label="توازن مستوى الصوت"
                 />
               </div>
 
-              {/* 3B. Harmonic DJ Engine (Camelot + BPM) */}
+              {/* 3B. Harmonic Mixing */}
               <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-5 flex items-center justify-between">
                 <div className="flex items-center gap-3.5">
                   <div className="p-2.5 rounded-xl bg-white/[0.06] text-zinc-300">
                     <Waves className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm font-bold text-white">{t.smartHarmonicMix}</h4>
-                    <p className="text-xs text-zinc-400 mt-0.5">{t.harmonicMixDesc}</p>
+                    <h4 className="text-sm font-bold text-white">ترتيب متناسق للأغاني</h4>
+                    <p className="text-xs text-zinc-400 mt-0.5">مطابقة الإيقاع والطبقة الموسيقية تلقائياً</p>
                   </div>
                 </div>
 
@@ -921,11 +928,11 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   checked={harmonicMixEnabled}
                   onChange={() => setHarmonicMixEnabled(!harmonicMixEnabled)}
                   activeColor="bg-[#1DB954]"
-                  label={t.smartHarmonicMix}
+                  label="ترتيب متناسق للأغاني"
                 />
               </div>
 
-              {/* 4. Analog Tape & Tube Warmth */}
+              {/* 4. Audio Warmth */}
               <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3.5">
@@ -933,8 +940,8 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                       <Flame className="w-5 h-5" />
                     </div>
                     <div>
-                      <h4 className="text-sm font-bold text-white">الدفء التناظري (Analog Warmth)</h4>
-                      <p className="text-xs text-zinc-400 mt-0.5">تشبع هرموني لطيف يحاكي أجهزة الفينيل وأشرطة الكاسيت</p>
+                      <h4 className="text-sm font-bold text-white">دفء الصوت</h4>
+                      <p className="text-xs text-zinc-400 mt-0.5">توازن دافئ للترددات المتوسطة والمنخفضة</p>
                     </div>
                   </div>
                   <span className="text-xs font-mono font-semibold text-zinc-300 tabular-nums">
@@ -949,13 +956,13 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                     step={1}
                     value={analogWarmth}
                     onChange={(val) => setAnalogWarmth(Math.round(val))}
-                    label="الدفء التناظري"
+                    label="دفء الصوت"
                   />
-                  <div className="flex justify-between text-[10px] font-mono text-zinc-500">
-                    <span>صوت رقمي نقي</span>
-                    <span>دفء لطيف (30%)</span>
-                    <span>تشبع متوازن (60%)</span>
-                    <span>Tube Vintage</span>
+                  <div className="flex justify-between text-[10px] font-mono text-zinc-500" dir="ltr">
+                    <span>0%</span>
+                    <span>30%</span>
+                    <span>60%</span>
+                    <span>100%</span>
                   </div>
                 </div>
               </div>
@@ -964,7 +971,21 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
 
           {/* ── Modal Footer ── */}
           {!embedded && (
-            <div className="flex items-center justify-end pt-3 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={() => {
+                  setEqualizerOpen(false);
+                  setSettingsTab('equalizer');
+                  setSettingsOpen(true);
+                }}
+                className="px-4 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-zinc-200 hover:text-white font-semibold text-xs transition-colors cursor-pointer flex items-center gap-1.5"
+              >
+                <Sliders className="w-3.5 h-3.5 text-[#1DB954]" />
+                <span>تعديل الإيكولايزر في الإعدادات</span>
+              </motion.button>
+
               <motion.button
                 type="button"
                 whileHover={{ scale: 1.03 }}

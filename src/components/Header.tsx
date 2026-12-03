@@ -145,34 +145,6 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
             </motion.button>
           )}
 
-          {/* Mobile Fullscreen Toggle */}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.88 }}
-            transition={LUXURY_SPRING}
-            onClick={handleFullscreenToggle}
-            className={`w-9 h-9 min-w-[36px] min-h-[36px] rounded-full border flex items-center justify-center cursor-pointer transition-colors touch-manipulation ${
-              isFullscreen
-                ? 'bg-[#1DB954]/15 border-[#1DB954]/40 text-[#1DB954]'
-                : 'bg-white/[0.06] border-white/[0.08] text-zinc-200'
-            }`}
-            title={isFullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة'}
-            aria-label="Fullscreen"
-          >
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.span
-                key={isFullscreen ? 'min' : 'max'}
-                initial={{ scale: 0.65, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.65, opacity: 0 }}
-                transition={LUXURY_SPRING}
-                className="flex items-center justify-center"
-              >
-                {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
-              </motion.span>
-            </AnimatePresence>
-          </motion.button>
-
           {/* Profile / Settings Button */}
           <motion.button
             type="button"

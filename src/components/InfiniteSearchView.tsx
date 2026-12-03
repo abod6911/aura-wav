@@ -296,7 +296,7 @@ export const InfiniteSearchView: React.FC = () => {
         <div className="py-20 flex flex-col items-center justify-center space-y-4">
           <div className="w-10 h-10 rounded-full border-3 border-[#1DB954]/20 border-t-[#1DB954] animate-spin" />
           <p className="text-xs text-zinc-400 font-medium">
-            {isRTL ? 'جاري استخراج المسارات الكاملة...' : 'Resolving full tracks...'}
+            {isRTL ? 'جاري البحث...' : 'Searching...'}
           </p>
         </div>
       )}
