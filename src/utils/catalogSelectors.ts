@@ -315,11 +315,23 @@ export function getGenreDetails(tracks: Track[], genreName: string): GenreDetail
     if (cleanGenre === 'rap' || cleanGenre === 'hip-hop') {
       return /hip|rap|trap/.test(text);
     }
-    if (cleanGenre === 'arabic' || cleanGenre === 'عمرو دياب') {
-      return /arabic|عربي|khaleeji|طرب|tarab|shaabi|egyptian|levant/.test(text) || /[\u0600-\u06FF]/.test(`${t.title} ${t.artist}`);
+    if (
+      cleanGenre === 'arabic' ||
+      cleanGenre === 'عربي' ||
+      cleanGenre === 'موسيقى عربية' ||
+      cleanGenre === 'أغاني عربية' ||
+      cleanGenre === 'عمرو دياب'
+    ) {
+      return (
+        /arabic|عربي|khaleeji|طرب|tarab|shaabi|egyptian|levant/.test(text) ||
+        /[\u0600-\u06FF]/.test(`${t.title || ''} ${t.artist || ''} ${t.album || ''}`)
+      );
     }
     if (cleanGenre === 'tarab' || cleanGenre === 'طرب') {
       return /tarab|طرب|classic arabic/.test(text);
+    }
+    if (cleanGenre === 'latin') {
+      return /latin|afro|reggaeton|world/.test(text);
     }
     return Boolean(g && cleanGenre.includes(g));
   };

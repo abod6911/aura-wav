@@ -1407,6 +1407,19 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.85 }}
                   className="w-full h-full flex flex-col items-center justify-between gap-1.5"
                 >
+                  <div className="w-full max-w-md flex items-center justify-end px-1 shrink-0">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.92 }}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setActiveCenterView('artwork');
+                      }}
+                      className="px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-[11px] font-semibold text-zinc-200 cursor-pointer transition-colors"
+                    >
+                      {isRTL ? 'العودة للغلاف' : 'Back to Artwork'}
+                    </motion.button>
+                  </div>
                   <div className="flex-1 min-h-0 w-full">
                     <EmbeddedLyricsView track={currentTrack} onSeek={seek} />
                   </div>
@@ -1421,19 +1434,34 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -10, scale: 0.98 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.85 }}
-                  className="w-full h-full flex items-center justify-center"
+                  className="w-full h-full flex flex-col items-center justify-center gap-1.5"
                 >
-                  <EmbeddedQueueView
-                    currentTrack={currentTrack}
-                    isPlaying={isPlaying}
-                    userQueue={userQueue}
-                    queue={queue}
-                    playTrack={playTrack}
-                    playFromUserQueue={playFromUserQueue}
-                    reorderUserQueue={reorderUserQueue}
-                    removeFromUserQueue={removeFromUserQueue}
-                    clearUserQueue={clearUserQueue}
-                  />
+                  <div className="w-full max-w-md flex items-center justify-end px-1 shrink-0">
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.92 }}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setActiveCenterView('artwork');
+                      }}
+                      className="px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-[11px] font-semibold text-zinc-200 cursor-pointer transition-colors"
+                    >
+                      {isRTL ? 'العودة للغلاف' : 'Back to Artwork'}
+                    </motion.button>
+                  </div>
+                  <div className="flex-1 min-h-0 w-full flex items-center justify-center">
+                    <EmbeddedQueueView
+                      currentTrack={currentTrack}
+                      isPlaying={isPlaying}
+                      userQueue={userQueue}
+                      queue={queue}
+                      playTrack={playTrack}
+                      playFromUserQueue={playFromUserQueue}
+                      reorderUserQueue={reorderUserQueue}
+                      removeFromUserQueue={removeFromUserQueue}
+                      clearUserQueue={clearUserQueue}
+                    />
+                  </div>
                 </motion.div>
               )}
               </AnimatePresence>
@@ -1624,78 +1652,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 >
                   {repeatMode === 'one' ? <Repeat1 className="w-4.5 h-4.5" /> : <Repeat className="w-4.5 h-4.5" />}
                   {repeatMode !== 'off' && <span className="absolute -bottom-1 w-1 h-1 rounded-full bg-[#1DB954]" />}
-                </motion.button>
-              </div>
-
-              {/* Mobile Machined Smoked Glass Studio Dock */}
-              <div className="flex items-center justify-around w-full p-1 rounded-2xl bg-black/35 border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] shrink-0 select-none">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.92 }}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setActiveCenterView((prev) => (prev === 'lyrics' ? 'artwork' : 'lyrics'));
-                  }}
-                  className={`relative flex-1 flex flex-col items-center justify-center min-h-[42px] gap-0.5 py-1 rounded-xl cursor-pointer transition-colors ${
-                    activeCenterView === 'lyrics'
-                      ? 'text-[#1DB954]'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {activeCenterView === 'lyrics' && (
-                    <motion.span
-                      layoutId="expanded-mobile-dock"
-                      transition={{ type: 'spring', stiffness: 340, damping: 28, mass: 0.85 }}
-                      className="absolute inset-0 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/25"
-                    />
-                  )}
-                  <Mic2 className="relative z-10 w-4.5 h-4.5" />
-                  <span className="relative z-10 text-[10px] font-semibold">{isRTL ? 'الكلمات' : 'Lyrics'}</span>
-                </motion.button>
-
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.92 }}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setEqualizerOpen(true);
-                  }}
-                  className="flex-1 flex flex-col items-center justify-center min-h-[42px] gap-0.5 py-1 rounded-xl text-zinc-400 hover:text-white cursor-pointer transition-colors"
-                >
-                  <Sliders className="w-4.5 h-4.5" />
-                  <span className="text-[10px] font-semibold">{isRTL ? 'المعادل' : 'EQ'}</span>
-                </motion.button>
-
-                <motion.button
-                  type="button"
-                  data-testid="expanded-queue-btn"
-                  whileTap={{ scale: 0.92 }}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setActiveCenterView((prev) => (prev === 'queue' ? 'artwork' : 'queue'));
-                  }}
-                  className={`relative flex-1 flex flex-col items-center justify-center min-h-[42px] gap-0.5 py-1 rounded-xl cursor-pointer transition-colors ${
-                    activeCenterView === 'queue'
-                      ? 'text-[#1DB954]'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {activeCenterView === 'queue' && (
-                    <motion.span
-                      layoutId="expanded-mobile-dock"
-                      transition={{ type: 'spring', stiffness: 340, damping: 28, mass: 0.85 }}
-                      className="absolute inset-0 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/25"
-                    />
-                  )}
-                  <div className="relative z-10">
-                    <ListMusic className="w-4.5 h-4.5" />
-                    {userQueue.length > 0 && (
-                      <span className="absolute -top-1 -right-2 px-1 min-w-[15px] h-3.5 rounded-full bg-[#1DB954] text-black text-[8.5px] font-mono font-bold flex items-center justify-center border border-black shadow">
-                        {userQueue.length}
-                      </span>
-                    )}
-                  </div>
-                  <span className="relative z-10 text-[10px] font-semibold">{isRTL ? 'القائمة' : 'Queue'}</span>
                 </motion.button>
               </div>
             </div>
