@@ -183,7 +183,7 @@ CREATE POLICY "Users can delete their own history"
 -- 4. جدول إعدادات الصوت والتطبيق السحابية (User Settings)
 CREATE TABLE IF NOT EXISTS public.user_settings (
     user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    eq_gains JSONB DEFAULT '[0,0,0,0,0,0,0,0,0,0]'::jsonb,
+    eq_gains JSONB DEFAULT '[0,0,0,0,0]'::jsonb,
     eq_preset TEXT DEFAULT 'flat',
     automix_duration NUMERIC DEFAULT 6,
     automix_style TEXT DEFAULT 'fade',
@@ -191,6 +191,10 @@ CREATE TABLE IF NOT EXISTS public.user_settings (
     repeat_mode TEXT DEFAULT 'off',
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+-- ترقية آمنة للقيمة الافتراضية لعدد نطاقات المعادل (5 نطاقات) في الجداول المنشأة مسبقاً
+ALTER TABLE public.user_settings
+    ALTER COLUMN eq_gains SET DEFAULT '[0,0,0,0,0]'::jsonb;
 
 -- تفعيل سياسات الأمان (RLS)
 ALTER TABLE public.user_settings ENABLE ROW LEVEL SECURITY;
@@ -210,6 +214,113 @@ CREATE POLICY "Users can update their own settings"
     ON public.user_settings FOR UPDATE
     USING ((select auth.uid()) = user_id)
     WITH CHECK ((select auth.uid()) = user_id);
+
+
+-- ==============================================================================
+-- 5. جدول مكتبة المسارات السحابية (Cloud Tracks)
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.tracks (
+    id TEXT PRIMARY KEY,
+    user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL DEFAULT auth.uid(),
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL DEFAULT 'Unknown Artist',
+    album TEXT NOT NULL DEFAULT 'Single',
+    duration NUMERIC NOT NULL DEFAULT 0,
+    audio_url TEXT NOT NULL,
+    cover_url TEXT,
+    lyrics TEXT,
+    synced_lyrics JSONB,
+    bpm NUMERIC,
+    key TEXT,
+    genre TEXT,
+    year TEXT,
+    track_number INTEGER,
+    file_name TEXT,
+    file_size BIGINT,
+    dominant_color TEXT,
+    accent_color TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_tracks_created_at
+    ON public.tracks(created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_tracks_user_id
+    ON public.tracks(user_id);
+
+ALTER TABLE public.tracks ENABLE ROW LEVEL SECURITY;
+
+-- القراءة متاحة لتشغيل المكتبة السحابية، بينما الإضافة والتعديل والحذف محصورة بالمالك/الرافع المصرح له
+DROP POLICY IF EXISTS "Anyone can read cloud tracks for playback" ON public.tracks;
+CREATE POLICY "Anyone can read cloud tracks for playback"
+    ON public.tracks FOR SELECT
+    USING (true);
+
+DROP POLICY IF EXISTS "Authenticated uploaders can insert own cloud tracks" ON public.tracks;
+CREATE POLICY "Authenticated uploaders can insert own cloud tracks"
+    ON public.tracks FOR INSERT
+    TO authenticated
+    WITH CHECK (auth.uid() IS NOT NULL AND (select auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Authenticated uploaders can update own cloud tracks" ON public.tracks;
+CREATE POLICY "Authenticated uploaders can update own cloud tracks"
+    ON public.tracks FOR UPDATE
+    TO authenticated
+    USING (auth.uid() IS NOT NULL AND (select auth.uid()) = user_id)
+    WITH CHECK (auth.uid() IS NOT NULL AND (select auth.uid()) = user_id);
+
+DROP POLICY IF EXISTS "Authenticated uploaders can delete own cloud tracks" ON public.tracks;
+CREATE POLICY "Authenticated uploaders can delete own cloud tracks"
+    ON public.tracks FOR DELETE
+    TO authenticated
+    USING (auth.uid() IS NOT NULL AND (select auth.uid()) = user_id);
+
+
+-- ==============================================================================
+-- 6. حاويات التخزين السحابي وسياسات الأمان (Storage Buckets & storage.objects RLS)
+-- ==============================================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES
+    ('songs', 'songs', true),
+    ('covers', 'covers', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public read access for songs and covers" ON storage.objects;
+CREATE POLICY "Public read access for songs and covers"
+    ON storage.objects FOR SELECT
+    USING (bucket_id IN ('songs', 'covers'));
+
+DROP POLICY IF EXISTS "Authenticated users can upload to own songs/covers path" ON storage.objects;
+CREATE POLICY "Authenticated users can upload to own songs/covers path"
+    ON storage.objects FOR INSERT
+    TO authenticated
+    WITH CHECK (
+        bucket_id IN ('songs', 'covers')
+        AND (storage.foldername(name))[1] = (select auth.uid()::text)
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can update own songs/covers objects" ON storage.objects;
+CREATE POLICY "Authenticated users can update own songs/covers objects"
+    ON storage.objects FOR UPDATE
+    TO authenticated
+    USING (
+        bucket_id IN ('songs', 'covers')
+        AND (storage.foldername(name))[1] = (select auth.uid()::text)
+    )
+    WITH CHECK (
+        bucket_id IN ('songs', 'covers')
+        AND (storage.foldername(name))[1] = (select auth.uid()::text)
+    );
+
+DROP POLICY IF EXISTS "Authenticated users can delete own songs/covers objects" ON storage.objects;
+CREATE POLICY "Authenticated users can delete own songs/covers objects"
+    ON storage.objects FOR DELETE
+    TO authenticated
+    USING (
+        bucket_id IN ('songs', 'covers')
+        AND (storage.foldername(name))[1] = (select auth.uid()::text)
+    );
 
 -- ==============================================================================
 -- انتهى المخطط بنجاح / Schema setup completed successfully.
