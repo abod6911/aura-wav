@@ -12,9 +12,11 @@ import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { useTrackTheme } from '../../utils/colorExtractor';
 import { isArabicText } from '../../utils/formatters';
 import { SmartSaveButton } from '../common/SmartSaveButton';
+import { djAudioEngine } from '../../lib/audioEngine';
 import {
   ChevronDown,
   MoreHorizontal,
+  Airplay,
   Shuffle,
   SkipBack,
   Play,
@@ -1278,7 +1280,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 whileTap={{ scale: 0.88 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 28 }}
                 onClick={handleClose}
-                className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full satin-metal-button text-white/95 flex items-center justify-center cursor-pointer"
+                className="ios-liquid-btn w-10 h-10 min-w-[40px] min-h-[40px] rounded-full text-white/95 flex items-center justify-center cursor-pointer"
                 aria-label="Collapse player"
               >
                 <ChevronDown className="w-5 h-5" strokeWidth={2} />
@@ -1320,7 +1322,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   triggerHaptic('light');
                   setActionSheetOpen(true);
                 }}
-                className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full satin-metal-button text-white/95 flex items-center justify-center cursor-pointer"
+                className="ios-liquid-btn w-10 h-10 min-w-[40px] min-h-[40px] rounded-full text-white/95 flex items-center justify-center cursor-pointer"
                 aria-label="More options"
               >
                 <MoreHorizontal className="w-4.5 h-4.5" strokeWidth={2} />
@@ -1506,6 +1508,23 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {djAudioEngine.canShowAirPlayPicker() && (
+                    <motion.button
+                      type="button"
+                      data-testid="mobile-airplay-btn"
+                      whileTap={{ scale: 0.88 }}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        djAudioEngine.showAirPlayPicker();
+                      }}
+                      className="ios-liquid-btn w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-zinc-200 cursor-pointer shrink-0"
+                      aria-label="AirPlay"
+                      title="AirPlay"
+                    >
+                      <Airplay className="w-4 h-4" />
+                    </motion.button>
+                  )}
+
                   <motion.button
                     type="button"
                     data-testid="mobile-aura-jam-btn"
@@ -1514,7 +1533,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       triggerHaptic('light');
                       setSyncPartyOpen(true);
                     }}
-                    className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full satin-metal-button text-[#1DB954] cursor-pointer shrink-0"
+                    className="ios-liquid-btn w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-[#1DB954] cursor-pointer shrink-0"
                     aria-label="Aura Jam"
                     title={isRTL ? 'بث مباشر مع الأصدقاء' : 'Aura Jam'}
                   >
@@ -1530,12 +1549,12 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       downloadTrackForOffline(currentTrack);
                     }}
                     disabled={isDownloaded || isDownloading}
-                    className={`w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full satin-metal-button shrink-0 ${
+                    className={`ios-liquid-btn w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full shrink-0 ${
                       isDownloaded
                         ? 'text-[#1DB954] cursor-default'
                         : isDownloading
                         ? 'text-[#1DB954] cursor-wait'
-                        : 'text-zinc-300 cursor-pointer'
+                        : 'text-zinc-200 cursor-pointer'
                     }`}
                     aria-label={isDownloaded ? 'محفوظة بدون إنترنت' : 'تنزيل بدون إنترنت'}
                   >

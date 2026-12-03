@@ -47,7 +47,7 @@ jobs:
           npx cap add ios
           npx cap sync ios
 
-      - name: Configure iOS Info.plist & App Icon
+      - name: Configure iOS Info.plist, Native AVAudioSession & App Icon
         run: |
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AURA.WAV" "$PLIST" || true
@@ -55,9 +55,84 @@ jobs:
           /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST" || true
           /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool true" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST" || true
           if [ -f "public/icons/icon-1024.png" ]; then
             cp "public/icons/icon-1024.png" "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
           fi
+
+          cat << 'SWIFT_EOF' > ios/App/App/AppDelegate.swift
+          import UIKit
+          import AVFoundation
+          import Capacitor
+
+          @UIApplicationMain
+          class AppDelegate: UIResponder, UIApplicationDelegate {
+
+              var window: UIWindow?
+
+              private func configureBackgroundAudioSession() {
+                  let session = AVAudioSession.sharedInstance()
+                  do {
+                      try session.setCategory(
+                          .playback,
+                          mode: .default,
+                          options: [.allowBluetooth, .allowBluetoothA2DP, .allowAirPlay]
+                      )
+                      try session.setActive(true)
+                  } catch {
+                      print("[AURA.WAV] AVAudioSession setup error: \(error)")
+                  }
+              }
+
+              @objc private func handleAudioInterruption(_ notification: Notification) {
+                  guard let info = notification.userInfo,
+                        let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+                        let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
+                  if type == .ended {
+                      configureBackgroundAudioSession()
+                  }
+              }
+
+              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+                  configureBackgroundAudioSession()
+                  application.beginReceivingRemoteControlEvents()
+                  NotificationCenter.default.addObserver(
+                      self,
+                      selector: #selector(handleAudioInterruption(_:)),
+                      name: AVAudioSession.interruptionNotification,
+                      object: nil
+                  )
+                  return true
+              }
+
+              func applicationWillResignActive(_ application: UIApplication) {
+                  configureBackgroundAudioSession()
+              }
+
+              func applicationDidEnterBackground(_ application: UIApplication) {
+                  configureBackgroundAudioSession()
+              }
+
+              func applicationWillEnterForeground(_ application: UIApplication) {
+                  configureBackgroundAudioSession()
+              }
+
+              func applicationDidBecomeActive(_ application: UIApplication) {
+                  configureBackgroundAudioSession()
+              }
+
+              func applicationWillTerminate(_ application: UIApplication) {}
+
+              func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+                  return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
+              }
+
+              func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
+                  return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
+              }
+          }
+          SWIFT_EOF
 
       - name: Install CocoaPods (if Podfile exists)
         run: |

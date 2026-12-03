@@ -122,7 +122,7 @@ export function updateMediaSession(
 
   // 1. Sync Document Title
   if (typeof document !== 'undefined') {
-    document.title = `${track.title} — ${track.artist} | AuraWave`;
+    document.title = `${track.title} — ${track.artist} | AURA.WAV`;
   }
 
   const fallbackIcon = resolveBaseAssetUrl('icons/icon-512.png');
@@ -153,7 +153,7 @@ export function updateMediaSession(
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist,
-      album: track.album || 'AuraWave',
+      album: track.album || 'AURA.WAV',
       artwork: buildArtworkObjects(fullArtworkUrl),
     });
   } catch (err) {
@@ -170,7 +170,7 @@ export function updateMediaSession(
           navigator.mediaSession.metadata = new MediaMetadata({
             title: track.title,
             artist: track.artist,
-            album: track.album || 'AuraWave',
+            album: track.album || 'AURA.WAV',
             artwork: buildArtworkObjects(localUrl),
           });
         } catch {}
@@ -188,7 +188,7 @@ export function updateMediaSession(
   syncAndroidMediaMetadata({
     title: track.title,
     artist: track.artist,
-    album: track.album || 'AuraWave',
+    album: track.album || 'AURA.WAV',
     artworkUrl: fullArtworkUrl,
     duration: track.duration || 0,
     currentTime: 0,

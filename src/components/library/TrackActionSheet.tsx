@@ -24,6 +24,7 @@ import {
   User,
   Disc3,
   Radio,
+  Sliders,
 } from 'lucide-react';
 
 interface TrackActionSheetProps {
@@ -58,6 +59,7 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
   const openArtist = usePlayerStore((state) => state.openArtist);
   const openAlbum = usePlayerStore((state) => state.openAlbum);
   const startSongRadio = usePlayerStore((state) => state.startSongRadio);
+  const setEqualizerOpen = usePlayerStore((state) => state.setEqualizerOpen);
 
   const [showPlaylistSelector, setShowPlaylistSelector] = useState(false);
 
@@ -257,8 +259,20 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
                     <ListMusic className="w-4 h-4" />
                   </div>
                   <div className="flex-1 text-start">
-                    <span className="block leading-tight">{isRTL ? 'الانتقال إلى قائمة الانتظار' : 'Go to Queue'}</span>
-                    <span className="text-[10px] text-zinc-400 font-normal">{isRTL ? 'عرض وإدارة المسارات القادمة' : 'View & manage upcoming tracks'}</span>
+                    <span className="block leading-tight">{isRTL ? 'قائمة الانتظار' : 'Queue'}</span>
+                  </div>
+                </button>
+
+                {/* 3.5 Audio & Equalizer Controls */}
+                <button
+                  onClick={() => handleAction(() => setEqualizerOpen(true))}
+                  className="w-full flex items-center gap-3.5 px-4 py-3 bg-transparent hover:bg-white/[0.06] active:bg-white/[0.1] transition-colors text-white font-bold text-xs sm:text-sm cursor-pointer"
+                >
+                  <div className="w-8 h-8 rounded-xl bg-white/10 text-zinc-200 flex items-center justify-center shrink-0">
+                    <Sliders className="w-4 h-4" />
+                  </div>
+                  <div className="flex-1 text-start">
+                    <span className="block leading-tight">{isRTL ? 'المعادل الصوتي' : 'Audio & Equalizer'}</span>
                   </div>
                 </button>
               </div>

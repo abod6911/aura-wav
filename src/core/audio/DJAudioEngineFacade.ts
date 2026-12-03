@@ -89,7 +89,45 @@ export class DJAudioEngineFacade {
 
   // iOS Background Survival & Keep-Alive Bridge
   private keepAliveAudio: HTMLAudioElement | null = null;
+  private keepAliveBlobUrl: string | null = null;
   private managedAudioObjectUrls = new Set<string>();
+
+  /**
+   * Generates a real 1-second 8kHz 8-bit silent PCM WAV Blob URL.
+   * Unlike a 0-byte WAV header, real PCM frames hold iOS CoreAudio active in the background
+   * across async track transitions when the iPhone screen is locked.
+   */
+  private getSilentKeepAliveUrl(): string {
+    if (this.keepAliveBlobUrl) return this.keepAliveBlobUrl;
+    try {
+      const sampleRate = 8000;
+      const numSamples = sampleRate; // 1.0 second of silence
+      const buffer = new ArrayBuffer(44 + numSamples);
+      const view = new DataView(buffer);
+      const writeStr = (offset: number, str: string) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, 'RIFF');
+      view.setUint32(4, 36 + numSamples, true);
+      writeStr(8, 'WAVE');
+      writeStr(12, 'fmt ');
+      view.setUint32(16, 16, true); // PCM chunk size
+      view.setUint16(20, 1, true); // PCM format
+      view.setUint16(22, 1, true); // mono
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate, true); // byte rate
+      view.setUint16(32, 1, true); // block align
+      view.setUint16(34, 8, true); // 8-bit unsigned PCM
+      writeStr(36, 'data');
+      view.setUint32(40, numSamples, true);
+      // 8-bit unsigned PCM silence is 0x80 (128)
+      new Uint8Array(buffer, 44).fill(128);
+      this.keepAliveBlobUrl = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+      return this.keepAliveBlobUrl;
+    } catch {
+      return 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+    }
+  }
 
 
   constructor() {
@@ -159,12 +197,34 @@ export class DJAudioEngineFacade {
         el.style.zIndex = '-1';
         el.setAttribute('playsinline', 'true');
         el.setAttribute('webkit-playsinline', 'true');
+        el.setAttribute('x-webkit-airplay', 'deny');
         el.loop = true;
-        el.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+        el.src = this.getSilentKeepAliveUrl();
         document.body.appendChild(el);
       }
       this.keepAliveAudio = el;
     }
+  }
+
+  /**
+   * Native iOS Safari / WKWebView AirPlay & Bluetooth Audio Route Picker support.
+   */
+  public canShowAirPlayPicker(): boolean {
+    const active = this.activeChannelName === 'A' ? this.channelA : this.channelB;
+    return Boolean(active?.audio && typeof (active.audio as any).webkitShowPlaybackTargetPicker === 'function');
+  }
+
+  public showAirPlayPicker(): boolean {
+    const active = this.activeChannelName === 'A' ? this.channelA : this.channelB;
+    if (active?.audio && typeof (active.audio as any).webkitShowPlaybackTargetPicker === 'function') {
+      try {
+        (active.audio as any).webkitShowPlaybackTargetPicker();
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
   }
 
   public startIosKeepAlive(): void {
@@ -1222,6 +1282,10 @@ export class DJAudioEngineFacade {
         isFinite(dur) &&
         dur > 0
       ) {
+        // Synchronously hold iOS CoreAudio session open before async nextTrack resolution
+        if (isIOSDevice()) {
+          this.startIosKeepAlive();
+        }
         this.beginTrackSwitch();
         if (this.callbacks.onTrackEnded) {
           this.callbacks.onTrackEnded();

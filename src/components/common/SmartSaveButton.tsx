@@ -105,7 +105,7 @@ export const SmartSaveButton: React.FC<SmartSaveButtonProps> = ({
               className="flex items-center justify-center"
             >
               <CheckCircle2
-                className={`${iconSizes[size]} text-[#1DB954] fill-[#1DB954] drop-shadow-[0_0_6px_rgba(29,185,84,0.45)]`}
+                className={`${iconSizes[size]} text-[#1DB954] fill-[#1DB954]`}
               />
             </motion.span>
           ) : (

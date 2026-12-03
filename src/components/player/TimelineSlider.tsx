@@ -258,7 +258,7 @@ export const TimelineSlider: React.FC<TimelineSliderProps> = memo(({
           {/* Always-Visible Progress Dot Thumb (Scales on hover/drag for precision seeking) */}
           <div
             ref={thumbRef}
-            className={`absolute -ml-[7px] w-3.5 h-3.5 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.65)] ring-2 ring-[#1DB954]/80 pointer-events-none z-20 transition-transform duration-150 ${
+            className={`absolute -ml-[7px] w-3.5 h-3.5 rounded-full bg-white shadow-md border border-black/15 pointer-events-none z-20 transition-transform duration-150 ${
               isDragging || isHovering ? 'scale-125' : 'scale-100'
             }`}
             style={{ left: `${initialPercent}%` }}
@@ -338,7 +338,7 @@ export const TimelineSlider: React.FC<TimelineSliderProps> = memo(({
           {/* Always-Visible Progress Dot Thumb (Visible on touch & desktop for immediate scrubbing) */}
           <div
             ref={thumbRef}
-            className={`absolute -ml-2 w-4 h-4 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.65)] ring-2 ring-[#1DB954]/80 pointer-events-none z-20 transition-transform duration-150 ${
+            className={`absolute -ml-2 w-4 h-4 rounded-full bg-white shadow-md border border-black/15 pointer-events-none z-20 transition-transform duration-150 ${
               isDragging || isHovering ? 'scale-125' : 'scale-100'
             }`}
             style={{ left: `${initialPercent}%` }}

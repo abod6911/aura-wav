@@ -60,17 +60,17 @@ export const AtmosphereBackground: React.FC = () => {
 
   // Pure GPU-composited CSS ambient mesh (Zero WebGL/2D-canvas frame loop overhead)
 
-  // On Mobile: pure deep obsidian with ultra-subtle ambient glow (Zero SVG turbulence haze, 100% crisp full-bleed)
+  // On Mobile: pure deep obsidian with calm understated atmospheric tone (Zero neon wash)
   if (isMobile) {
     return (
       <div className="fixed inset-0 pointer-events-none -z-10 overflow-hidden select-none bg-[#09090B]">
         <div
           className="absolute inset-0 transition-opacity duration-1000 ease-out"
           style={{
-            backgroundImage: `radial-gradient(circle 80vw at 50% 10%, rgba(var(--ambient-primary-rgb, 29, 185, 84), 0.08) 0%, transparent 65%), radial-gradient(circle 70vw at 0% 90%, rgba(var(--ambient-accent-rgb, 29, 185, 84), 0.05) 0%, transparent 60%)`,
+            backgroundImage: `radial-gradient(circle 80vw at 50% 8%, rgba(255, 255, 255, 0.03) 0%, transparent 62%), radial-gradient(circle 70vw at 0% 90%, rgba(var(--ambient-accent-rgb, 29, 185, 84), 0.025) 0%, transparent 55%)`,
           }}
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/20 via-transparent to-black/60" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/70" />
       </div>
     );
   }
@@ -80,15 +80,15 @@ export const AtmosphereBackground: React.FC = () => {
       {/* Deep Obsidian Base */}
       <div className="absolute inset-0 bg-[#060608]" />
 
-      {/* Zero-overhead CSS Ambient Mesh (replaces dual 60-120fps WebGL + 2D blur canvases) */}
+      {/* Subtle Editorial Ambient Mesh (Muted contrast — zero neon haze) */}
       <div
         className="absolute inset-0 transition-opacity duration-1000 ease-out"
         style={{
-          opacity: isPlaying ? (reactiveVisualsEnabled ? 0.55 : 0.75) : 0.35,
+          opacity: isPlaying ? (reactiveVisualsEnabled ? 0.28 : 0.36) : 0.16,
           backgroundImage: `
-            radial-gradient(circle 50vw at 15% 15%, rgba(${rgbColors.c1.map((v) => Math.round(v * 255)).join(',')}, 0.25) 0%, transparent 70%),
-            radial-gradient(circle 45vw at 85% 20%, rgba(${rgbColors.c2.map((v) => Math.round(v * 255)).join(',')}, 0.20) 0%, transparent 65%),
-            radial-gradient(circle 55vw at 20% 85%, rgba(${rgbColors.c3.map((v) => Math.round(v * 255)).join(',')}, 0.22) 0%, transparent 70%)
+            radial-gradient(circle 50vw at 15% 15%, rgba(${rgbColors.c1.map((v) => Math.round(v * 255)).join(',')}, 0.22) 0%, transparent 70%),
+            radial-gradient(circle 45vw at 85% 20%, rgba(${rgbColors.c2.map((v) => Math.round(v * 255)).join(',')}, 0.16) 0%, transparent 65%),
+            radial-gradient(circle 55vw at 20% 85%, rgba(${rgbColors.c3.map((v) => Math.round(v * 255)).join(',')}, 0.14) 0%, transparent 70%)
           `,
         }}
       />

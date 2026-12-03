@@ -189,7 +189,7 @@ export const WaveformTimeline: React.FC<WaveformTimelineProps> = memo(({
           <div
             style={{ left: `${cueInRatio * 100}%` }}
             title={`Cue-In: ${formatDuration(effectiveCueIn)}`}
-            className="absolute top-0 bottom-0 w-[1.5px] bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] pointer-events-none z-10 opacity-70 group-hover:opacity-100"
+            className="absolute top-0 bottom-0 w-[1.5px] bg-emerald-400 pointer-events-none z-10 opacity-70 group-hover:opacity-100"
           >
             <span className="absolute -bottom-4 -translate-x-1/2 text-[8px] font-mono font-bold text-emerald-400 bg-black/60 px-1 rounded">
               IN
@@ -202,7 +202,7 @@ export const WaveformTimeline: React.FC<WaveformTimelineProps> = memo(({
           <div
             style={{ left: `${cueOutRatio * 100}%` }}
             title={`Cue-Out: ${formatDuration(effectiveCueOut)}`}
-            className="absolute top-0 bottom-0 w-[1.5px] bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)] pointer-events-none z-10 opacity-70 group-hover:opacity-100"
+            className="absolute top-0 bottom-0 w-[1.5px] bg-amber-400 pointer-events-none z-10 opacity-70 group-hover:opacity-100"
           >
             <span className="absolute -bottom-4 -translate-x-1/2 text-[8px] font-mono font-bold text-amber-400 bg-black/60 px-1 rounded">
               OUT

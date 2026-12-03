@@ -146,7 +146,7 @@ const MiniPlayerProgressBar: React.FC = () => {
         {/* Always-Visible Progress Dot */}
         <div
           ref={thumbRef}
-          className={`absolute top-1/2 -translate-y-1/2 -ml-1 rounded-full bg-white shadow-[0_0_6px_rgba(29,185,84,0.9)] ring-1 ring-[#1DB954] pointer-events-none transition-transform duration-100 ${
+          className={`absolute top-1/2 -translate-y-1/2 -ml-1 rounded-full bg-white shadow-sm ring-1 ring-white/30 pointer-events-none transition-transform duration-100 ${
             isDragging ? 'w-3 h-3 -ml-1.5 scale-110' : 'w-2 h-2'
           }`}
           style={{ left: `${startPct}%` }}

@@ -195,7 +195,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
         <div
           className={`w-[2px] rounded-full transition-[height,background-color,opacity] duration-150 ${
             isResizing
-              ? 'h-[calc(100%-16px)] bg-[#1DB954] opacity-100 shadow-[0_0_8px_rgba(29,185,84,0.6)]'
+              ? 'h-[calc(100%-16px)] bg-[#1DB954] opacity-100'
               : 'h-[calc(100%-24px)] bg-white/35 opacity-0 group-hover:opacity-100'
           }`}
         />
