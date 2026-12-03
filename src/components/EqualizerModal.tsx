@@ -185,8 +185,9 @@ const REVERB_SPACES: {
   },
 ];
 
-export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void }> = ({
+export const EqualizerPanel: React.FC<{ embedded?: boolean; manualOnly?: boolean; onDone?: () => void }> = ({
   embedded = false,
+  manualOnly = false,
   onDone,
 }) => {
   const [modalTab, setModalTab] = useState<'eq' | 'pro_dsp'>('eq');
@@ -365,33 +366,39 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
 
           {/* ── 1. Segmented Control + Reset ── */}
           <div className="flex items-center justify-between gap-3">
-            {/* Apple-Style Segmented Control */}
-            <div className="grid grid-cols-2 p-1 bg-white/[0.05] rounded-xl border border-white/[0.06] text-xs flex-1 sm:flex-initial">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.96 }}
-                onClick={() => setModalTab('eq')}
-                className={`py-1.5 px-3.5 rounded-lg font-medium transition-colors text-center cursor-pointer ${
-                  modalTab === 'eq'
-                    ? 'bg-white text-black font-semibold shadow-sm'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {embedded ? 'الإيكولايزر' : 'أنماط الصوت'}
-              </motion.button>
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.96 }}
-                onClick={() => setModalTab('pro_dsp')}
-                className={`py-1.5 px-3.5 rounded-lg font-medium transition-colors text-center cursor-pointer ${
-                  modalTab === 'pro_dsp'
-                    ? 'bg-white text-black font-semibold shadow-sm'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                المؤثرات
-              </motion.button>
-            </div>
+            {manualOnly ? (
+              <span className="text-xs font-semibold text-zinc-400">
+                ضبط الترددات يدوياً
+              </span>
+            ) : (
+              /* Apple-Style Segmented Control */
+              <div className="grid grid-cols-2 p-1 bg-white/[0.05] rounded-xl border border-white/[0.06] text-xs flex-1 sm:flex-initial">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => setModalTab('eq')}
+                  className={`py-1.5 px-3.5 rounded-lg font-medium transition-colors text-center cursor-pointer ${
+                    modalTab === 'eq'
+                      ? 'bg-white text-black font-semibold shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  أنماط الصوت
+                </motion.button>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => setModalTab('pro_dsp')}
+                  className={`py-1.5 px-3.5 rounded-lg font-medium transition-colors text-center cursor-pointer ${
+                    modalTab === 'pro_dsp'
+                      ? 'bg-white text-black font-semibold shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  المؤثرات
+                </motion.button>
+              </div>
+            )}
 
             {modalTab === 'eq' && embedded && (
               <motion.button
@@ -693,7 +700,8 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                 </div>
               </div>
 
-              {/* Bottom Half: Crossfade & Bass Engine Studio Units */}
+              {/* Bottom Half: Crossfade & Bass Engine Studio Units (hidden in Settings manual-only EQ screen) */}
+              {!manualOnly && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {/* Crossfade Unit */}
                 <div className="bg-[#16161A] border border-white/[0.07] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5">
@@ -827,6 +835,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   </div>
                 </div>
               </div>
+              )}
             </div>
           )}
 

@@ -355,7 +355,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
               )}
               <h2 className="text-lg font-black text-white tracking-tight truncate">
                 {settingsTab === 'equalizer'
-                  ? isRTL ? 'المعادل الصوتي' : 'Equalizer'
+                  ? isRTL ? 'الإيكولايزر' : 'Equalizer'
                   : isRTL ? 'الإعدادات' : 'Settings'}
               </h2>
             </div>
@@ -381,7 +381,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   exit={{ opacity: 0, x: isRTL ? 14 : -14 }}
                   transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <EqualizerPanel embedded onDone={() => setSettingsTab('main')} />
+                  <EqualizerPanel embedded manualOnly onDone={() => setSettingsTab('main')} />
                 </motion.div>
               ) : (
                 <motion.div
@@ -604,7 +604,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                     <div className="rounded-2xl bg-[#181818] border border-white/[0.06] overflow-hidden divide-y divide-white/[0.05]">
                       <SettingRow
                         icon={<Sliders className="w-4 h-4 text-[#1DB954]" />}
-                        title={isRTL ? 'الإيكولايزر وضبط الصوت' : 'Equalizer & Audio'}
+                        title={isRTL ? 'الإيكولايزر' : 'Equalizer'}
                         onClick={() => setSettingsTab('equalizer')}
                         isRTL={isRTL}
                         showChevron
