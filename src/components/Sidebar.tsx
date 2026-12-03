@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
@@ -15,11 +15,28 @@ import {
   FolderOpen,
   Settings,
   Radio,
-  Users,
-  Disc3,
   Pin,
 } from 'lucide-react';
 import { getAllArtists, getAllAlbums } from '../utils/catalogSelectors';
+
+const SIDEBAR_STORAGE_KEY = 'aura_sidebar_width';
+const SIDEBAR_COLLAPSED_WIDTH = 78;
+const SIDEBAR_MIN_WIDTH = 220;
+const SIDEBAR_DEFAULT_WIDTH = 290;
+const SIDEBAR_MAX_WIDTH = 460;
+const SIDEBAR_COLLAPSE_THRESHOLD = 145;
+
+function loadSavedSidebarWidth(): number {
+  try {
+    if (typeof localStorage === 'undefined') return SIDEBAR_DEFAULT_WIDTH;
+    const raw = Number(localStorage.getItem(SIDEBAR_STORAGE_KEY));
+    if (!Number.isFinite(raw) || raw <= 0) return SIDEBAR_DEFAULT_WIDTH;
+    if (raw <= SIDEBAR_COLLAPSE_THRESHOLD) return SIDEBAR_COLLAPSED_WIDTH;
+    return Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, raw));
+  } catch {
+    return SIDEBAR_DEFAULT_WIDTH;
+  }
+}
 
 interface SidebarProps {
   onOpenImport: () => void;
@@ -48,6 +65,90 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
   const selectedAlbumName = usePlayerStore((state) => state.selectedAlbumName);
 
   const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadSavedSidebarWidth());
+  const [isResizing, setIsResizing] = useState(false);
+  const lastExpandedWidthRef = useRef<number>(
+    loadSavedSidebarWidth() > SIDEBAR_COLLAPSE_THRESHOLD ? loadSavedSidebarWidth() : SIDEBAR_DEFAULT_WIDTH
+  );
+  const dragStartRef = useRef<{ x: number; width: number } | null>(null);
+
+  const isCollapsed = sidebarWidth <= SIDEBAR_COLLAPSE_THRESHOLD;
+
+  const persistSidebarWidth = useCallback((w: number) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(Math.round(w)));
+      }
+    } catch {}
+    if (w > SIDEBAR_COLLAPSE_THRESHOLD) {
+      lastExpandedWidthRef.current = w;
+    }
+  }, []);
+
+  const handleResizePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    dragStartRef.current = { x: e.clientX, width: sidebarWidth };
+    setIsResizing(true);
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const prevCursor = document.body.style.cursor;
+    const prevSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMove = (ev: PointerEvent) => {
+      if (!dragStartRef.current) return;
+      const { x: startX, width: startW } = dragStartRef.current;
+      // In RTL, sidebar is on the right -> dragging left (smaller clientX) widens it.
+      // In LTR, sidebar is on the left -> dragging right (larger clientX) widens it.
+      const delta = isRTL ? startX - ev.clientX : ev.clientX - startX;
+      const rawNext = startW + delta;
+
+      if (rawNext < SIDEBAR_COLLAPSE_THRESHOLD) {
+        setSidebarWidth(SIDEBAR_COLLAPSED_WIDTH);
+      } else {
+        const clamped = Math.max(SIDEBAR_MIN_WIDTH, Math.min(SIDEBAR_MAX_WIDTH, rawNext));
+        setSidebarWidth(clamped);
+        lastExpandedWidthRef.current = clamped;
+      }
+    };
+
+    const onUp = () => {
+      setIsResizing(false);
+      dragStartRef.current = null;
+      setSidebarWidth((current) => {
+        persistSidebarWidth(current);
+        return current;
+      });
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevSelect;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [isResizing, isRTL, persistSidebarWidth]);
+
+  const toggleSidebarCollapse = useCallback(() => {
+    setSidebarWidth((current) => {
+      const next =
+        current <= SIDEBAR_COLLAPSE_THRESHOLD
+          ? Math.max(SIDEBAR_MIN_WIDTH, lastExpandedWidthRef.current || SIDEBAR_DEFAULT_WIDTH)
+          : SIDEBAR_COLLAPSED_WIDTH;
+      persistSidebarWidth(next);
+      return next;
+    });
+  }, [persistSidebarWidth]);
 
   const allArtists = useMemo(() => {
     return filter === 'artists' ? getAllArtists(tracks) : [];
@@ -69,19 +170,49 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
 
   return (
     <aside
-      className="hidden lg:flex w-72 min-w-[270px] max-w-[280px] h-[100dvh] pb-24 p-2 flex-col gap-2 select-none z-30 shrink-0 bg-[#000000]"
+      style={{ width: `${sidebarWidth}px` }}
+      className={`hidden lg:flex relative h-[100dvh] pb-24 p-2 flex-col gap-2 select-none z-30 shrink-0 bg-[#000000] ${
+        isResizing ? '' : 'transition-[width] duration-200 ease-out'
+      }`}
       dir={dir}
     >
+      {/* Spotify-Style Drag-to-Resize Handle on Inner Edge (Left in RTL / Right in LTR) */}
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={isRTL ? 'تغيير عرض القائمة الجانبية' : 'Resize sidebar'}
+        aria-valuenow={sidebarWidth}
+        aria-valuemin={SIDEBAR_COLLAPSED_WIDTH}
+        aria-valuemax={SIDEBAR_MAX_WIDTH}
+        onPointerDown={handleResizePointerDown}
+        onDoubleClick={() => {
+          setSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+          persistSidebarWidth(SIDEBAR_DEFAULT_WIDTH);
+        }}
+        title={isRTL ? 'اسحب لتكبير أو تصغير القائمة (انقر مرتين لإعادة الضبط)' : 'Drag to resize sidebar (double-click to reset)'}
+        className="absolute inset-y-2 end-0 w-2.5 -me-1 z-40 cursor-col-resize group flex items-center justify-center touch-none"
+      >
+        <div
+          className={`w-[2px] rounded-full transition-[height,background-color,opacity] duration-150 ${
+            isResizing
+              ? 'h-[calc(100%-16px)] bg-[#1DB954] opacity-100 shadow-[0_0_8px_rgba(29,185,84,0.6)]'
+              : 'h-[calc(100%-24px)] bg-white/35 opacity-0 group-hover:opacity-100'
+          }`}
+        />
+      </div>
+
       {/* 1. Top Navigation Panel */}
-      <div className="bg-[#121212] rounded-xl p-3.5 flex flex-col gap-1 shrink-0">
+      <div className={`bg-[#121212] rounded-xl flex flex-col gap-1 shrink-0 ${isCollapsed ? 'p-2 items-center' : 'p-3.5'}`}>
         {/* Brand Block */}
-        <div className="px-2 pt-1 pb-3 flex items-center gap-2.5">
+        <div className={`pt-1 pb-2.5 flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2 gap-2.5'}`}>
           <div className="w-7 h-7 rounded-lg bg-[#1DB954] flex items-center justify-center text-black font-black shrink-0 shadow-sm">
             <Radio className="w-4 h-4 text-black stroke-[2.5]" />
           </div>
-          <span className="text-[15px] font-bold tracking-tight text-white" dir="ltr">
-            AURA<span className="text-[#1DB954]">.WAV</span>
-          </span>
+          {!isCollapsed && (
+            <span className="text-[15px] font-bold tracking-tight text-white truncate" dir="ltr">
+              AURA<span className="text-[#1DB954]">.WAV</span>
+            </span>
+          )}
         </div>
 
         {/* Main Tabs */}
@@ -90,7 +221,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
           whileTap={{ scale: 0.97 }}
           transition={LUXURY_SPRING}
           onClick={() => navigateTo({ tab: 'home' })}
-          className={`relative w-full flex items-center gap-4 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+          title={isRTL ? 'الرئيسية' : 'Home'}
+          className={`relative w-full flex items-center rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+            isCollapsed ? 'justify-center p-2.5' : 'gap-4 px-3 py-2.5'
+          } ${
             activeTab === 'home'
               ? 'text-white font-bold'
               : 'text-[#B3B3B3] hover:text-white hover:bg-white/[0.04]'
@@ -104,7 +238,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
             />
           )}
           <Home className={`relative z-10 w-5 h-5 shrink-0 ${activeTab === 'home' ? 'text-[#1DB954]' : 'text-[#B3B3B3]'}`} />
-          <span className="relative z-10">{isRTL ? 'الرئيسية' : 'Home'}</span>
+          {!isCollapsed && <span className="relative z-10 truncate">{isRTL ? 'الرئيسية' : 'Home'}</span>}
         </motion.button>
 
         <motion.button
@@ -115,7 +249,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
             navigateTo({ tab: 'search' });
             setTimeout(() => document.getElementById('main-search-input')?.focus(), 50);
           }}
-          className={`relative w-full flex items-center gap-4 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+          title={isRTL ? 'البحث' : 'Search'}
+          className={`relative w-full flex items-center rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+            isCollapsed ? 'justify-center p-2.5' : 'gap-4 px-3 py-2.5'
+          } ${
             activeTab === 'search'
               ? 'text-white font-bold'
               : 'text-[#B3B3B3] hover:text-white hover:bg-white/[0.04]'
@@ -129,34 +266,47 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
             />
           )}
           <Search className={`relative z-10 w-5 h-5 shrink-0 ${activeTab === 'search' ? 'text-[#1DB954]' : 'text-[#B3B3B3]'}`} />
-          <span className="relative z-10">{isRTL ? 'البحث' : 'Search'}</span>
+          {!isCollapsed && <span className="relative z-10 truncate">{isRTL ? 'البحث' : 'Search'}</span>}
         </motion.button>
       </div>
 
       {/* 2. Bottom Library Panel */}
       <div className="bg-[#121212] rounded-xl flex-1 flex flex-col min-h-0 overflow-hidden">
-        {/* Library Header (Clickable to open Library Folders view) */}
-        <div className="px-4 pt-3.5 pb-2 flex items-center justify-between shrink-0">
+        {/* Library Header (Click Library icon to collapse/expand like Spotify, or open Library) */}
+        <div className={`pt-3.5 pb-2 flex items-center shrink-0 ${isCollapsed ? 'justify-center px-1' : 'justify-between px-4'}`}>
           <button
             type="button"
-            onClick={() => navigateTo({ tab: 'library' })}
-            className={`flex items-center gap-2.5 transition-colors cursor-pointer ${
+            onClick={() => {
+              if (isCollapsed) {
+                toggleSidebarCollapse();
+              } else {
+                navigateTo({ tab: 'library' });
+              }
+            }}
+            title={isCollapsed ? (isRTL ? 'توسيع المكتبة' : 'Expand Your Library') : (isRTL ? 'فتح المكتبة' : 'Open Your Library')}
+            className={`flex items-center gap-2.5 transition-colors cursor-pointer min-w-0 ${
               activeTab === 'library' ? 'text-white' : 'text-[#B3B3B3] hover:text-white'
             }`}
           >
             <Library className={`w-5 h-5 shrink-0 ${activeTab === 'library' ? 'text-[#1DB954]' : ''}`} />
-            <span className="text-sm font-bold">{isRTL ? 'مكتبتك' : 'Your Library'}</span>
+            {!isCollapsed && <span className="text-sm font-bold truncate">{isRTL ? 'مكتبتك' : 'Your Library'}</span>}
           </button>
-          <button
-            onClick={handleCreatePlaylist}
-            title={isRTL ? 'إنشاء قائمة تشغيل' : 'Create playlist'}
-            className="p-1.5 rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+          {!isCollapsed && (
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleCreatePlaylist}
+                title={isRTL ? 'إنشاء قائمة تشغيل' : 'Create playlist'}
+                className="p-1.5 rounded-full text-[#B3B3B3] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Filter Pills */}
+        {!isCollapsed && (
         <div className="px-2.5 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0 scroll-smooth">
           {[
             { id: 'all' as const, label: isRTL ? 'الكل' : 'All' },
@@ -190,20 +340,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
             );
           })}
         </div>
+        )}
 
         {/* Scrollable Library Content */}
-        <div className="flex-1 overflow-y-auto px-2 py-1.5 space-y-0.5 custom-scrollbar">
+        <div className={`flex-1 overflow-y-auto py-1.5 space-y-0.5 custom-scrollbar ${isCollapsed ? 'px-1.5' : 'px-2'}`}>
           {/* Pinned Item: Liked Songs */}
           {(filter === 'all' || filter === 'favorites') && (
             <button
               onClick={() => navigateTo({ tab: 'favorites' })}
-              className={`w-full flex items-center gap-3 p-2 rounded-lg text-start transition-colors cursor-pointer group ${
+              title={isRTL ? `أغانيك المفضلة (${favorites.length})` : `Liked Songs (${favorites.length})`}
+              className={`w-full flex items-center rounded-lg text-start transition-colors cursor-pointer group ${
+                isCollapsed ? 'justify-center p-1.5' : 'gap-3 p-2'
+              } ${
                 activeTab === 'favorites' ? 'bg-[#282828]' : 'hover:bg-[#1f1f1f]'
               }`}
             >
               <div className="w-12 h-12 rounded-md bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] flex items-center justify-center shrink-0 shadow-sm">
                 <Heart className="w-5 h-5 text-white fill-white" />
               </div>
+              {!isCollapsed && (
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-semibold text-white truncate">
                   {isRTL ? 'أغانيك المفضلة' : 'Liked Songs'}
@@ -213,6 +368,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                   <span>{isRTL ? `قائمة • ${favorites.length} أغنية` : `Playlist • ${favorites.length} songs`}</span>
                 </div>
               </div>
+              )}
             </button>
           )}
 
@@ -220,13 +376,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
           {(filter === 'all' || filter === 'tracks') && (
             <button
               onClick={() => navigateTo({ tab: 'library' })}
-              className={`w-full flex items-center gap-3 p-2 rounded-lg text-start transition-colors cursor-pointer group ${
+              title={isRTL ? `كل الأغاني (${tracks.length})` : `All Tracks (${tracks.length})`}
+              className={`w-full flex items-center rounded-lg text-start transition-colors cursor-pointer group ${
+                isCollapsed ? 'justify-center p-1.5' : 'gap-3 p-2'
+              } ${
                 activeTab === 'library' ? 'bg-[#282828]' : 'hover:bg-[#1f1f1f]'
               }`}
             >
               <div className="w-12 h-12 rounded-md bg-[#242424] border border-white/[0.06] flex items-center justify-center shrink-0 shadow-sm">
                 <Music className="w-5 h-5 text-[#1DB954]" />
               </div>
+              {!isCollapsed && (
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-semibold text-white truncate">
                   {isRTL ? 'كل الأغاني' : 'All Tracks'}
@@ -235,6 +395,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                   <span>{isRTL ? `المكتبة • ${tracks.length} أغنية` : `Library • ${tracks.length} tracks`}</span>
                 </div>
               </div>
+              )}
             </button>
           )}
 
@@ -246,17 +407,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                 return (
                   <button
                     key={playlist.id}
+                    title={playlist.name}
                     onClick={() => {
                       setSelectedPlaylistId(playlist.id);
                       navigateTo({ tab: 'playlists', playlistId: playlist.id });
                     }}
-                    className={`w-full flex items-center gap-3 p-2 rounded-lg text-start transition-colors cursor-pointer group ${
+                    className={`w-full flex items-center rounded-lg text-start transition-colors cursor-pointer group ${
+                      isCollapsed ? 'justify-center p-1.5' : 'gap-3 p-2'
+                    } ${
                       isSelected ? 'bg-[#282828]' : 'hover:bg-[#1f1f1f]'
                     }`}
                   >
                     <div className="w-12 h-12 rounded-md bg-[#242424] border border-white/[0.06] flex items-center justify-center shrink-0 overflow-hidden">
                       <ListMusic className="w-5 h-5 text-zinc-400 group-hover:text-white transition-colors" />
                     </div>
+                    {!isCollapsed && (
                     <div className="flex-1 min-w-0">
                       <div className={`text-xs font-semibold truncate ${isSelected ? 'text-[#1DB954]' : 'text-white'}`}>
                         {playlist.name}
@@ -265,6 +430,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                         {isRTL ? `قائمة • ${playlist.trackIds.length} أغنية` : `Playlist • ${playlist.trackIds.length} songs`}
                       </div>
                     </div>
+                    )}
                   </button>
                 );
               })}
@@ -279,8 +445,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                 return (
                   <button
                     key={artist.name}
+                    title={artist.name}
                     onClick={() => openArtist(artist.name)}
-                    className={`w-full flex items-center gap-3 p-2 rounded-lg text-start transition-colors cursor-pointer group ${
+                    className={`w-full flex items-center rounded-lg text-start transition-colors cursor-pointer group ${
+                      isCollapsed ? 'justify-center p-1.5' : 'gap-3 p-2'
+                    } ${
                       isSelected ? 'bg-[#282828]' : 'hover:bg-[#1f1f1f]'
                     }`}
                   >
@@ -292,6 +461,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                         loading="lazy"
                       />
                     </div>
+                    {!isCollapsed && (
                     <div className="flex-1 min-w-0">
                       <div className={`text-xs font-semibold truncate ${isSelected ? 'text-[#1DB954]' : 'text-white'}`}>
                         {artist.name}
@@ -300,6 +470,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                         {isRTL ? `فنان • ${artist.trackCount} مسار` : `Artist • ${artist.trackCount} tracks`}
                       </div>
                     </div>
+                    )}
                   </button>
                 );
               })}
@@ -314,8 +485,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                 return (
                   <button
                     key={album.name}
+                    title={album.name}
                     onClick={() => openAlbum(album.name, album.artist)}
-                    className={`w-full flex items-center gap-3 p-2 rounded-lg text-start transition-colors cursor-pointer group ${
+                    className={`w-full flex items-center rounded-lg text-start transition-colors cursor-pointer group ${
+                      isCollapsed ? 'justify-center p-1.5' : 'gap-3 p-2'
+                    } ${
                       isSelected ? 'bg-[#282828]' : 'hover:bg-[#1f1f1f]'
                     }`}
                   >
@@ -327,6 +501,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                         loading="lazy"
                       />
                     </div>
+                    {!isCollapsed && (
                     <div className="flex-1 min-w-0">
                       <div className={`text-xs font-semibold truncate ${isSelected ? 'text-[#1DB954]' : 'text-white'}`}>
                         {album.name}
@@ -335,6 +510,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
                         {isRTL ? `ألبوم • ${album.artist}` : `Album • ${album.artist}`}
                       </div>
                     </div>
+                    )}
                   </button>
                 );
               })}
@@ -343,7 +519,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
         </div>
 
         {/* Bottom Utility Bar */}
-        <div className="p-2 border-t border-white/[0.06] flex items-center justify-around text-[#B3B3B3] shrink-0">
+        <div className={`p-2 border-t border-white/[0.06] flex items-center text-[#B3B3B3] shrink-0 ${isCollapsed ? 'flex-col gap-1' : 'justify-around'}`}>
           <motion.button
             type="button"
             whileHover={{ scale: 1.12, y: -1 }}
