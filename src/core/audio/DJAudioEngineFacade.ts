@@ -68,6 +68,7 @@ export class DJAudioEngineFacade {
   private preloadTriggered = false;
   private isUnlocked = false;
   private isSwitchingTrack = false;
+  private trackSwitchSeq = 0;
   private transitionIncomingDeck: DeckChannel | null = null;
   private hasCrossedMidpoint = false;
 
@@ -269,13 +270,18 @@ export class DJAudioEngineFacade {
     });
   }
 
-  public beginTrackSwitch(): void {
+  public beginTrackSwitch(): number {
     this.isSwitchingTrack = true;
+    this.trackSwitchSeq += 1;
     // Bridge background audio session on iOS while next track URL is resolved asynchronously
     this.startIosKeepAlive();
+    return this.trackSwitchSeq;
   }
 
-  public endTrackSwitch(): void {
+  public endTrackSwitch(expectedSeq?: number): void {
+    if (expectedSeq !== undefined && expectedSeq !== this.trackSwitchSeq) {
+      return;
+    }
     this.isSwitchingTrack = false;
     if (isDirectNativeAudioMode()) {
       this.pauseIosKeepAlive();
@@ -371,10 +377,7 @@ export class DJAudioEngineFacade {
   // --- Playback Controls ---
 
   public async playTrack(track: Track): Promise<boolean> {
-    this.isSwitchingTrack = true;
-    if (isDirectNativeAudioMode()) {
-      this.startIosKeepAlive();
-    }
+    const switchSeq = this.beginTrackSwitch();
     await this.initContext();
     this.primeDecks();
 
@@ -404,15 +407,16 @@ export class DJAudioEngineFacade {
       newActive.setPreampGain(this.normalizer.computeLinearGain(track));
       try {
         await newActive.play();
+        if (switchSeq !== this.trackSwitchSeq) return true;
         this.notifyPlaybackState(true);
         this.timerWorker.start(100);
         this.startIosKeepAlive();
         this.purgeUnusedObjectUrls();
-        this.isSwitchingTrack = false;
+        this.endTrackSwitch(switchSeq);
         return true;
       } catch (err: any) {
-        if (err?.name === 'AbortError') {
-          this.isSwitchingTrack = false;
+        if (err?.name === 'AbortError' || switchSeq !== this.trackSwitchSeq) {
+          this.endTrackSwitch(switchSeq);
           return true;
         }
         console.warn('[DJAudioEngine] Hot-swap play error, falling back:', err);
@@ -430,28 +434,24 @@ export class DJAudioEngineFacade {
 
     try {
       const audioUrl = await this.resolveTrackUrl(track);
+      if (switchSeq !== this.trackSwitchSeq) return true;
       active.loadTrackUrl(track, audioUrl, audioUrl.startsWith('blob:'));
       active.setVolume(this.masterGain ? 1.0 : this.masterVolume);
 
       await active.play();
+      if (switchSeq !== this.trackSwitchSeq) return true;
       this.notifyPlaybackState(true);
       this.timerWorker.start(100);
-      if (isDirectNativeAudioMode()) {
-        this.pauseIosKeepAlive();
-      }
-      this.isSwitchingTrack = false;
+      this.endTrackSwitch(switchSeq);
       return true;
     } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        this.isSwitchingTrack = false;
+      if (err?.name === 'AbortError' || switchSeq !== this.trackSwitchSeq) {
+        this.endTrackSwitch(switchSeq);
         return true;
       }
       console.warn('[DJAudioEngine] Playback error:', err);
-      if (isDirectNativeAudioMode()) {
-        this.pauseIosKeepAlive();
-      }
       this.notifyPlaybackState(false);
-      this.isSwitchingTrack = false;
+      this.endTrackSwitch(switchSeq);
       return false;
     }
   }
@@ -1180,7 +1180,17 @@ export class DJAudioEngineFacade {
       clearStallTimer();
       const src = channel.audio.src || '';
       const isSilentBridge = !channel.track || !src || src.startsWith('data:audio/wav');
-      if (this.activeChannelName === channel.name && !this.isAutoMixing && !this.isSwitchingTrack && !isSilentBridge) {
+      const isStaleSrc = Boolean(channel.lastLoadedSrc && src && src !== channel.lastLoadedSrc);
+      const dur = channel.getDuration();
+      if (
+        this.activeChannelName === channel.name &&
+        !this.isAutoMixing &&
+        !this.isSwitchingTrack &&
+        !isSilentBridge &&
+        !isStaleSrc &&
+        isFinite(dur) &&
+        dur > 0
+      ) {
         this.beginTrackSwitch();
         if (this.callbacks.onTrackEnded) {
           this.callbacks.onTrackEnded();
@@ -1284,6 +1294,9 @@ export class DJAudioEngineFacade {
       const src = channel.audio.src || '';
       const isSilentBridge = !channel.track || !src || src.startsWith('data:audio/wav');
       if (isSilentBridge) return;
+      // Suppress transient errors while playTrack() is actively switching/retrying CORS or fallback sources
+      if (this.isSwitchingTrack) return;
+      if (channel.lastLoadedSrc && src !== channel.lastLoadedSrc) return;
       const audioErr = channel.audio.error;
       console.warn(`[DJAudioEngine] DeckChannel ${channel.name} audio error:`, audioErr, e);
       if (this.activeChannelName === channel.name) {
@@ -1332,7 +1345,8 @@ export class DJAudioEngineFacade {
   }
 
   private evaluateProgressThresholds(active: DeckChannel, cur: number, dur: number): void {
-    if (this.isAutoMixing || this.isPreparingTransition) return;
+    if (this.isSwitchingTrack || this.isAutoMixing || this.isPreparingTransition) return;
+    if (active.audio.paused || active.audio.ended || active.audio.readyState < 2) return;
 
     const remaining = dur - cur;
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -1351,7 +1365,13 @@ export class DJAudioEngineFacade {
       }
     }
 
-    if (!this.automixEnabled || this.autoMixTriggered || cur < 3.0 || dur <= 10.0) {
+    if (!this.automixEnabled || this.autoMixTriggered || cur < 3.0 || dur < 15.0) {
+      return;
+    }
+
+    // Never fire AutoMix on incomplete/partial progressive metadata durations (e.g. 12s reported for a 3-min track)
+    const knownDuration = active.track?.duration || 0;
+    if (knownDuration > 45 && dur < knownDuration * 0.65) {
       return;
     }
 
@@ -1446,12 +1466,7 @@ export class DJAudioEngineFacade {
     // 1. Direct in-memory Blob
     if (track.blob) return this.createManagedAudioUrl(track.blob);
 
-    // 2. Direct Blob URL
-    if (track.audioUrl && track.audioUrl.startsWith('blob:')) {
-      return track.audioUrl;
-    }
-
-    // 3. Stored offline Blob from AuraWaveOfflineDB / OPFS / Dexie (always prefer offline local copy!)
+    // 2. Stored offline Blob from AuraWaveOfflineDB / OPFS / Dexie (always prefer live local copy over stale blob URLs!)
     try {
       const offlineRecord = await getOfflineTrack(track.id);
       if (offlineRecord && offlineRecord.audioBlob && offlineRecord.audioBlob.size > 0) {
@@ -1475,6 +1490,11 @@ export class DJAudioEngineFacade {
       }
     } catch {}
 
+    // 3. Only reuse a blob: URL if it is still managed/alive in memory (prevents revoked blob: ERR_FILE_NOT_FOUND skips)
+    if (track.audioUrl && track.audioUrl.startsWith('blob:') && this.managedAudioObjectUrls.has(track.audioUrl)) {
+      return track.audioUrl;
+    }
+
     const isLocalHost = isDevLocalServer();
 
     // 4. Local songs folder path (ONLY on Vite localhost dev server where files are mounted)
@@ -1490,7 +1510,7 @@ export class DJAudioEngineFacade {
     // 6. Online stream resolver fallback (SoundCloud / Archive.org)
     const stream = await resolvePlayableStream(track);
     if (stream) return stream;
-    if (track.audioUrl && !track.audioUrl.startsWith('/songs/')) return track.audioUrl;
+    if (track.audioUrl && !track.audioUrl.startsWith('/songs/') && !track.audioUrl.startsWith('blob:')) return track.audioUrl;
     return '';
   }
 }

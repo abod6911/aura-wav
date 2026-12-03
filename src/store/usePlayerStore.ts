@@ -172,6 +172,8 @@ interface PlayerState {
   queue: Track[]; // Sequential playlist / album context
   originalQueue: Track[];
   history: Track[];
+  playbackBackStack: Track[];
+  playbackForwardStack: Track[];
   isPlaying: boolean;
   playbackState: PlaybackState;
   currentTime: number;
@@ -288,8 +290,12 @@ interface PlayerState {
   setActiveMood: (mood: string | null) => void;
   setSavedFolderName: (name: string) => void;
   importTracks: (newTracks: Track[], folderName?: string) => Promise<void>;
-  playTrack: (track: Track, newQueue?: Track[]) => Promise<void>;
-  togglePlayPause: () => void;
+  playTrack: (
+    track: Track,
+    newQueue?: Track[],
+    navMeta?: { mode?: 'user' | 'next' | 'prev' | 'resume' }
+  ) => Promise<void>;
+  togglePlayPause: () => Promise<void>;
   nextTrack: (options?: { forceImmediate?: boolean; isAutoMixTrigger?: boolean } | boolean) => Promise<void>;
   previousTrack: () => Promise<void>;
   seek: (time: number) => void;
@@ -390,7 +396,12 @@ interface PlayerState {
   setCarModeOpen: (open: boolean) => void;
   toggleCarMode: () => void;
   setDeviceSwitcherOpen: (open: boolean) => void;
-  handleTrackPlaybackError: (failedTrack: Track | null, error?: any) => Promise<void>;
+  handleTrackPlaybackError: (
+    failedTrack: Track | null,
+    error?: any,
+    expectedRequestId?: number,
+    allowAutoAdvance?: boolean
+  ) => Promise<void>;
   handleNetworkStreamError: (failedTrack: Track | null, lastPos?: number) => Promise<void>;
   handleOfflineTransition: () => Promise<void>;
   requestDirectoryAccess: () => Promise<boolean>;
@@ -408,6 +419,7 @@ interface PlayerState {
 let sleepTimerInterval: any = null;
 let activePlayRequestId = 0;
 let automixOutgoingTrack: Track | null = null;
+let lastPreviousTapAt = 0;
 
 export const resolveTrackAudioSource = async (tr: Track): Promise<Track> => {
   let resolved = tr;
@@ -572,10 +584,59 @@ export const resolveNextQueueTrack = async (state: {
   return null;
 };
 
+/**
+ * Strips ephemeral blob: URLs while preserving canonical catalog/cloud URLs
+ * so tracks stored in history, back/forward stacks, or localStorage never fail with ERR_FILE_NOT_FOUND.
+ */
+const sanitizeTrackForHistory = (track: Track): Track => {
+  if (!track.audioUrl?.startsWith('blob:')) {
+    return track;
+  }
+  const cat = resolveCatalogTrackItem(track.fileName, track.title, track.artist, track.trackNumber);
+  return {
+    ...track,
+    audioUrl: cat?.audioUrl && !cat.audioUrl.startsWith('blob:') ? cat.audioUrl : undefined,
+  };
+};
+
+const pushToBackStack = (stack: Track[], track: Track | null): Track[] => {
+  if (!track) return stack;
+  const clean = sanitizeTrackForHistory(track);
+  if (stack.length > 0 && stack[stack.length - 1]?.id === clean.id) {
+    return stack;
+  }
+  const updated = [...stack, clean].slice(-50);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        'aura_playback_back_stack',
+        JSON.stringify(
+          updated.slice(-30).map((t) => ({
+            id: t.id,
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            artworkUrl: t.artworkUrl,
+            coverUrl: t.coverUrl,
+            duration: t.duration,
+            audioUrl: t.audioUrl,
+            trackNumber: t.trackNumber,
+            fileName: t.fileName,
+            genre: t.genre,
+            category: t.category,
+          }))
+        )
+      );
+    }
+  } catch {}
+  return updated;
+};
+
 const pushTrackToHistory = (history: Track[], track: Track | null): Track[] => {
   if (!track) return history;
-  const filtered = history.filter((t) => t.id !== track.id);
-  const updated = [track, ...filtered].slice(0, 30);
+  const cleanTrack = sanitizeTrackForHistory(track);
+  const filtered = history.filter((t) => t.id !== cleanTrack.id);
+  const updated = [cleanTrack, ...filtered].slice(0, 30);
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(
@@ -597,7 +658,7 @@ const pushTrackToHistory = (history: Track[], track: Track | null): Track[] => {
       );
     }
   } catch {}
-  userSyncService.syncHistoryItem(track.id);
+  userSyncService.syncHistoryItem(cleanTrack.id);
   return updated;
 };
 
@@ -635,6 +696,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   const getStableNextResolution = async (forceRefresh = false): Promise<NextTrackResolution | null> => {
     const s = get();
     if (!s.currentTrack) return null;
+    if (s.playbackForwardStack.length > 0) {
+      const fwd = s.playbackForwardStack[s.playbackForwardStack.length - 1];
+      return {
+        targetTrack: await resolveTrackAudioSource(fwd),
+        fromUserQueue: false,
+        effectiveQueue: s.queue.length > 0 ? s.queue : (s.tracks.length > 0 ? s.tracks : s.catalogTracks),
+        nextIndex: 0,
+      };
+    }
     // Dynamic userQueue always takes priority and never caches across mutations
     if (s.userQueue.length > 0) {
       lockedAutoNext = null;
@@ -753,10 +823,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         error.message?.includes('timeout') ||
         error.name === 'NetworkError'
       ));
+      const reqId = activePlayRequestId;
       if (isNetworkError) {
         get().handleNetworkStreamError(failedTrack).catch(() => {});
       } else {
-        get().handleTrackPlaybackError(failedTrack, error).catch(() => {});
+        get().handleTrackPlaybackError(failedTrack, error, reqId, false).catch(() => {});
       }
     },
     onNetworkStalled: (stalledTrack, curTime) => {
@@ -816,6 +887,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         playbackState: 'playing',
         isPlaying: true,
         history: outgoing && outgoing.id !== incomingTrack.id ? pushTrackToHistory(get().history, outgoing) : get().history,
+        playbackBackStack: outgoing && outgoing.id !== incomingTrack.id ? pushToBackStack(get().playbackBackStack, outgoing) : get().playbackBackStack,
       });
       updateMediaSession(incomingTrack, true, getMediaSessionCallbacks(get));
     },
@@ -831,7 +903,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         duration: (isFinite(liveDuration) && liveDuration > 0 ? liveDuration : 0) || (currentDur > 0 ? currentDur : (newTrack.duration || 0)),
         isAutoMixingLive: false,
         ...(outgoing && outgoing.id !== newTrack.id && get().history[0]?.id !== outgoing.id
-          ? { history: pushTrackToHistory(get().history, outgoing) }
+          ? {
+              history: pushTrackToHistory(get().history, outgoing),
+              playbackBackStack: pushToBackStack(get().playbackBackStack, outgoing),
+            }
           : {}),
       });
       if (!newTrack.syncedLyrics || newTrack.syncedLyrics.length === 0) {
@@ -867,6 +942,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     queue: [],
     originalQueue: [],
     history: [],
+    playbackBackStack: [],
+    playbackForwardStack: [],
     isPlaying: false,
     playbackState: 'idle',
     currentTime: 0,
@@ -992,6 +1069,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         currentTrack: null,
         queue: [],
         history: [],
+        playbackBackStack: [],
+        playbackForwardStack: [],
         isPlaying: false,
         currentTime: 0,
         duration: 0,
@@ -1301,6 +1380,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         let initialTrack: Track | null = null;
         let initialTime = 0;
         let savedHistory: Track[] = [];
+        let savedBackStack: Track[] = [];
         let savedShuffle = false;
         let savedRepeatMode: RepeatMode = 'off';
         let savedEqGains: [number, number, number, number, number] | null = null;
@@ -1326,8 +1406,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             const h = localStorage.getItem('aura_history_last30');
             if (h) {
               try {
-                savedHistory = JSON.parse(h);
+                savedHistory = JSON.parse(h).map(sanitizeTrackForHistory);
               } catch {}
+            }
+
+            const bs = localStorage.getItem('aura_playback_back_stack');
+            if (bs) {
+              try {
+                savedBackStack = JSON.parse(bs).map(sanitizeTrackForHistory);
+              } catch {}
+            } else if (savedHistory.length > 1) {
+              savedBackStack = [...savedHistory.slice(1)].reverse();
             }
 
             savedShuffle = localStorage.getItem('aura_shuffle') === 'true';
@@ -1359,6 +1448,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           shuffle: savedShuffle,
           repeatMode: savedRepeatMode,
           history: savedHistory,
+          playbackBackStack: savedBackStack,
           ...(savedEqGains ? { eqGains: savedEqGains } : {}),
           ...(savedEqPreset ? { activeEqPreset: savedEqPreset } : {}),
           downloadedTrackIds: Array.from(new Set([...((audioBlobKeys as string[]) || []), ...(offlineTrackKeys || [])])),
@@ -1540,13 +1630,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       get().addToast(`تم حفظ وربط ${newTracks.length} مسار في نفس أماكنها الأصلية بنجاح`, undefined, 'success');
     },
 
-    playTrack: async (track: Track, newQueue?: Track[]) => {
+    playTrack: async (
+      track: Track,
+      newQueue?: Track[],
+      navMeta?: { mode?: 'user' | 'next' | 'prev' | 'resume' }
+    ) => {
       cancelNetworkAutoResume();
+      const mode = navMeta?.mode || 'user';
+      const isExplicitPick = mode === 'user' || mode === 'prev';
       const currentRequestId = ++activePlayRequestId;
       djAudioEngine.beginTrackSwitch();
 
       // 0ms INSTANT OPTIMISTIC UI UPDATE: Immediately switch currentTrack, queue, artwork, and status
       const initState = get();
+      const outgoingTrack = initState.currentTrack;
       const initPool = initState.tracks.length > 0 ? initState.tracks : initState.catalogTracks;
       let optimisticQueue = initState.queue;
       if (newQueue && newQueue.length > 0) {
@@ -1555,6 +1652,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         optimisticQueue = initPool;
       }
 
+      const backStackUpdate =
+        mode === 'user' && outgoingTrack && outgoingTrack.id !== track.id
+          ? {
+              playbackBackStack: pushToBackStack(initState.playbackBackStack, outgoingTrack),
+              playbackForwardStack: [] as Track[],
+            }
+          : {};
+
       set({
         currentTrack: track,
         queue: optimisticQueue,
@@ -1562,6 +1667,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         playbackState: 'buffering',
         currentTime: 0,
         duration: track.duration || 0,
+        ...(mode === 'user' ? { trackTransitionDirection: 'fade' as const } : {}),
+        ...backStackUpdate,
       });
 
       try {
@@ -1577,6 +1684,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const state = get();
 
       let playableTrack: Track = { ...track };
+      // Never reuse stale/revoked blob: URLs persisted from earlier sessions or cache runs
+      if (playableTrack.audioUrl?.startsWith('blob:') && !playableTrack.file && !playableTrack.blob) {
+        playableTrack.audioUrl = undefined;
+      }
 
       // Offline Guard: Prevent network fetch failure and toast informative guidance
       if (!state.isOnline) {
@@ -1653,16 +1764,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       }
 
-      // 3. Localhost path (only when on localhost where files are served)
+      // 3. Catalog & localhost resolution (always recover canonical HTTPS URL if audioUrl was cleared/local)
       if (!playableTrack.file && !playableTrack.blob) {
-        if (!isLocalHost) {
-          // On remote production hosts (Vercel), strip invalid /songs/ paths so it streams online
-          if (playableTrack.audioUrl && playableTrack.audioUrl.startsWith('/songs/')) {
-            playableTrack = { ...playableTrack, audioUrl: undefined };
-          }
-        } else if (!playableTrack.audioUrl) {
+        if (!isLocalHost && playableTrack.audioUrl && playableTrack.audioUrl.startsWith('/songs/')) {
+          playableTrack = { ...playableTrack, audioUrl: undefined };
+        }
+        if (!playableTrack.audioUrl) {
           const catItem = resolveCatalogTrackItem(playableTrack.fileName, playableTrack.title, playableTrack.artist, playableTrack.trackNumber);
-          if (catItem && catItem.audioUrl) {
+          if (catItem && catItem.audioUrl && (catItem.audioUrl.startsWith('http') || isLocalHost)) {
             playableTrack = { ...playableTrack, audioUrl: catItem.audioUrl, fileName: catItem.fileName };
           }
         }
@@ -1745,16 +1854,22 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       djAudioEngine.purgeUnusedObjectUrls();
 
-      // Phase 4: Watchdog timeout (8s local, 12s remote stream) to prevent silent hangs
+      // Phase 4: Watchdog timeout (10s local, 22s remote stream) to prevent silent hangs
       const isRemoteStream = !playableTrack.file && !playableTrack.blob;
-      const timeoutMs = isRemoteStream ? 12000 : 8000;
+      const timeoutMs = isRemoteStream ? 22000 : 10000;
       let watchdogHandled = false;
       const watchdogTimer = setTimeout(() => {
         const curState = get();
-        if (!watchdogHandled && curState.playbackState === 'buffering' && curState.currentTrack?.id === playableTrack.id) {
+        if (
+          !watchdogHandled &&
+          currentRequestId === activePlayRequestId &&
+          curState.playbackState === 'buffering' &&
+          curState.currentTrack?.id === playableTrack.id &&
+          !djAudioEngine.isPlaying()
+        ) {
           watchdogHandled = true;
           console.warn(`[Audio Engine] Watchdog timeout (${timeoutMs}ms) exceeded for: ${playableTrack.title}`);
-          get().handleTrackPlaybackError(playableTrack, new Error('Playback timeout'));
+          get().handleTrackPlaybackError(playableTrack, new Error('Playback timeout'), currentRequestId, !isExplicitPick);
         }
       }, timeoutMs);
 
@@ -1838,16 +1953,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           // 3. Alternative stream resolver fallback
           clearResolvedStreamCache(playableTrack);
           const fallbackUrl = await resolvePlayableStream({ ...playableTrack, audioUrl: undefined });
+          if (currentRequestId !== activePlayRequestId) return;
           if (fallbackUrl && fallbackUrl !== playableTrack.audioUrl) {
             playableTrack = { ...playableTrack, audioUrl: fallbackUrl };
             const retrySuccess = await djAudioEngine.playTrack(playableTrack);
+            if (currentRequestId !== activePlayRequestId) return;
             if (retrySuccess) {
               set({ isPlaying: true, playbackState: 'playing', currentTrack: playableTrack });
               return;
             }
           }
           set({ isPlaying: false, playbackState: 'error' });
-          await get().handleTrackPlaybackError(playableTrack, new Error('Stream resolution failed'));
+          await get().handleTrackPlaybackError(playableTrack, new Error('Stream resolution failed'), currentRequestId, !isExplicitPick);
         } else {
           set({ isPlaying: true, playbackState: 'playing', consecutivePlaybackErrors: 0 });
 
@@ -1891,10 +2008,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       }).catch(async (err) => {
         cancelWatchdog();
+        if (currentRequestId !== activePlayRequestId) return;
         console.warn('Play track notice, trying direct stream fallback:', err);
         if (playableTrack.previewUrl) {
           const fallbackTrack = { ...playableTrack, audioUrl: playableTrack.previewUrl, isPreview: true };
           const fallbackSuccess = await djAudioEngine.playTrack(fallbackTrack);
+          if (currentRequestId !== activePlayRequestId) return;
           if (fallbackSuccess) {
             set({ isPlaying: true, playbackState: 'playing', currentTrack: fallbackTrack });
             get().addToast(
@@ -1906,7 +2025,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           }
         }
         set({ isPlaying: false, playbackState: 'error' });
-        await get().handleTrackPlaybackError(playableTrack, err);
+        await get().handleTrackPlaybackError(playableTrack, err, currentRequestId, !isExplicitPick);
       });
 
       // Background cover art enrichment if track has fallback cover
@@ -1991,22 +2110,50 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       djAudioEngine.beginTrackSwitch();
       djAudioEngine.primeDecks();
       const state = get();
-      const { currentTrack, automixEnabled, isPlaying, automixStyle } = state;
+      const { currentTrack, automixEnabled, isPlaying, automixStyle, playbackForwardStack } = state;
       const effectivePool = state.tracks.length > 0 ? state.tracks : state.catalogTracks;
       if (!currentTrack) {
         if (effectivePool.length > 0) {
-          get().playTrack(effectivePool[0], effectivePool);
+          await get().playTrack(effectivePool[0], effectivePool, { mode: 'next' });
         } else {
           djAudioEngine.endTrackSwitch();
         }
         return;
       }
 
+      const outgoingTrack = currentTrack;
       const isEnginePlaying = isPlaying || djAudioEngine.isPlaying();
       // AutoMix is ONLY for scheduled natural song endings, NOT manual user button taps!
       const isAutoMixTrigger = typeof options === 'object' && !!options.isAutoMixTrigger;
       const forceImmediate = typeof options === 'object' ? (options.forceImmediate !== false) : true;
       const shouldUseAutoMix = isAutoMixTrigger && !forceImmediate && automixEnabled && isEnginePlaying;
+
+      // If the user previously pressed Previous, Next returns them right back to the song they were listening to
+      if (playbackForwardStack.length > 0) {
+        const forwardTrack = playbackForwardStack[playbackForwardStack.length - 1];
+        const remainingForward = playbackForwardStack.slice(0, -1);
+        set({
+          playbackBackStack: pushToBackStack(state.playbackBackStack, outgoingTrack),
+          playbackForwardStack: remainingForward,
+          history: pushTrackToHistory(state.history, outgoingTrack),
+          trackTransitionDirection: 'next',
+        });
+        if (shouldUseAutoMix) {
+          automixOutgoingTrack = outgoingTrack;
+          set({ isAutoMixingLive: true });
+          try {
+            await djAudioEngine.transitionTo(forwardTrack, automixStyle);
+          } finally {
+            automixOutgoingTrack = null;
+            djAudioEngine.endTrackSwitch();
+          }
+        } else {
+          automixOutgoingTrack = null;
+          djAudioEngine.cancelActiveTransitions(true);
+          await get().playTrack(forwardTrack, undefined, { mode: 'next' });
+        }
+        return;
+      }
 
       const resolution = shouldUseAutoMix
         ? await getStableNextResolution()
@@ -2037,7 +2184,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       if (shouldUseAutoMix) {
         // Keep outgoing track alive and visible smoothly during the intro of crossfade until midpoint 50%
-        automixOutgoingTrack = currentTrack;
+        automixOutgoingTrack = outgoingTrack;
         set({
           isAutoMixingLive: true,
           trackTransitionDirection: 'next',
@@ -2050,6 +2197,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       } else {
         automixOutgoingTrack = null;
+        djAudioEngine.cancelActiveTransitions(true);
         set({
           currentTrack: targetTrack,
           isPlaying: true,
@@ -2057,12 +2205,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           currentTime: 0,
           duration: targetTrack.duration || 0,
           trackTransitionDirection: 'next',
+          history: pushTrackToHistory(get().history, outgoingTrack),
+          playbackBackStack:
+            outgoingTrack.id !== targetTrack.id
+              ? pushToBackStack(get().playbackBackStack, outgoingTrack)
+              : get().playbackBackStack,
         });
-        djAudioEngine.cancelActiveTransitions(true);
-        set({
-          history: pushTrackToHistory(get().history, currentTrack),
-        });
-        await get().playTrack(targetTrack);
+        await get().playTrack(targetTrack, undefined, { mode: 'next' });
       }
 
       if (!targetTrack.syncedLyrics || targetTrack.syncedLyrics.length === 0) {
@@ -2080,36 +2229,80 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     previousTrack: async () => {
       cancelNetworkAutoResume();
       triggerHaptic('light');
-      djAudioEngine.beginTrackSwitch();
       djAudioEngine.primeDecks();
-      djAudioEngine.cancelActiveTransitions(true);
-      const { queue, currentTrack, currentTime } = get();
+      const { queue, currentTrack, currentTime, playbackBackStack, playbackForwardStack, history } = get();
       if (!currentTrack) {
         djAudioEngine.endTrackSwitch();
         return;
       }
 
-      if (currentTime > 3) {
-        djAudioEngine.endTrackSwitch();
+      const now = Date.now();
+      const isQuickDoubleTap = now - lastPreviousTapAt <= 2000;
+      lastPreviousTapAt = now;
+
+      if (currentTime > 3 && !isQuickDoubleTap) {
         djAudioEngine.seek(0);
+        set({ currentTime: 0 });
         return;
       }
 
-      const effectivePool = get().tracks.length > 0 ? get().tracks : get().catalogTracks;
-      const effectiveQueue = queue.length > 0 ? queue : effectivePool;
-      const currentIndex = effectiveQueue.findIndex((t) => t.id === currentTrack.id);
-      if (currentIndex > 0) {
-        const rawPrev = effectiveQueue[currentIndex - 1];
-        // 0ms Optimistic UI update on Previous button tap
+      // 1. Check real playback Back Stack (works across Search, AutoMix, Shuffle & Queue changes!)
+      let rawPrev: Track | null = null;
+      let nextBackStack = playbackBackStack;
+      for (let i = playbackBackStack.length - 1; i >= 0; i--) {
+        if (playbackBackStack[i]?.id && playbackBackStack[i].id !== currentTrack.id) {
+          rawPrev = playbackBackStack[i];
+          nextBackStack = playbackBackStack.slice(0, i);
+          break;
+        }
+      }
+
+      // 2. Fallback to sequential queue position if back stack had no prior song
+      if (!rawPrev) {
+        const effectivePool = get().tracks.length > 0 ? get().tracks : get().catalogTracks;
+        const effectiveQueue = queue.length > 0 ? queue : effectivePool;
+        const currentIndex = effectiveQueue.findIndex((t) => t.id === currentTrack.id);
+        if (currentIndex > 0) {
+          rawPrev = effectiveQueue[currentIndex - 1];
+        }
+      }
+
+      // 3. Final fallback to recently played history
+      if (!rawPrev && history.length > 0) {
+        rawPrev = history.find((h) => h.id !== currentTrack.id) || null;
+      }
+
+      if (rawPrev) {
+        djAudioEngine.beginTrackSwitch();
+        djAudioEngine.cancelActiveTransitions(true);
+
+        const cleanOutgoing = sanitizeTrackForHistory(currentTrack);
+        const nextForward =
+          playbackForwardStack[playbackForwardStack.length - 1]?.id === cleanOutgoing.id
+            ? playbackForwardStack
+            : [...playbackForwardStack, cleanOutgoing].slice(-50);
+
+        // Persist updated back stack cleanly
+        try {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('aura_playback_back_stack', JSON.stringify(nextBackStack.slice(-30)));
+          }
+        } catch {}
+
+        const cleanPrev = sanitizeTrackForHistory(rawPrev);
+        // 0ms Optimistic UI update while preserving the current song in Forward Stack so it is NEVER lost
         set({
-          currentTrack: rawPrev,
+          currentTrack: cleanPrev,
           isPlaying: true,
           playbackState: 'buffering',
           currentTime: 0,
-          duration: rawPrev.duration || 0,
+          duration: cleanPrev.duration || 0,
           trackTransitionDirection: 'prev',
+          playbackBackStack: nextBackStack,
+          playbackForwardStack: nextForward,
         });
-        let prevTrack = rawPrev;
+
+        let prevTrack = cleanPrev;
         if (!prevTrack.file && !prevTrack.blob) {
           try {
             const db = await getDB();
@@ -2117,13 +2310,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             if (!item && prevTrack.trackNumber) {
               item = await db.get('audioBlobs', `track_catalog_${prevTrack.trackNumber}`);
             }
-            if (item && item.blob) prevTrack = { ...rawPrev, blob: item.blob };
+            if (item && item.blob) prevTrack = { ...cleanPrev, blob: item.blob };
           } catch {}
         }
-        await get().playTrack(prevTrack);
+        await get().playTrack(prevTrack, undefined, { mode: 'prev' });
       } else {
         djAudioEngine.endTrackSwitch();
         djAudioEngine.seek(0);
+        set({ currentTime: 0 });
       }
     },
 
@@ -3551,10 +3745,35 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
 
-    handleTrackPlaybackError: async (failedTrack: Track | null, error?: any) => {
+    handleTrackPlaybackError: async (
+      failedTrack: Track | null,
+      error?: any,
+      expectedRequestId?: number,
+      allowAutoAdvance: boolean = true
+    ) => {
       const state = get();
+      if (expectedRequestId !== undefined && expectedRequestId !== activePlayRequestId) {
+        return;
+      }
       const current = failedTrack || state.currentTrack;
+      if (current && state.currentTrack && state.currentTrack.id !== current.id) {
+        return;
+      }
+      if (current && djAudioEngine.isPlaying() && djAudioEngine.getActiveTrack()?.id === current.id) {
+        return;
+      }
       console.warn('[handleTrackPlaybackError] Handling playback error for track:', current?.title, error);
+
+      // Never silently hijack an explicitly picked track by auto-skipping to another song
+      if (!allowAutoAdvance) {
+        set({ isPlaying: false, playbackState: 'error' });
+        state.addToast(
+          `تعذر تشغيل "${current?.title || 'المسار'}" — تحقق من الشبكة واضغط تشغيل لإعادة المحاولة`,
+          undefined,
+          'warning'
+        );
+        return;
+      }
 
       if (current && current.id) {
         const unavail = new Set(state.unavailableTrackIds);
@@ -3582,14 +3801,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         'info'
       );
 
-      // Fault-tolerant 500ms auto-skip debounce
+      // Fault-tolerant 500ms auto-skip debounce with stale-request recheck
       await new Promise((r) => setTimeout(r, 500));
 
+      const latest = get();
+      if (expectedRequestId !== undefined && expectedRequestId !== activePlayRequestId) return;
+      if (current && latest.currentTrack?.id !== current.id) return;
+      if (djAudioEngine.isPlaying() && djAudioEngine.getActiveTrack()?.id === current?.id) return;
+
       // If offline, try offline fallback queue switch
-      if (!state.isOnline) {
-        await state.handleOfflineTransition();
+      if (!latest.isOnline) {
+        await latest.handleOfflineTransition();
       } else {
-        await state.nextTrack({ forceImmediate: true });
+        await latest.nextTrack({ forceImmediate: true });
       }
     },
 

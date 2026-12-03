@@ -20,6 +20,7 @@ export class DeckChannel {
   public audio: HTMLAudioElement;
   public track: Track | null = null;
   public objectUrl: string | null = null;
+  public lastLoadedSrc = '';
   public decodedBuffer: AudioBuffer | null = null;
   public isPreloaded = false;
 
@@ -250,6 +251,7 @@ export class DeckChannel {
     if (url.startsWith('http') || url.startsWith('/')) {
       safeUrl = normalizeStreamUrl(url);
     }
+    this.lastLoadedSrc = safeUrl;
     this.audio.src = safeUrl;
     this.audio.load();
   }
@@ -474,7 +476,8 @@ export class DeckChannel {
       if (this.audio.crossOrigin) {
         console.warn(`[DeckChannel ${this.name}] Play failed with crossOrigin, falling back to direct stream without CORS:`, err);
         this.audio.removeAttribute('crossOrigin');
-        const curSrc = this.audio.src;
+        const curSrc = this.lastLoadedSrc || this.audio.src;
+        this.lastLoadedSrc = curSrc;
         this.audio.src = curSrc;
         this.audio.load();
         try {
@@ -488,8 +491,9 @@ export class DeckChannel {
       if (this.track?.previewUrl && this.audio.src !== this.track.previewUrl) {
         console.warn(`[DeckChannel ${this.name}] Primary stream error, falling back to direct stream:`, this.track.previewUrl);
         this.audio.removeAttribute('crossOrigin');
+        this.lastLoadedSrc = this.track.previewUrl;
         this.audio.src = this.track.previewUrl;
-        await this.audio.play().catch(() => {});
+        await this.audio.play();
         return;
       }
       throw err;
