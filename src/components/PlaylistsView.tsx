@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
-import { ListMusic, Plus, Play, Trash2, ArrowRight, Heart, MoreHorizontal, Radio, ListPlus, Clock, Shuffle, Pencil, Check, X } from 'lucide-react';
+import { ListMusic, Plus, Play, Trash2, ArrowRight, Heart, MoreHorizontal, Radio, ListPlus, Clock, Shuffle, Pencil, Check, X, Share2, Users } from 'lucide-react';
 import { formatTime } from './player/TimelineSlider';
 import { useTranslation } from '../i18n/useTranslation';
 import { triggerHaptic } from '../utils/haptics';
@@ -10,7 +10,7 @@ import { MobileTrackRow } from './common/MobileTrackRow';
 import { Track } from '../types';
 
 export const PlaylistsView: React.FC = () => {
-  const { isRTL, dir } = useTranslation();
+  const { t, isRTL, dir } = useTranslation();
   const playlists = usePlayerStore((state) => state.playlists);
   const rawTracks = usePlayerStore((state) => state.tracks);
   const catalogTracks = usePlayerStore((state) => state.catalogTracks);
@@ -30,6 +30,7 @@ export const PlaylistsView: React.FC = () => {
   const addToast = usePlayerStore((state) => state.addToast);
   const selectedPlaylistId = usePlayerStore((state) => state.selectedPlaylistId);
   const setSelectedPlaylistId = usePlayerStore((state) => state.setSelectedPlaylistId);
+  const setCollabPlaylistOpen = usePlayerStore((state) => state.setCollabPlaylistOpen);
   const openArtist = usePlayerStore((state) => state.openArtist);
   const openAlbum = usePlayerStore((state) => state.openAlbum);
 
@@ -196,6 +197,19 @@ export const PlaylistsView: React.FC = () => {
                 </button>
               </>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('light');
+                setCollabPlaylistOpen(true, selectedPlaylist.id, selectedPlaylist.shareCode || null);
+              }}
+              className="h-11 px-4 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-white font-bold text-xs sm:text-sm flex items-center gap-2 active:scale-[0.95] transition-transform duration-75 cursor-pointer"
+              title={t.sharePlaylistAction}
+              aria-label={t.sharePlaylistAction}
+            >
+              <Share2 className="w-4 h-4 text-[#1DB954]" />
+              <span className="hidden sm:inline">{t.sharePlaylistAction}</span>
+            </button>
             <button
               onClick={() => {
                 triggerHaptic('medium');
@@ -408,16 +422,29 @@ export const PlaylistsView: React.FC = () => {
           <p className="text-xs text-zinc-400 mt-0.5 font-medium">قم بتنظيم أغانيك حسب المود والأنواع</p>
         </div>
 
-        <button
-          onClick={() => {
-            triggerHaptic('light');
-            setIsCreating(!isCreating);
-          }}
-          className="px-4 py-2 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold text-xs flex items-center gap-1.5 transition-colors shadow-md shadow-black/40 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-          <span>قائمة جديدة</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              setCollabPlaylistOpen(true, null, null);
+            }}
+            className="px-3.5 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5 text-[#1DB954]" />
+            <span className="hidden sm:inline">{t.joinSharedPlaylist}</span>
+          </button>
+          <button
+            onClick={() => {
+              triggerHaptic('light');
+              setIsCreating(!isCreating);
+            }}
+            className="px-4 py-2 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold text-xs flex items-center gap-1.5 transition-colors shadow-md shadow-black/40 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>{isRTL ? 'قائمة جديدة' : 'New Playlist'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Create Playlist Form */}

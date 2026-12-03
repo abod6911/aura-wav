@@ -27,6 +27,7 @@ import { queryDirectoryPermission, requestDirectoryPermission } from '../../serv
 import { triggerHaptic } from '../../utils/haptics';
 import { fetchCloudTracks, deleteCloudTrack } from '../../services/cloudLibraryService';
 import { isCloudConfigured } from '../../lib/supabase';
+import { collaborativePlaylistService } from '../../services/collaborativePlaylistService';
 import * as offlineStorage from '../../utils/offlineStorage';
 import { userSyncService } from '../../services/userSyncService';
 import type { LibrarySliceState, PlayerState, StoreSlice } from '../storeTypes';
@@ -38,6 +39,25 @@ import {
   hasEnoughStorageFor,
   sanitizeTrackForHistory,
 } from '../storeHelpers';
+
+async function persistAndSyncPlaylistChange(
+  updatedPl: Playlist,
+  currentUser: AuthUser | null,
+  get: () => PlayerState,
+  set: (partial: Partial<PlayerState>) => void
+): Promise<void> {
+  const db = await getDB();
+  await db.put('playlists', updatedPl);
+  set({
+    playlists: get().playlists.map((p) => (p.id === updatedPl.id ? updatedPl : p)),
+  });
+  userSyncService.syncPlaylistUpsert(updatedPl).catch(() => {});
+  if (updatedPl.sharedPlaylistId) {
+    void collaborativePlaylistService
+      .updatePlaylistTracks(updatedPl.sharedPlaylistId, updatedPl.trackIds, currentUser)
+      .catch(() => {});
+  }
+}
 
 export const createLibrarySlice: StoreSlice<LibrarySliceState> = (set, get) => ({
   currentUser: authService.getCurrentUser(),
@@ -944,6 +964,43 @@ export const createLibrarySlice: StoreSlice<LibrarySliceState> = (set, get) => (
     userSyncService.syncPlaylistUpsert(newPl).catch(() => {});
   },
 
+  syncSharedPlaylistToLocal: async (params) => {
+    const { name, trackIds, localPlaylistId, sharedPlaylistId, shareCode } = params;
+    const { playlists } = get();
+    const existing =
+      (localPlaylistId && playlists.find((p) => p.id === localPlaylistId)) ||
+      (sharedPlaylistId && playlists.find((p) => p.sharedPlaylistId === sharedPlaylistId)) ||
+      (shareCode && playlists.find((p) => p.shareCode === shareCode));
+
+    const db = await getDB();
+    if (existing) {
+      const updatedPl: Playlist = {
+        ...existing,
+        name: name || existing.name,
+        trackIds,
+        sharedPlaylistId: sharedPlaylistId ?? existing.sharedPlaylistId,
+        shareCode: shareCode ?? existing.shareCode,
+      };
+      await db.put('playlists', updatedPl);
+      set((state) => ({
+        playlists: state.playlists.map((p) => (p.id === existing.id ? updatedPl : p)),
+      }));
+      return existing.id;
+    }
+
+    const created: Playlist = {
+      id: sharedPlaylistId ? `pl_shared_${sharedPlaylistId.slice(0, 8)}` : `pl_${Date.now()}`,
+      name: name || 'Shared Playlist',
+      trackIds,
+      createdAt: Date.now(),
+      sharedPlaylistId,
+      shareCode,
+    };
+    await db.put('playlists', created);
+    set((state) => ({ playlists: [...state.playlists, created] }));
+    return created.id;
+  },
+
   renamePlaylist: async (id: string, newName: string) => {
     const trimmed = newName.trim();
     if (!trimmed) return;
@@ -967,24 +1024,16 @@ export const createLibrarySlice: StoreSlice<LibrarySliceState> = (set, get) => (
   },
 
   addTrackToPlaylist: async (playlistId: string, trackId: string) => {
-    const { playlists } = get();
+    const { playlists, currentUser } = get();
     const pl = playlists.find((p) => p.id === playlistId);
     if (!pl || pl.trackIds.includes(trackId)) return;
 
-    const updatedPl: Playlist = {
-      ...pl,
-      trackIds: [...pl.trackIds, trackId],
-    };
-    const db = await getDB();
-    await db.put('playlists', updatedPl);
-    set({
-      playlists: playlists.map((p) => (p.id === playlistId ? updatedPl : p)),
-    });
-    userSyncService.syncPlaylistUpsert(updatedPl).catch(() => {});
+    const updatedPl: Playlist = { ...pl, trackIds: [...pl.trackIds, trackId] };
+    await persistAndSyncPlaylistChange(updatedPl, currentUser, get, set);
   },
 
   removeTrackFromPlaylist: async (playlistId: string, trackId: string) => {
-    const { playlists } = get();
+    const { playlists, currentUser } = get();
     const pl = playlists.find((p) => p.id === playlistId);
     if (!pl) return;
 
@@ -992,12 +1041,7 @@ export const createLibrarySlice: StoreSlice<LibrarySliceState> = (set, get) => (
       ...pl,
       trackIds: pl.trackIds.filter((id) => id !== trackId),
     };
-    const db = await getDB();
-    await db.put('playlists', updatedPl);
-    set({
-      playlists: playlists.map((p) => (p.id === playlistId ? updatedPl : p)),
-    });
-    userSyncService.syncPlaylistUpsert(updatedPl).catch(() => {});
+    await persistAndSyncPlaylistChange(updatedPl, currentUser, get, set);
   },
 
   downloadTrackForOffline: async (trackOrId: string | Track) => {

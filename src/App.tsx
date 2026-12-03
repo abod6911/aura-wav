@@ -38,6 +38,7 @@ const CarPlayMode = lazy(() => import('./components/carplay/CarPlayMode').then((
 const SpotlightCommandModal = lazy(() => import('./components/search/SpotlightCommandModal').then((m) => ({ default: m.SpotlightCommandModal })));
 const CloudUploaderModal = lazy(() => import('./components/cloud/CloudUploaderModal').then((m) => ({ default: m.CloudUploaderModal })));
 const SyncPartyModal = lazy(() => import('./components/party/SyncPartyModal').then((m) => ({ default: m.SyncPartyModal })));
+const CollaborativePlaylistModal = lazy(() => import('./components/playlists/CollaborativePlaylistModal').then((m) => ({ default: m.CollaborativePlaylistModal })));
 import { HandoffBanner } from './components/handoff/HandoffBanner';
 import { extractThemeFromArtwork, getExtractedThemeSync, ExtractedTheme } from './utils/colorExtractor';
 
@@ -197,6 +198,7 @@ export function App() {
   const isCloudUploaderOpen = usePlayerStore((state) => state.isCloudUploaderOpen);
   const setCloudUploaderOpen = usePlayerStore((state) => state.setCloudUploaderOpen);
   const isSyncPartyOpen = usePlayerStore((state) => state.isSyncPartyOpen);
+  const isCollabPlaylistOpen = usePlayerStore((state) => state.isCollabPlaylistOpen);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
 
   const prevVolumeRef = useRef(0.8);
@@ -218,7 +220,8 @@ export function App() {
     isQueueOpen ||
     isSleepTimerOpen ||
     isShortcutsOpen ||
-    isSyncPartyOpen;
+    isSyncPartyOpen ||
+    isCollabPlaylistOpen;
 
   useEffect(() => {
     if (!isMobile) return;
@@ -300,13 +303,17 @@ export function App() {
     }
   }, [currentTrack]);
 
-  // Initialize DB, Party URL invite, and Service Worker
+  // Initialize DB, Party/Playlist URL invite, and Service Worker
   useEffect(() => {
     initStore();
     if (typeof window !== 'undefined') {
-      const partyCode = new URLSearchParams(window.location.search).get('party');
+      const params = new URLSearchParams(window.location.search);
+      const partyCode = params.get('party');
+      const playlistCode = params.get('playlist');
       if (partyCode && partyCode.trim()) {
         usePlayerStore.getState().setSyncPartyOpen(true);
+      } else if (playlistCode && playlistCode.trim()) {
+        usePlayerStore.getState().setCollabPlaylistOpen(true, null, playlistCode.trim().toUpperCase());
       }
     }
     authService.init().then((user) => {
@@ -403,6 +410,7 @@ export function App() {
         state.setMobilePlayerOpen(false);
         state.setSpotlightOpen(false);
         state.setSyncPartyOpen(false);
+        state.setCollabPlaylistOpen(false);
         setIsImportModalOpen(false);
         state.setSettingsOpen(false);
         return;
@@ -679,6 +687,7 @@ export function App() {
           />
         )}
         {isSyncPartyOpen && <SyncPartyModal />}
+        {isCollabPlaylistOpen && <CollaborativePlaylistModal />}
       </Suspense>
 
       {/* 9. Real Authentication & Account Screen */}

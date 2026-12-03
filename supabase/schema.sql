@@ -322,6 +322,209 @@ CREATE POLICY "Authenticated users can delete own songs/covers objects"
         AND (storage.foldername(name))[1] = (select auth.uid()::text)
     );
 
+
+-- ==============================================================================
+-- 7. قوائم التشغيل التعاونية والمشاركة الفورية (Realtime Collaborative Playlists)
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.shared_playlists (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    share_code TEXT UNIQUE NOT NULL,
+    is_public BOOLEAN NOT NULL DEFAULT false,
+    allow_collaborators BOOLEAN NOT NULL DEFAULT true,
+    track_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE TABLE IF NOT EXISTS public.playlist_collaborators (
+    playlist_id UUID NOT NULL REFERENCES public.shared_playlists(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
+    display_name TEXT,
+    joined_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    PRIMARY KEY (playlist_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_shared_playlists_owner_id
+    ON public.shared_playlists(owner_id);
+
+CREATE INDEX IF NOT EXISTS idx_playlist_collaborators_user_id
+    ON public.playlist_collaborators(user_id);
+
+-- دوال مساعدة آمنة لمنع التكرار الحلقي في سياسات RLS (Recursion-safe RLS helpers)
+CREATE OR REPLACE FUNCTION public.is_shared_playlist_owner(p_playlist_id UUID, p_user_id UUID)
+RETURNS BOOLEAN AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.shared_playlists sp
+        WHERE sp.id = p_playlist_id AND sp.owner_id = p_user_id
+    );
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth;
+
+CREATE OR REPLACE FUNCTION public.is_shared_playlist_member(p_playlist_id UUID, p_user_id UUID)
+RETURNS BOOLEAN AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.playlist_collaborators pc
+        WHERE pc.playlist_id = p_playlist_id AND pc.user_id = p_user_id
+    );
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth;
+
+CREATE OR REPLACE FUNCTION public.is_shared_playlist_editor(p_playlist_id UUID, p_user_id UUID)
+RETURNS BOOLEAN AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.playlist_collaborators pc
+        WHERE pc.playlist_id = p_playlist_id
+          AND pc.user_id = p_user_id
+          AND pc.role IN ('owner', 'editor')
+    );
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, auth;
+
+ALTER TABLE public.shared_playlists ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.playlist_collaborators ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view accessible shared playlists" ON public.shared_playlists;
+CREATE POLICY "Users can view accessible shared playlists"
+    ON public.shared_playlists FOR SELECT
+    USING (
+        is_public = true
+        OR owner_id = (select auth.uid())
+        OR public.is_shared_playlist_member(id, (select auth.uid()))
+    );
+
+DROP POLICY IF EXISTS "Owners can create shared playlists" ON public.shared_playlists;
+CREATE POLICY "Owners can create shared playlists"
+    ON public.shared_playlists FOR INSERT
+    TO authenticated
+    WITH CHECK (owner_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS "Owners or editors can update shared playlists" ON public.shared_playlists;
+CREATE POLICY "Owners or editors can update shared playlists"
+    ON public.shared_playlists FOR UPDATE
+    TO authenticated
+    USING (
+        owner_id = (select auth.uid())
+        OR (
+            allow_collaborators = true
+            AND public.is_shared_playlist_editor(id, (select auth.uid()))
+        )
+    )
+    WITH CHECK (
+        owner_id = (select auth.uid())
+        OR (
+            allow_collaborators = true
+            AND public.is_shared_playlist_editor(id, (select auth.uid()))
+        )
+    );
+
+DROP POLICY IF EXISTS "Owners can delete shared playlists" ON public.shared_playlists;
+CREATE POLICY "Owners can delete shared playlists"
+    ON public.shared_playlists FOR DELETE
+    TO authenticated
+    USING (owner_id = (select auth.uid()));
+
+DROP POLICY IF EXISTS "Members or owners can view playlist collaborators" ON public.playlist_collaborators;
+CREATE POLICY "Members or owners can view playlist collaborators"
+    ON public.playlist_collaborators FOR SELECT
+    TO authenticated
+    USING (
+        user_id = (select auth.uid())
+        OR public.is_shared_playlist_owner(playlist_id, (select auth.uid()))
+        OR public.is_shared_playlist_member(playlist_id, (select auth.uid()))
+    );
+
+DROP POLICY IF EXISTS "Owners can remove playlist collaborators" ON public.playlist_collaborators;
+CREATE POLICY "Owners can remove playlist collaborators"
+    ON public.playlist_collaborators FOR DELETE
+    TO authenticated
+    USING (
+        user_id = (select auth.uid())
+        OR public.is_shared_playlist_owner(playlist_id, (select auth.uid()))
+    );
+
+CREATE OR REPLACE FUNCTION public.join_shared_playlist(
+    p_share_code TEXT,
+    p_display_name TEXT DEFAULT NULL
+)
+RETURNS public.shared_playlists AS $$
+DECLARE
+    v_uid UUID := auth.uid();
+    v_code TEXT := UPPER(TRIM(COALESCE(p_share_code, '')));
+    v_playlist public.shared_playlists;
+    v_role TEXT;
+    v_safe_name TEXT;
+BEGIN
+    IF v_uid IS NULL THEN
+        RAISE EXCEPTION 'Authentication required to join a collaborative playlist';
+    END IF;
+
+    IF v_code = '' THEN
+        RAISE EXCEPTION 'Share code is required';
+    END IF;
+
+    SELECT * INTO v_playlist
+    FROM public.shared_playlists
+    WHERE share_code = v_code
+    LIMIT 1;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Shared playlist not found';
+    END IF;
+
+    v_role := CASE
+        WHEN v_playlist.owner_id = v_uid THEN 'owner'
+        WHEN v_playlist.allow_collaborators THEN 'editor'
+        ELSE 'viewer'
+    END;
+
+    v_safe_name := LEFT(
+        COALESCE(
+            NULLIF(TRIM(split_part(COALESCE(p_display_name, ''), '@', 1)), ''),
+            'Collaborator'
+        ),
+        28
+    );
+
+    INSERT INTO public.playlist_collaborators (playlist_id, user_id, role, display_name)
+    VALUES (v_playlist.id, v_uid, v_role, v_safe_name)
+    ON CONFLICT (playlist_id, user_id) DO UPDATE SET
+        role = CASE
+            WHEN public.playlist_collaborators.role = 'owner' THEN 'owner'
+            ELSE EXCLUDED.role
+        END,
+        display_name = COALESCE(NULLIF(EXCLUDED.display_name, ''), public.playlist_collaborators.display_name);
+
+    RETURN v_playlist;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth;
+
+GRANT EXECUTE ON FUNCTION public.join_shared_playlist(TEXT, TEXT) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.enforce_shared_playlist_editor_scope()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF auth.uid() IS DISTINCT FROM OLD.owner_id THEN
+        IF NEW.owner_id IS DISTINCT FROM OLD.owner_id
+           OR NEW.share_code IS DISTINCT FROM OLD.share_code
+           OR NEW.is_public IS DISTINCT FROM OLD.is_public
+           OR NEW.allow_collaborators IS DISTINCT FROM OLD.allow_collaborators
+           OR NEW.name IS DISTINCT FROM OLD.name
+           OR NEW.description IS DISTINCT FROM OLD.description THEN
+            RAISE EXCEPTION 'Collaborators may only modify track_ids';
+        END IF;
+    END IF;
+    NEW.updated_at := timezone('utc'::text, now());
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SET search_path = public, auth;
+
+DROP TRIGGER IF EXISTS trg_enforce_shared_playlist_editor_scope ON public.shared_playlists;
+CREATE TRIGGER trg_enforce_shared_playlist_editor_scope
+    BEFORE UPDATE ON public.shared_playlists
+    FOR EACH ROW
+    EXECUTE FUNCTION public.enforce_shared_playlist_editor_scope();
+
 -- ==============================================================================
 -- انتهى المخطط بنجاح / Schema setup completed successfully.
 -- ==============================================================================

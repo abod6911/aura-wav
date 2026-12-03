@@ -5,6 +5,11 @@ import {
   searchIndexedCatalog,
 } from '../data/tracksCatalog';
 import { isDevLocalServer } from '../core/audio/deviceAudioPolicy';
+import {
+  buildSourceCircuitKey,
+  resolveOfflineFirstTrackSource,
+  streamCircuitBreaker,
+} from './streamResilience';
 
 export interface SearchResultsCategorized {
   topResult: Track | null;
@@ -238,22 +243,22 @@ export function clearResolvedStreamCache(track: Partial<Track>): void {
 export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedStreamInfo | null> {
   if (!track) return null;
 
-  // 1. Direct blob in track object
-  if (track.blob) {
-    try {
-      return {
-        url: URL.createObjectURL(track.blob),
-        duration: track.duration,
-        source: 'local-blob',
-        isPreview: false,
-      };
-    } catch (err) {
-      console.warn('[resolvePlayableStream] Blob error:', err);
-    }
+  // 1. Offline-First Priority: in-memory Blob/File OR verified Dexie audioBlobs cache
+  const offlineFirst = await resolveOfflineFirstTrackSource(track);
+  if (offlineFirst.tier === 'dexie-offline' && offlineFirst.url) {
+    return {
+      url: offlineFirst.url,
+      duration: track.duration,
+      source: 'local-blob',
+      isPreview: false,
+    };
   }
 
+  const primaryKey = buildSourceCircuitKey(track.id, 'primary');
+  const isPrimaryAllowed = streamCircuitBreaker.canAttempt(primaryKey);
+
   const cacheKey = `${track.title}:::${track.artist || ''}`.toLowerCase().trim();
-  if (resolvedStreamCache.has(cacheKey)) {
+  if (isPrimaryAllowed && resolvedStreamCache.has(cacheKey)) {
     return resolvedStreamCache.get(cacheKey)!;
   }
 
@@ -278,10 +283,10 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     }
   }
 
-  // 3. Check if track matches cloud/local catalog item (works on ALL hosts for https:// URLs!)
+  // 3. Check if track matches cloud/local catalog item (skip primary external URL if circuit is open)
   const catItem = resolveCatalogTrackItem(track.fileName, track.title, track.artist, track.trackNumber);
   if (catItem && catItem.audioUrl) {
-    if (catItem.audioUrl.startsWith('http')) {
+    if (isPrimaryAllowed && catItem.audioUrl.startsWith('http')) {
       const info: ResolvedStreamInfo = {
         url: catItem.audioUrl,
         duration: catItem.durationSecs || track.duration,
@@ -291,7 +296,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
       resolvedStreamCache.set(cacheKey, info);
       return info;
     }
-    if (isLocalHost) {
+    if (isLocalHost && catItem.audioUrl.startsWith('/songs/')) {
       const info: ResolvedStreamInfo = {
         url: catItem.audioUrl,
         duration: catItem.durationSecs || track.duration,
@@ -313,7 +318,13 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     track.isPreview
   );
 
-  if (track.audioUrl && track.audioUrl.startsWith('http') && !isItunesPreview && !track.audioUrl.includes('/api/stream')) {
+  if (
+    isPrimaryAllowed &&
+    track.audioUrl &&
+    track.audioUrl.startsWith('http') &&
+    !isItunesPreview &&
+    !track.audioUrl.includes('/api/stream')
+  ) {
     const info: ResolvedStreamInfo = {
       url: track.audioUrl,
       duration: track.duration,

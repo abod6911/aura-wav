@@ -1,107 +1,214 @@
-import https from 'https';
-import http from 'http';
-import { URL } from 'url';
+// Vercel Serverless Function (ESM) — Resilient Stream Resolver with Strict SSRF Allowlist & Timeout Guards
 
-// In-memory stream cache to avoid repeated external queries
 const streamCache = new Map();
-const CACHE_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const CLIENT_ID_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const UPSTREAM_TIMEOUT_MS = 8000;
 
-let cachedClientId = 'pmagYZKQF6mRtNmtRzPkXSQJ76jYHLN8';
-let clientIdExpiry = Date.now() + 24 * 3600 * 1000;
+let cachedClientId = null;
+let clientIdExpiry = 0;
 
-function fetchJson(url, headers = {}, timeoutMs = 2500) {
-  return new Promise((resolve) => {
-    try {
-      const parsed = new URL(url);
-      const client = parsed.protocol === 'http:' ? http : https;
-      const req = client.get(
-        parsed,
-        {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept-Language': 'ar,en-US;q=0.9,en;q=0.8',
-            ...headers,
-          },
-        },
-        (res) => {
-          let data = '';
-          res.on('data', (chunk) => (data += chunk));
-          res.on('end', () => {
-            try {
-              resolve({ status: res.statusCode || 200, data: JSON.parse(data) });
-            } catch {
-              resolve({ status: res.statusCode || 200, data: null });
-            }
-          });
-        }
-      );
-      req.on('error', () => resolve({ status: 0, data: null }));
-      req.setTimeout(timeoutMs, () => {
-        req.destroy();
-        resolve({ status: 408, data: null });
-      });
-    } catch {
-      resolve({ status: 0, data: null });
-    }
-  });
+export const ALLOWED_SOUNDCLOUD_HOSTS = new Set([
+  'soundcloud.com',
+  'm.soundcloud.com',
+  'on.soundcloud.com',
+  'api-v2.soundcloud.com',
+]);
+
+export function resetResolverCachesForTests() {
+  streamCache.clear();
+  cachedClientId = null;
+  clientIdExpiry = 0;
 }
 
-function fetchText(url, headers = {}, timeoutMs = 2500) {
-  return new Promise((resolve) => {
-    try {
-      const parsed = new URL(url);
-      const client = parsed.protocol === 'http:' ? http : https;
-      const req = client.get(
-        parsed,
-        {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            ...headers,
-          },
-        },
-        (res) => {
-          let data = '';
-          res.on('data', (chunk) => (data += chunk));
-          res.on('end', () => resolve({ status: res.statusCode || 200, data }));
-        }
-      );
-      req.on('error', () => resolve({ status: 0, data: '' }));
-      req.setTimeout(timeoutMs, () => {
-        req.destroy();
-        resolve({ status: 408, data: '' });
-      });
-    } catch {
-      resolve({ status: 0, data: '' });
+/**
+ * Rejects localhost, reserved, loopback, link-local, RFC1918, ULA IPv6, and obfuscated numeric IPs.
+ */
+export function isPrivateOrReservedHostname(hostname) {
+  if (!hostname || typeof hostname !== 'string') return true;
+  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+
+  if (
+    host === 'localhost' ||
+    host === 'localhost.localdomain' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return true;
+  }
+
+  // Obfuscated single-integer / hex / octal IP representations (e.g. 2130706433, 0x7f000001)
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) {
+    return true;
+  }
+
+  // IPv6 loopback, link-local, unique-local, unspecified, or IPv4-mapped addresses
+  if (host.includes(':')) {
+    if (
+      host === '::' ||
+      host === '::1' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('::ffff:')
+    ) {
+      return true;
     }
-  });
+    return false;
+  }
+
+  // Strict dotted IPv4 check (also block octal-prefixed segments like 0177.0.0.1)
+  const parts = host.split('.');
+  if (parts.length === 4 && parts.every((p) => /^\d+$/.test(p))) {
+    if (parts.some((p) => p.length > 1 && p.startsWith('0'))) {
+      return true;
+    }
+    const nums = parts.map((p) => Number(p));
+    if (nums.some((n) => n < 0 || n > 255)) return true;
+    const [a, b] = nums;
+    if (
+      a === 0 || // 0.0.0.0/8
+      a === 10 || // 10.0.0.0/8
+      a === 127 || // 127.0.0.0/8 loopback
+      (a === 169 && b === 254) || // 169.254.0.0/16 link-local / metadata
+      (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12
+      (a === 192 && b === 168) || // 192.168.0.0/16
+      (a === 100 && b >= 64 && b <= 127) || // 100.64.0.0/10 CGNAT
+      a >= 224 // multicast / reserved
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isAllowedPreviewHost(host) {
+  return (
+    ALLOWED_SOUNDCLOUD_HOSTS.has(host) ||
+    host === 'audio-ssl.itunes.apple.com' ||
+    host.endsWith('.mzstatic.com') ||
+    host.endsWith('.sndcdn.com')
+  );
+}
+
+/**
+ * Validates an HTTPS URL strictly against SSRF allowlist rules.
+ */
+export function validateStreamUrl(rawUrl, mode = 'soundcloud') {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return { valid: false, reason: 'Empty URL' };
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { valid: false, reason: 'Malformed URL' };
+  }
+
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, reason: 'Only HTTPS URLs are permitted' };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, reason: 'Embedded credentials are forbidden' };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (isPrivateOrReservedHostname(host)) {
+    return { valid: false, reason: 'Private or reserved hostages are forbidden' };
+  }
+
+  const allowed =
+    mode === 'preview' ? isAllowedPreviewHost(host) : ALLOWED_SOUNDCLOUD_HOSTS.has(host);
+  if (!allowed) {
+    return { valid: false, reason: `Host "${host}" is not on the allowlist` };
+  }
+
+  return { valid: true, url: parsed.toString() };
+}
+
+function isSoundCloudAssetScriptUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (isPrivateOrReservedHostname(host)) return false;
+    return host.endsWith('.sndcdn.com') || ALLOWED_SOUNDCLOUD_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchWithTimeout(url, acceptType = 'application/json', timeoutMs = UPSTREAM_TIMEOUT_MS) {
+  try {
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Accept: acceptType,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (acceptType === 'application/json') {
+      const data = await response.json().catch(() => null);
+      return { status: response.status, data, error: null };
+    }
+    const text = await response.text().catch(() => '');
+    return { status: response.status, data: text, error: null };
+  } catch (err) {
+    return {
+      status: err?.name === 'TimeoutError' || err?.name === 'AbortError' ? 504 : 503,
+      data: null,
+      error: err?.name || 'UPSTREAM_ERROR',
+    };
+  }
 }
 
 async function getWorkingClientId(forceRefresh = false) {
+  const envClientId = process.env.SOUNDCLOUD_CLIENT_ID?.trim();
+  if (envClientId) {
+    return envClientId;
+  }
+
   if (!forceRefresh && cachedClientId && clientIdExpiry > Date.now()) {
     return cachedClientId;
   }
 
   try {
-    const page = await fetchText('https://soundcloud.com', {}, 2500);
-    const scriptUrls = [...page.data.matchAll(/src="(https:\/\/[^"]+\.js)"/g)].map((m) => m[1]);
-    for (const s of scriptUrls.slice(-6).reverse()) {
-      const sRes = await fetchText(s, {}, 2000);
-      const m = sRes.data.match(/client_id[:=]"([a-zA-Z0-9]{32})"/);
-      if (m) {
-        cachedClientId = m[1];
-        clientIdExpiry = Date.now() + 12 * 3600 * 1000;
-        return cachedClientId;
+    const page = await fetchWithTimeout('https://soundcloud.com', 'text/html', UPSTREAM_TIMEOUT_MS);
+    if (typeof page.data !== 'string' || !page.data) {
+      return null;
+    }
+
+    const scriptUrls = [...page.data.matchAll(/src="(https:\/\/[^"]+\.js)"/g)]
+      .map((m) => m[1])
+      .filter(isSoundCloudAssetScriptUrl)
+      .slice(-5)
+      .reverse();
+
+    for (const scriptUrl of scriptUrls) {
+      const scriptRes = await fetchWithTimeout(scriptUrl, 'text/plain', 5000);
+      if (typeof scriptRes.data === 'string' && scriptRes.data) {
+        const match = scriptRes.data.match(/client_id[:=]"([a-zA-Z0-9]{24,48})"/);
+        if (match && match[1]) {
+          cachedClientId = match[1];
+          clientIdExpiry = Date.now() + CLIENT_ID_TTL_MS;
+          return cachedClientId;
+        }
       }
     }
-  } catch {}
+  } catch {
+    return null;
+  }
 
-  return cachedClientId || 'pmagYZKQF6mRtNmtRzPkXSQJ76jYHLN8';
+  return null;
 }
 
 function cleanQueryString(q) {
-  return q
+  return String(q || '')
     .replace(/[([][^\])]*[)\]]/g, ' ')
     .replace(/ft\.?|feat\.?|remix|official|video|lyrics/gi, ' ')
     .replace(/[^\w\s\u0600-\u06FF-]/gi, ' ')
@@ -109,195 +216,178 @@ function cleanQueryString(q) {
     .trim();
 }
 
-/**
- * Resolves full-length audio stream via SoundCloud global Cloudflare CDN.
- * Prioritizes tracks with duration > 60s to completely prevent 30-second previews.
- * On 401/403, invalidates cached client_id, re-fetches once, and retries.
- */
-async function resolveViaSoundCloud(query, isRetry = false) {
-  let clientId = await getWorkingClientId();
-  const cleanQ = cleanQueryString(query);
+async function resolveTrackCandidate(track, clientId) {
+  const transcodings = track?.media?.transcodings || [];
+  const progressive =
+    transcodings.find((t) => t.format?.protocol === 'progressive') ||
+    transcodings.find((t) => t.format?.mime_type?.includes('mpeg'));
 
-  const searchUrl = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(cleanQ)}&client_id=${clientId}&limit=8`;
-  const res = await fetchJson(searchUrl, {}, 2500);
+  if (!progressive?.url) return null;
+  const checkTranscoding = validateStreamUrl(progressive.url, 'soundcloud');
+  if (!checkTranscoding.valid) return null;
 
-  // Auto-renew clientId on 401 or 403 and retry once
-  if ((res.status === 401 || res.status === 403) && !isRetry) {
+  const streamRes = await fetchWithTimeout(
+    `${checkTranscoding.url}?client_id=${encodeURIComponent(clientId)}`,
+    'application/json',
+    UPSTREAM_TIMEOUT_MS
+  );
+  if (streamRes.status === 401 || streamRes.status === 403) {
+    return { unauthorized: true };
+  }
+  if (streamRes.data?.url) {
+    return {
+      stream: {
+        url: streamRes.data.url,
+        duration: Math.round((track.duration || 0) / 1000),
+        title: track.title,
+        source: 'soundcloud-cdn',
+        isPreview: false,
+      },
+    };
+  }
+  return null;
+}
+
+async function resolveViaSoundCloud({ query, targetUrl }, isRetry = false) {
+  let clientId = await getWorkingClientId(isRetry);
+  if (!clientId) {
+    return { stream: null, unavailable: true };
+  }
+
+  const endpoint = targetUrl
+    ? `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(targetUrl)}&client_id=${encodeURIComponent(clientId)}`
+    : `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(cleanQueryString(query))}&client_id=${encodeURIComponent(clientId)}&limit=8`;
+
+  const res = await fetchWithTimeout(endpoint, 'application/json', UPSTREAM_TIMEOUT_MS);
+
+  if ((res.status === 401 || res.status === 403) && !isRetry && !process.env.SOUNDCLOUD_CLIENT_ID) {
     cachedClientId = null;
-    clientId = await getWorkingClientId(true);
-    return resolveViaSoundCloud(query, true);
+    clientIdExpiry = 0;
+    return resolveViaSoundCloud({ query, targetUrl }, true);
   }
 
-  if (!res.data || !res.data.collection || res.data.collection.length === 0) {
-    return null;
+  if (res.status >= 500 || res.status === 0) {
+    return { stream: null, unavailable: true };
   }
 
-  // Filter for full-length tracks (> 60s)
-  const fullTracks = res.data.collection.filter((t) => t.duration > 60000);
-  const candidates = fullTracks.length > 0 ? fullTracks : res.data.collection;
+  const collection = targetUrl
+    ? (res.data?.media ? [res.data] : [])
+    : (res.data?.collection || []);
+
+  if (collection.length === 0) {
+    return { stream: null, unavailable: false };
+  }
+
+  const fullTracks = collection.filter((t) => (t.duration || 0) > 60000);
+  const candidates = fullTracks.length > 0 ? fullTracks : collection;
 
   for (const track of candidates) {
-    const transcodings = track.media?.transcodings || [];
-    const progressive =
-      transcodings.find((t) => t.format?.protocol === 'progressive') ||
-      transcodings.find((t) => t.format?.mime_type?.includes('mpeg'));
-
-    if (progressive && progressive.url) {
-      let streamRes = await fetchJson(`${progressive.url}?client_id=${clientId}`, {}, 2000);
-
-      if ((streamRes.status === 401 || streamRes.status === 403) && !isRetry) {
-        cachedClientId = null;
-        clientId = await getWorkingClientId(true);
-        streamRes = await fetchJson(`${progressive.url}?client_id=${clientId}`, {}, 2000);
-      }
-
-      if (streamRes.data && streamRes.data.url) {
-        return {
-          url: streamRes.data.url,
-          duration: Math.round(track.duration / 1000),
-          title: track.title,
-          source: 'soundcloud-cdn',
-          isPreview: false,
-        };
-      }
+    const resolved = await resolveTrackCandidate(track, clientId);
+    if (resolved?.unauthorized && !isRetry && !process.env.SOUNDCLOUD_CLIENT_ID) {
+      cachedClientId = null;
+      clientIdExpiry = 0;
+      return resolveViaSoundCloud({ query, targetUrl }, true);
+    }
+    if (resolved?.stream) {
+      return { stream: resolved.stream, unavailable: false };
     }
   }
 
-  return null;
+  return { stream: null, unavailable: false };
 }
 
-/**
- * Resolves full-length audio from Archive.org as heritage/tarab fallback.
- */
-async function resolveViaArchive(query) {
-  try {
-    const cleanQ = cleanQueryString(query);
-    const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(cleanQ + ' mediatype:audio')}&fl[]=identifier,title,duration&rows=3&page=1&output=json`;
-    const res = await fetchJson(searchUrl, {}, 2500);
-    const docs = res.data?.response?.docs || [];
-
-    for (const doc of docs) {
-      if (doc.identifier) {
-        const metaUrl = `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`;
-        const metaRes = await fetchJson(metaUrl, {}, 2000);
-        const files = metaRes.data?.result || [];
-        const mp3 = files.find(
-          (f) => f.name?.toLowerCase().endsWith('.mp3') && (f.length || f.size > 1000000)
-        );
-        if (mp3 && mp3.name) {
-          const directUrl = `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3.name)}`;
-          return {
-            url: directUrl,
-            duration: Math.round(parseFloat(mp3.length || doc.duration || '240')),
-            title: doc.title || query,
-            source: 'archive-org',
-            isPreview: false,
-          };
-        }
-      }
-    }
-  } catch {}
-
-  return null;
-}
-
-/**
- * Fallback to official iTunes 30-second preview stream if all full-length sources fail.
- */
-
-/**
- * Resolves full-length audio stream via Audius Open API (320kbps MP3).
- */
 async function resolveViaAudius(query) {
-  try {
-    const cleanQ = cleanQueryString(query);
-    const searchUrl = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=AURA_WAV`;
-    const res = await fetchJson(searchUrl, {}, 2500);
-    const tracks = res.data?.data || [];
-    const valid = tracks.find((t) => t.is_streamable !== false && (t.duration || 0) > 60);
-    if (valid && valid.id) {
-      const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${valid.id}/stream?app_name=AURA_WAV`;
-      return {
-        url: streamUrl,
+  const cleanQ = cleanQueryString(query);
+  if (!cleanQ) return { stream: null, unavailable: false };
+  const searchUrl = `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=AURA_WAV`;
+  const res = await fetchWithTimeout(searchUrl, 'application/json', UPSTREAM_TIMEOUT_MS);
+  if (res.status >= 500 || res.status === 0) {
+    return { stream: null, unavailable: true };
+  }
+  const tracks = res.data?.data || [];
+  const valid = tracks.find((t) => t.is_streamable !== false && (t.duration || 0) > 60);
+  if (valid?.id) {
+    return {
+      stream: {
+        url: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(valid.id)}/stream?app_name=AURA_WAV`,
         duration: Math.round(valid.duration || 210),
         title: valid.title || query,
         source: 'audius-open',
         isPreview: false,
-      };
-    }
-  } catch {}
-  return null;
+      },
+      unavailable: false,
+    };
+  }
+  return { stream: null, unavailable: false };
 }
 
-/**
- * Resolves full-length audio stream via open Invidious/Piped API instances.
- */
-async function resolveViaPipedOrInvidious(query) {
+async function resolveViaArchive(query) {
   const cleanQ = cleanQueryString(query);
-  const instances = [
-    'https://pipedapi.kavin.rocks',
-    'https://api.piped.privacydev.net',
-    'https://invidious.nerdvpn.de',
-  ];
-
-  for (const host of instances) {
-    try {
-      const isPiped = host.includes('piped');
-      const searchUrl = isPiped
-        ? `${host}/search?q=${encodeURIComponent(cleanQ)}&filter=music_songs`
-        : `${host}/api/v1/search?q=${encodeURIComponent(cleanQ)}&type=video`;
-
-      const searchRes = await fetchJson(searchUrl, {}, 2000);
-      const items = isPiped ? (searchRes.data?.items || []) : (searchRes.data || []);
-      const first = items.find((it) => ((it.duration || 0) > 60 || (it.lengthSeconds || 0) > 60));
-
-      if (first) {
-        const videoId = isPiped ? first.url?.replace('/watch?v=', '') : first.videoId;
-        if (videoId) {
-          const streamUrl = isPiped ? `${host}/streams/${videoId}` : `${host}/api/v1/videos/${videoId}`;
-          const streamRes = await fetchJson(streamUrl, {}, 2000);
-          const audioStreams = streamRes.data?.audioStreams || streamRes.data?.adaptiveFormats || [];
-          const bestAudio = audioStreams
-            .filter((s) => s.url && (s.mimeType?.includes('audio') || s.format?.includes('audio') || s.type?.includes('audio')))
-            .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-
-          if (bestAudio && bestAudio.url) {
-            return {
-              url: bestAudio.url,
-              duration: isPiped ? (first.duration || 210) : (first.lengthSeconds || 210),
-              title: first.title || query,
-              source: 'open-stream-cdn',
-              isPreview: false,
-            };
-          }
-        }
-      }
-    } catch {}
+  if (!cleanQ) return { stream: null, unavailable: false };
+  const searchUrl = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(cleanQ + ' mediatype:audio')}&fl[]=identifier,title,duration&rows=3&page=1&output=json`;
+  const res = await fetchWithTimeout(searchUrl, 'application/json', UPSTREAM_TIMEOUT_MS);
+  if (res.status >= 500 || res.status === 0) {
+    return { stream: null, unavailable: true };
   }
-  return null;
+  const docs = res.data?.response?.docs || [];
+  for (const doc of docs) {
+    if (!doc?.identifier) continue;
+    const metaUrl = `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`;
+    const metaRes = await fetchWithTimeout(metaUrl, 'application/json', UPSTREAM_TIMEOUT_MS);
+    const files = metaRes.data?.result || [];
+    const mp3 = files.find(
+      (f) => f.name?.toLowerCase().endsWith('.mp3') && (f.length || Number(f.size || 0) > 1000000)
+    );
+    if (mp3?.name) {
+      return {
+        stream: {
+          url: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3.name)}`,
+          duration: Math.round(parseFloat(mp3.length || doc.duration || '240')),
+          title: doc.title || query,
+          source: 'archive-org',
+          isPreview: false,
+        },
+        unavailable: false,
+      };
+    }
+  }
+  return { stream: null, unavailable: false };
 }
 
 async function resolveViaItunes(query) {
-  try {
-    const cleanQ = cleanQueryString(query);
-    const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanQ)}&entity=song&limit=1`;
-    const res = await fetchJson(itunesUrl, {}, 2000);
-    const item = res.data?.results?.[0];
-    if (item && item.previewUrl) {
-      return {
+  const cleanQ = cleanQueryString(query);
+  if (!cleanQ) return { stream: null, unavailable: false };
+  const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanQ)}&entity=song&limit=1`;
+  const res = await fetchWithTimeout(itunesUrl, 'application/json', UPSTREAM_TIMEOUT_MS);
+  if (res.status >= 500 || res.status === 0) {
+    return { stream: null, unavailable: true };
+  }
+  const item = res.data?.results?.[0];
+  if (item?.previewUrl) {
+    return {
+      stream: {
         url: item.previewUrl,
         duration: 30,
         title: item.trackName || query,
         source: 'itunes-preview',
         isPreview: true,
-      };
-    }
-  } catch {}
-  return null;
+      },
+      unavailable: false,
+    };
+  }
+  return { stream: null, unavailable: false };
+}
+
+function sendJson(res, statusCode, body, cacheControl = 'no-store') {
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json',
+    'Cache-Control': cacheControl,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(JSON.stringify(body));
 }
 
 export default async function handler(req, res) {
-  // CORS Preflight & Universal Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type, Accept');
@@ -308,63 +398,91 @@ export default async function handler(req, res) {
     return;
   }
 
-  const host = req.headers.host || 'aura-wav.vercel.app';
-  const parsedUrl = new URL(req.url, `https://${host}`);
-  const query = parsedUrl.searchParams.get('query') || parsedUrl.searchParams.get('q') || '';
-  const preview = parsedUrl.searchParams.get('preview') || '';
-  const format = parsedUrl.searchParams.get('format') || '';
-
-  if (!query && !preview) {
-    res.writeHead(400, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Missing query or preview parameter' }));
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED' });
     return;
   }
 
-  const cacheKey = (query || preview).toLowerCase().trim();
-  const cached = streamCache.get(cacheKey);
+  const host = req.headers?.host || 'aura-wav.vercel.app';
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(req.url || '/api/stream', `https://${host}`);
+  } catch {
+    sendJson(res, 400, { error: 'INVALID_REQUEST_URL' });
+    return;
+  }
 
+  const query = (parsedUrl.searchParams.get('query') || parsedUrl.searchParams.get('q') || '').trim();
+  const rawScUrl = (parsedUrl.searchParams.get('url') || '').trim();
+  const rawPreview = (parsedUrl.searchParams.get('preview') || '').trim();
+  const format = (parsedUrl.searchParams.get('format') || '').trim();
+
+  if (rawScUrl) {
+    const check = validateStreamUrl(rawScUrl, 'soundcloud');
+    if (!check.valid) {
+      sendJson(res, 400, { error: 'INVALID_STREAM_URL', message: check.reason });
+      return;
+    }
+  }
+
+  if (rawPreview) {
+    const check = validateStreamUrl(rawPreview, 'preview');
+    if (!check.valid) {
+      sendJson(res, 400, { error: 'INVALID_PREVIEW_URL', message: check.reason });
+      return;
+    }
+  }
+
+  if (!query && !rawScUrl && !rawPreview) {
+    sendJson(res, 400, { error: 'MISSING_PARAMETERS', message: 'Provide query or validated url parameter' });
+    return;
+  }
+
+  const cacheKey = `${rawScUrl}|${query}|${rawPreview}`.toLowerCase();
+  const cached = streamCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
     if (format === 'json') {
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=3600',
-      });
-      res.end(JSON.stringify({ success: true, ...cached }));
+      sendJson(
+        res,
+        200,
+        { success: true, ...cached },
+        'public, max-age=1800, stale-while-revalidate=3600'
+      );
       return;
     }
     res.writeHead(307, {
       Location: cached.url,
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600',
+      'X-Content-Type-Options': 'nosniff',
     });
     res.end();
     return;
   }
 
-  // 1. Resolve full-length stream via SoundCloud Cloudflare CDN (with auto-token refresh)
   let resolved = null;
-  if (query) {
-    resolved = await resolveViaSoundCloud(query);
+  let anyUpstreamUnavailable = false;
+
+  if (rawScUrl || query) {
+    const sc = await resolveViaSoundCloud({ query, targetUrl: rawScUrl || undefined });
+    resolved = sc.stream;
+    if (sc.unavailable) anyUpstreamUnavailable = true;
   }
 
-  // 2. Fallback to Audius Open Music API (320kbps full stream)
   if (!resolved && query) {
-    resolved = await resolveViaAudius(query);
+    const audius = await resolveViaAudius(query);
+    resolved = audius.stream;
+    if (audius.unavailable) anyUpstreamUnavailable = true;
   }
 
-  // 3. Fallback to Invidious / Piped open streaming CDNs
   if (!resolved && query) {
-    resolved = await resolveViaPipedOrInvidious(query);
+    const archive = await resolveViaArchive(query);
+    resolved = archive.stream;
+    if (archive.unavailable) anyUpstreamUnavailable = true;
   }
 
-  // 4. Fallback to Archive.org for Arabic classical / Tarab catalog
-  if (!resolved && query) {
-    resolved = await resolveViaArchive(query);
-  }
-
-  // 3. Fallback to direct previewUrl if passed
-  if (!resolved && preview) {
+  if (!resolved && rawPreview) {
     resolved = {
-      url: preview,
+      url: rawPreview,
       duration: 30,
       title: query || 'Preview Stream',
       source: 'itunes-preview',
@@ -372,40 +490,55 @@ export default async function handler(req, res) {
     };
   }
 
-  // 4. Fallback to iTunes search preview if neither full stream nor preview URL was available
   if (!resolved && query) {
-    resolved = await resolveViaItunes(query);
+    const itunes = await resolveViaItunes(query);
+    resolved = itunes.stream;
+    if (itunes.unavailable) anyUpstreamUnavailable = true;
   }
 
-  if (resolved && resolved.url) {
-    // Cache stream for 2 hours
+  if (resolved?.url) {
+    if (streamCache.size >= 300) {
+      const oldestKey = streamCache.keys().next().value;
+      if (oldestKey) streamCache.delete(oldestKey);
+    }
     streamCache.set(cacheKey, {
       url: resolved.url,
       duration: resolved.duration,
       title: resolved.title,
       source: resolved.source,
-      isPreview: !!resolved.isPreview,
+      isPreview: Boolean(resolved.isPreview),
       expiresAt: Date.now() + CACHE_TTL_MS,
     });
 
     if (format === 'json') {
-      res.writeHead(200, {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=3600',
-      });
-      res.end(JSON.stringify({ success: true, ...resolved }));
+      sendJson(
+        res,
+        200,
+        { success: true, ...resolved },
+        'public, max-age=1800, stale-while-revalidate=3600'
+      );
       return;
     }
 
-    // HTTP 307 Temporary Redirect directly to high-speed CDN audio stream
     res.writeHead(307, {
       Location: resolved.url,
-      'Cache-Control': 'public, max-age=3600',
+      'Cache-Control': 'public, max-age=1800, stale-while-revalidate=3600',
+      'X-Content-Type-Options': 'nosniff',
     });
     res.end();
     return;
   }
 
-  res.writeHead(404, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ error: 'Audio stream not found', query }));
+  if (anyUpstreamUnavailable) {
+    sendJson(res, 503, {
+      error: 'STREAM_RESOLVER_UNAVAILABLE',
+      message: 'Upstream stream resolver is temporarily unavailable.',
+    });
+    return;
+  }
+
+  sendJson(res, 404, {
+    error: 'STREAM_NOT_FOUND',
+    message: 'Audio stream not found for requested query.',
+  });
 }

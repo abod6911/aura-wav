@@ -208,6 +208,13 @@ export interface LibrarySliceState {
   deletePlaylist: (id: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, trackId: string) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  syncSharedPlaylistToLocal: (params: {
+    name: string;
+    trackIds: string[];
+    localPlaylistId?: string | null;
+    sharedPlaylistId?: string;
+    shareCode?: string;
+  }) => Promise<string>;
   downloadTrackForOffline: (trackOrId: string | Track) => Promise<void>;
   downloadAudioFileToDevice: (trackOrId: string | Track) => Promise<void>;
   downloadTracksForOffline: (list: Track[], label?: string) => Promise<void>;
@@ -258,6 +265,9 @@ export interface UiSliceState {
   isAutoMixModalOpen: boolean;
   isHarmonicJourneyOpen: boolean;
   isSyncPartyOpen: boolean;
+  isCollabPlaylistOpen: boolean;
+  collabPlaylistTargetId: string | null;
+  pendingCollabShareCode: string | null;
   isDeviceSwitcherOpen: boolean;
   isSpotlightOpen: boolean;
   isCloudUploaderOpen: boolean;
@@ -298,6 +308,11 @@ export interface UiSliceState {
   setAutoMixModalOpen: (open: boolean) => void;
   setHarmonicJourneyOpen: (open: boolean) => void;
   setSyncPartyOpen: (open: boolean) => void;
+  setCollabPlaylistOpen: (
+    open: boolean,
+    playlistId?: string | null,
+    shareCode?: string | null
+  ) => void;
   setDeviceSwitcherOpen: (open: boolean) => void;
   setSpotlightOpen: (open: boolean) => void;
   setCloudUploaderOpen: (open: boolean) => void;

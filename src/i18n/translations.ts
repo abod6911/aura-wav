@@ -165,6 +165,11 @@ export interface Translations {
   importLocalSongs: string;
   exploreAndSearch: string;
   nextFromContext: string;
+  collaboratePlaylist: string;
+  sharePlaylistAction: string;
+  joinSharedPlaylist: string;
+  allowCollaboratorsLabel: string;
+  collabGuestNotice: string;
 }
 
 export const translations: Record<Language, Translations> = {
@@ -334,6 +339,11 @@ export const translations: Record<Language, Translations> = {
     importLocalSongs: 'استيراد أغاني من جهازي',
     exploreAndSearch: 'استكشف الأغاني في البحث',
     nextFromContext: 'التالي من القائمة الحالية',
+    collaboratePlaylist: 'قائمة تعاونية ومشاركة',
+    sharePlaylistAction: 'مشاركة / تعاون',
+    joinSharedPlaylist: 'انضمام لقائمة مشتركة',
+    allowCollaboratorsLabel: 'السماح للمتعاونين بتعديل القائمة',
+    collabGuestNotice: 'سجّل الدخول بحسابك لإنشاء أو الانضمام إلى قوائم التشغيل التعاونية السحابية.',
   },
 
   en: {
@@ -502,5 +512,10 @@ export const translations: Record<Language, Translations> = {
     importLocalSongs: 'Import Local Songs',
     exploreAndSearch: 'Explore & Search',
     nextFromContext: 'Next From Context',
+    collaboratePlaylist: 'Share & Collaborate',
+    sharePlaylistAction: 'Share / Collaborate',
+    joinSharedPlaylist: 'Join Shared Playlist',
+    allowCollaboratorsLabel: 'Allow collaborators to edit tracks',
+    collabGuestNotice: 'Sign in with your account to publish or join cloud collaborative playlists.',
   },
 };

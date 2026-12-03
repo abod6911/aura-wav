@@ -11,6 +11,11 @@ import { isDevLocalServer } from '../../core/audio/deviceAudioPolicy';
 import { triggerHaptic } from '../../utils/haptics';
 import * as offlineStorage from '../../utils/offlineStorage';
 import { syncPartyService } from '../../services/syncPartyService';
+import {
+  buildSourceCircuitKey,
+  computeRetryBackoffMs,
+  streamCircuitBreaker,
+} from '../../services/streamResilience';
 import type { PlaybackSliceState, StoreSlice } from '../storeTypes';
 import {
   storeRuntime,
@@ -96,6 +101,9 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
     djAudioEngine.primeDecks();
     djAudioEngine.cancelActiveTransitions(true);
     offlineStorage.revokeActiveBlobUrl();
+    if (mode === 'user') {
+      streamCircuitBreaker.resetTrack(track.id);
+    }
     const state = get();
 
     let playableTrack: Track = { ...track };
@@ -408,6 +416,7 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
             !isExplicitPick
           );
         } else {
+          streamCircuitBreaker.recordSuccess(buildSourceCircuitKey(playableTrack.id, 'primary'));
           set({ isPlaying: true, playbackState: 'playing', consecutivePlaybackErrors: 0 });
           if (syncPartyService.getState().isHost) {
             syncPartyService.broadcastHostEvent('track');
@@ -829,10 +838,17 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
 
     if (storeRuntime.networkRetryAttempts < 3) {
       storeRuntime.networkRetryAttempts++;
-      const delays = [1500, 3000, 6000];
-      const delay = delays[storeRuntime.networkRetryAttempts - 1] || 3000;
+      streamCircuitBreaker.recordFailure(buildSourceCircuitKey(current.id, 'primary'));
+      const delay = computeRetryBackoffMs(storeRuntime.networkRetryAttempts);
+      const isEn = state.language === 'en';
 
-      state.addToast(`ضعف في الاتصال، جاري إعادة المحاولة (${storeRuntime.networkRetryAttempts}/3)...`, undefined, 'info');
+      state.addToast(
+        isEn
+          ? `Weak connection, retrying stream (${storeRuntime.networkRetryAttempts}/3)...`
+          : `ضعف في الاتصال، جاري إعادة المحاولة (${storeRuntime.networkRetryAttempts}/3)...`,
+        undefined,
+        'info'
+      );
       set({ playbackState: 'buffering' });
 
       storeRuntime.networkRetryTimeout = setTimeout(async () => {
@@ -870,6 +886,10 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
       return;
     }
     console.warn('[handleTrackPlaybackError] Handling playback error for track:', current?.title, error);
+
+    if (current?.id) {
+      streamCircuitBreaker.recordFailure(buildSourceCircuitKey(current.id, 'primary'));
+    }
 
     if (!allowAutoAdvance) {
       set({ isPlaying: false, playbackState: 'error' });

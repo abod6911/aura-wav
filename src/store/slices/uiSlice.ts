@@ -38,6 +38,9 @@ export const createUiSlice: StoreSlice<UiSliceState> = (set, get) => ({
   isAutoMixModalOpen: false,
   isHarmonicJourneyOpen: false,
   isSyncPartyOpen: false,
+  isCollabPlaylistOpen: false,
+  collabPlaylistTargetId: null,
+  pendingCollabShareCode: null,
   isDeviceSwitcherOpen: false,
   isSpotlightOpen: false,
   isCloudUploaderOpen: false,
@@ -79,6 +82,16 @@ export const createUiSlice: StoreSlice<UiSliceState> = (set, get) => ({
   setSpotlightOpen: (open: boolean) => set({ isSpotlightOpen: open }),
   setHarmonicJourneyOpen: (open: boolean) => set({ isHarmonicJourneyOpen: open }),
   setSyncPartyOpen: (open: boolean) => set({ isSyncPartyOpen: open }),
+  setCollabPlaylistOpen: (
+    open: boolean,
+    playlistId: string | null = null,
+    shareCode: string | null = null
+  ) =>
+    set({
+      isCollabPlaylistOpen: open,
+      collabPlaylistTargetId: playlistId,
+      pendingCollabShareCode: shareCode,
+    }),
   setDeviceSwitcherOpen: (open: boolean) => set({ isDeviceSwitcherOpen: open }),
 
   setSelectedPlaylistId: (id: string | null) => set({ selectedPlaylistId: id }),

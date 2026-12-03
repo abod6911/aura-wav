@@ -35,6 +35,7 @@ export const SmartMixView: React.FC = () => {
   const favorites = usePlayerStore((state) => state.favorites);
   const playStatsMap = usePlayerStore((state) => state.playStatsMap);
   const history = usePlayerStore((state) => state.history);
+  const unavailableTrackIds = usePlayerStore((state) => state.unavailableTrackIds);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const playTrack = usePlayerStore((state) => state.playTrack);
@@ -55,8 +56,8 @@ export const SmartMixView: React.FC = () => {
 
   // Compute the smart mix details
   const mix = useMemo(() => {
-    return getSmartMixById(selectedMixId, tracks, favorites, playStatsMap, history);
-  }, [selectedMixId, tracks, favorites, playStatsMap, history]);
+    return getSmartMixById(selectedMixId, tracks, favorites, playStatsMap, history, unavailableTrackIds, isRTL);
+  }, [selectedMixId, tracks, favorites, playStatsMap, history, unavailableTrackIds, isRTL]);
 
   const isCurrentMixPlaying = useMemo(() => {
     if (!currentTrack || !mix) return false;
@@ -208,9 +209,17 @@ export const SmartMixView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs sm:text-sm text-zinc-400 font-medium">
               <span className="text-white font-bold">AuraWave Editorial</span>
               <span className="text-zinc-600">•</span>
-              <span>{mix.tracks.length} مسار</span>
+              <span className="tabular-nums">{mix.tracks.length} {isRTL ? 'مسار' : 'tracks'}</span>
               <span className="text-zinc-600">•</span>
-              <span>{formatTime(totalDuration)}</span>
+              <span className="tabular-nums">{formatTime(totalDuration)}</span>
+              {mix.reasonTag && (
+                <>
+                  <span className="text-zinc-600">•</span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-200 text-xs">
+                    <bdi dir="auto">{mix.reasonTag}</bdi>
+                  </span>
+                </>
+              )}
               {mix.genre && (
                 <>
                   <span className="text-zinc-600">•</span>

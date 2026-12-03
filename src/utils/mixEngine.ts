@@ -1,6 +1,8 @@
 import { Track } from '../types';
 import { splitArtists } from './catalogSelectors';
 import { getCamelotCompatibility } from '../services/audioAnalysisService';
+import { buildAuraFlowMix } from '../services/recommendationEngine';
+import { buildSourceCircuitKey, streamCircuitBreaker } from '../services/streamResilience';
 
 export interface DailyMix {
   id: string; // 'daily-mix-1' to 'daily-mix-5'
@@ -14,10 +16,12 @@ export interface DailyMix {
 }
 
 export interface SmartMix {
-  id: string; // 'daily-mix-1'..'daily-mix-5', 'on-repeat', 'rediscover'
+  id: string; // 'aura-flow', 'daily-mix-1'..'daily-mix-5', 'on-repeat', 'rediscover'
   title: string;
   subtitle: string;
   badge: string;
+  reasonTag?: string;
+  isAuraFlow?: boolean;
   collageCovers: string[];
   accentGradient: string;
   tracks: Track[];
@@ -416,16 +420,59 @@ export function generateRediscoverMix(
 }
 
 /**
- * Retrieves a SmartMix by its ID ('daily-mix-1'..'daily-mix-5', 'on-repeat', 'rediscover').
+ * Generates the adaptive Aura Flow personalized mix driven by User Taste Profile,
+ * Camelot harmonic affinity, time-of-day context, and anti-repeat / breaker guards.
+ */
+export function generateAuraFlowSmartMix(
+  tracks: Track[],
+  favorites: string[] = [],
+  playStats: Record<string, { playCount: number; lastPlayedAt: number }> = {},
+  history: Track[] = [],
+  unavailableTrackIds: string[] = [],
+  isRTL: boolean = true
+): SmartMix {
+  const flow = buildAuraFlowMix({
+    tracks,
+    favorites,
+    playStatsMap: playStats,
+    history,
+    unavailableTrackIds,
+    isCircuitOpenFn: (id) => !streamCircuitBreaker.canAttempt(buildSourceCircuitKey(id, 'primary')),
+    isRTL,
+    limit: 30,
+  });
+
+  const ordered = balanceTracksByArtist(flow.tracks);
+
+  return {
+    id: 'aura-flow',
+    title: isRTL ? 'Aura Flow — تدفقك الشخصي' : 'Aura Flow — Personal Mix',
+    subtitle: flow.reasonTag,
+    badge: isRTL ? 'ميكس تكيّفي ذكي' : 'Adaptive Taste Flow',
+    reasonTag: flow.reasonTag,
+    isAuraFlow: true,
+    collageCovers: extractCollageCovers(ordered),
+    accentGradient: 'from-[#0E3A26] via-[#101820] to-[#121212]',
+    tracks: ordered,
+  };
+}
+
+/**
+ * Retrieves a SmartMix by its ID ('aura-flow', 'daily-mix-1'..'daily-mix-5', 'on-repeat', 'rediscover').
  */
 export function getSmartMixById(
   mixId: string | null | undefined,
   tracks: Track[],
   favorites: string[] = [],
   playStats: Record<string, { playCount: number; lastPlayedAt: number }> = {},
-  history: Track[] = []
+  history: Track[] = [],
+  unavailableTrackIds: string[] = [],
+  isRTL: boolean = true
 ): SmartMix | null {
   if (!mixId) return null;
+  if (mixId === 'aura-flow') {
+    return generateAuraFlowSmartMix(tracks, favorites, playStats, history, unavailableTrackIds, isRTL);
+  }
   if (mixId === 'on-repeat') {
     return generateOnRepeatMix(tracks, playStats, favorites, history);
   }

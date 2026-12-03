@@ -47,6 +47,8 @@ export interface Playlist {
   trackIds: string[];
   createdAt: number;
   coverUrl?: string;
+  sharedPlaylistId?: string;
+  shareCode?: string;
 }
 
 export interface EqualizerPreset {

@@ -11,6 +11,7 @@ import { PlayingEqualizer } from './common/PlayingEqualizer';
 import { TrackActionSheet } from './library/TrackActionSheet';
 import { isArabicText } from '../utils/formatters';
 import {
+  generateAuraFlowSmartMix,
   generateDailyMixes,
   generateOnRepeatMix,
   generateRediscoverMix,
@@ -42,6 +43,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
   const openSmartMix = usePlayerStore((state) => state.openSmartMix);
   const history = usePlayerStore((state) => state.history);
   const playStatsMap = usePlayerStore((state) => state.playStatsMap);
+  const unavailableTrackIds = usePlayerStore((state) => state.unavailableTrackIds);
   const playlists = usePlayerStore((state) => state.playlists);
 
   const [homeFilter, setHomeFilter] = useState<HomeFilter>('all');
@@ -51,7 +53,11 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
     return tracks.length > 0 ? tracks : (catalogTracks.length > 0 ? catalogTracks : []);
   }, [tracks, catalogTracks]);
 
-  // 1. Generate Smart Mixes
+  // 1. Generate Personalized Aura Flow + Daily Smart Mixes
+  const auraFlowMix = useMemo(() => {
+    return generateAuraFlowSmartMix(sourcePool, favorites, playStatsMap, history, unavailableTrackIds, isRTL);
+  }, [sourcePool, favorites, playStatsMap, history, unavailableTrackIds, isRTL]);
+
   const dailyMixes = useMemo(() => {
     return generateDailyMixes(sourcePool, favorites, playStatsMap);
   }, [sourcePool, favorites, playStatsMap]);
@@ -65,11 +71,13 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
   }, [sourcePool, playStatsMap, history]);
 
   const allSmartMixes = useMemo<SmartMix[]>(() => {
-    const list: SmartMix[] = [...dailyMixes];
+    const list: SmartMix[] = [];
+    if (auraFlowMix.tracks.length > 0) list.push(auraFlowMix);
+    list.push(...dailyMixes);
     if (onRepeatMix && onRepeatMix.tracks.length > 0) list.push(onRepeatMix);
     if (rediscoverMix && rediscoverMix.tracks.length > 0) list.push(rediscoverMix);
     return list;
-  }, [dailyMixes, onRepeatMix, rediscoverMix]);
+  }, [auraFlowMix, dailyMixes, onRepeatMix, rediscoverMix]);
 
   // 2. Artists in Library
   const topArtists = useMemo(() => {
@@ -724,19 +732,13 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
 
                 {/* Badge & Title & Subtitle */}
                 <span className="text-[10px] font-bold text-emerald-400 mt-2.5 uppercase tracking-wider truncate block text-start">
-                  {mix.badge}
+                  <bdi dir="auto">{mix.badge}</bdi>
                 </span>
-                <h4
-                  dir="auto"
-                  className="text-xs sm:text-sm font-bold text-white truncate leading-snug mt-0.5 text-start"
-                >
-                  {mix.title}
+                <h4 className="text-xs sm:text-sm font-bold text-white truncate leading-snug mt-0.5 text-start">
+                  <bdi dir="auto">{mix.title}</bdi>
                 </h4>
-                <p
-                  dir="auto"
-                  className="text-[11px] text-[#B3B3B3] truncate mt-0.5 leading-tight text-start"
-                >
-                  {mix.subtitle}
+                <p className="text-[11px] text-[#B3B3B3] truncate mt-0.5 leading-tight text-start">
+                  <bdi dir="auto">{mix.reasonTag || mix.subtitle}</bdi>
                 </p>
               </motion.div>
             ))}
