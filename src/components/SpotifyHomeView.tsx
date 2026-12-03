@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { LUXURY_SPRING } from '../utils/motion';
-import { Play, Pause, Heart, Sparkles, User, Disc3, Clock, ChevronRight } from 'lucide-react';
+import { Play, Pause, Heart, User, Disc3, Clock, ChevronRight } from 'lucide-react';
 import { Track } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { MobileTrackRow } from './common/MobileTrackRow';
@@ -679,7 +679,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
         <section className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-emerald-400" />
+              <Disc3 className="w-5 h-5 text-emerald-400" />
               <span>{isRTL ? 'ميكساتك اليومية' : 'Your Daily Mixes'}</span>
             </h2>
             <span className="hidden xs:inline text-xs text-zinc-400 font-medium">
@@ -730,16 +730,13 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
                   </div>
                 </div>
 
-                {/* Badge & Title & Subtitle */}
+                {/* Badge & Title */}
                 <span className="text-[10px] font-bold text-emerald-400 mt-2.5 uppercase tracking-wider truncate block text-start">
                   <bdi dir="auto">{mix.badge}</bdi>
                 </span>
                 <h4 className="text-xs sm:text-sm font-bold text-white truncate leading-snug mt-0.5 text-start">
                   <bdi dir="auto">{mix.title}</bdi>
                 </h4>
-                <p className="text-[11px] text-[#B3B3B3] truncate mt-0.5 leading-tight text-start">
-                  <bdi dir="auto">{mix.reasonTag || mix.subtitle}</bdi>
-                </p>
               </motion.div>
             ))}
           </div>
@@ -878,7 +875,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-amber-400" />
+                <Disc3 className="w-5 h-5 text-emerald-400" />
                 <span>{isRTL ? 'اكتشف من مكتبتك' : 'Rediscover from Library'}</span>
               </h2>
               <p className="text-xs text-zinc-400 mt-0.5">مسارات لم تستمع إليها منذ فترة طويلة</p>

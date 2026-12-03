@@ -187,7 +187,9 @@ export const InfiniteSearchView: React.FC = () => {
         <div className="relative flex items-center bg-[#1C1C22] hover:bg-[#202026] focus-within:bg-[#24242C] focus-within:ring-1 focus-within:ring-[#1DB954]/50 rounded-xl transition-colors shadow-md border border-white/[0.08] px-3.5 h-11">
           <Search className="w-4 h-4 text-zinc-400 flex-shrink-0" />
           <input
+            id="main-search-input"
             type="search"
+            autoFocus
             inputMode="search"
             enterKeyHint="search"
             value={query}

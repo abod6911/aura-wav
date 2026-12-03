@@ -15,7 +15,6 @@ import {
   MicOff,
   Flame,
   Gauge,
-  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
@@ -339,43 +338,70 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
 
   const innerContent = (
     <div className="flex flex-col gap-4 sm:gap-5">
+          {!embedded && (
+            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[#1DB954]/15 border border-[#1DB954]/30 text-[#1DB954] flex items-center justify-center">
+                  <Sliders className="w-4 h-4" />
+                </div>
+                <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
+                  المعادل الصوتي
+                </h2>
+              </div>
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.9 }}
+                onClick={() => (onDone ? onDone() : setEqualizerOpen(false))}
+                className="p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                aria-label="Close Equalizer"
+              >
+                <X className="w-4 h-4" />
+              </motion.button>
+            </div>
+          )}
+
           {/* ── 1. Segmented Control + Reset ── */}
           <div className="flex items-center justify-between gap-3">
             {/* Apple-Style Segmented Control */}
             <div className="grid grid-cols-2 p-1 bg-white/[0.05] rounded-xl border border-white/[0.06] text-xs flex-1 sm:flex-initial">
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={() => setModalTab('eq')}
-                className={`py-1.5 px-3 rounded-lg font-medium transition-colors text-center cursor-pointer ${
+                className={`py-1.5 px-3.5 rounded-lg font-medium transition-colors text-center cursor-pointer ${
                   modalTab === 'eq'
                     ? 'bg-white text-black font-semibold shadow-sm'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 المعادل الترددي
-              </button>
-              <button
+              </motion.button>
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={() => setModalTab('pro_dsp')}
-                className={`py-1.5 px-3 rounded-lg font-medium transition-colors text-center cursor-pointer ${
+                className={`py-1.5 px-3.5 rounded-lg font-medium transition-colors text-center cursor-pointer ${
                   modalTab === 'pro_dsp'
                     ? 'bg-white text-black font-semibold shadow-sm'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 مؤثرات الاستوديو
-              </button>
+              </motion.button>
             </div>
 
             {modalTab === 'eq' && (
-              <button
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.9, rotate: -25 }}
                 onClick={() => applyEqPreset({ name: 'Flat', nameAr: 'افتراضي', gains: [0, 0, 0, 0, 0] })}
                 title="إعادة التعيين إلى 0dB"
-                className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
+                className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.06] text-zinc-400 hover:text-white transition-colors cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-4 h-4" />
-              </button>
+              </motion.button>
             )}
           </div>
 
@@ -638,37 +664,34 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
               {/* Presets Bar (Full Names, 100% Readable, No Truncation, No Icons) */}
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-semibold text-zinc-400">الإعدادات المسبقة</span>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5 sm:gap-2">
                   {STUDIO_PRESETS.map((p) => {
                     const isActive = activeEqPreset === p.name;
                     return (
-                      <button
+                      <motion.button
                         key={p.name}
+                        type="button"
+                        whileTap={{ scale: 0.94 }}
                         onClick={() => applyEqPreset({ name: p.name, nameAr: p.label, gains: p.gains })}
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer border ${
                           isActive
-                            ? 'bg-white text-black font-semibold shadow-sm'
-                            : 'bg-white/[0.04] text-zinc-400 hover:text-white hover:bg-white/[0.08]'
+                            ? 'bg-white text-black border-white shadow-sm'
+                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-300 hover:text-white hover:bg-white/[0.09]'
                         }`}
                       >
                         {p.label}
-                      </button>
+                      </motion.button>
                     );
                   })}
                 </div>
               </div>
 
               {/* Bottom Half: AutoMix & Bass Engine Studio Units */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                 {/* AutoMix Unit */}
-                <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-5 flex flex-col justify-between gap-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-sm font-bold text-white">الدمج التلقائي (AutoMix)</h4>
-                      <p className="text-xs text-zinc-400 mt-0.5">انتقال لوغاريتمي سلس بين الأغاني المتتابعة</p>
-                    </div>
-
-                    {/* Bulletproof Apple iOS Toggle */}
+                <div className="bg-[#16161A] border border-white/[0.07] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h4 className="text-sm font-bold text-white truncate">الدمج التلقائي (AutoMix)</h4>
                     <AppleSwitch
                       checked={automixEnabled}
                       onChange={() => setAutoMix(!automixEnabled)}
@@ -678,9 +701,9 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   </div>
 
                   {/* Duration Slider */}
-                  <div className={`space-y-1 transition-opacity ${automixEnabled ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
+                  <div className={`space-y-2 transition-opacity ${automixEnabled ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
                     <div className="flex justify-between items-center text-xs">
-                      <span className="text-zinc-400">مدة التداخل (Crossfade)</span>
+                      <span className="text-zinc-400">مدة التداخل</span>
                       <span className="text-white font-mono font-semibold tabular-nums">
                         {automixDuration.toFixed(1)} ثانية
                       </span>
@@ -694,7 +717,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                       onChange={(val) => setAutoMix(true, val)}
                       label="مدة التداخل"
                     />
-                    <div className="flex flex-wrap gap-1.5 pt-2">
+                    <div className="grid grid-cols-2 gap-1.5 pt-1">
                       {(
                         [
                           { id: 'crossfade', label: 'تداخل سلس' },
@@ -703,25 +726,26 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                           { id: 'vinyl_brake', label: 'توقف فينيل' },
                         ] as const
                       ).map((opt) => (
-                        <button
+                        <motion.button
                           key={opt.id}
                           type="button"
+                          whileTap={{ scale: 0.95 }}
                           onClick={() => setAutomixStyle(opt.id)}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                          className={`py-1.5 px-2.5 rounded-xl text-[11px] font-semibold transition-colors cursor-pointer text-center border ${
                             automixStyle === opt.id
-                              ? 'bg-[#1DB954] text-black'
-                              : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
+                              ? 'bg-[#1DB954] text-black border-[#1DB954]'
+                              : 'bg-white/[0.05] border-white/[0.06] text-zinc-300 hover:bg-white/[0.1]'
                           }`}
                         >
                           {opt.label}
-                        </button>
+                        </motion.button>
                       ))}
                     </div>
 
                     {(isMobileDevice() || isCapacitorNative()) && isDirectNativeAudioMode() && (
                       <div className="mt-2 rounded-xl bg-white/[0.04] border border-white/[0.06] p-2.5 flex items-center justify-between gap-2">
                         <p className="text-[11px] text-zinc-400 leading-snug">
-                          يعمل الآن وضع البلوتوث والدمج النقي الآمن. لمؤثرات Filter وEcho الكاملة:
+                          لتفعيل مؤثرات Filter وEcho الكاملة على الجوال:
                         </p>
                         <button
                           type="button"
@@ -734,9 +758,10 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                     )}
 
                     {currentTrack && isPlaying && (
-                      <div className="pt-2">
-                        <button
+                      <div className="pt-1">
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.97 }}
                           disabled={isAutoMixingLive}
                           onClick={() => triggerAutoMixNow()}
                           className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
@@ -746,21 +771,18 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                           }`}
                         >
                           <Disc className={`w-3.5 h-3.5 ${isAutoMixingLive ? 'animate-spin text-[#1DB954]' : ''}`} />
-                          {isAutoMixingLive ? 'جاري تنفيذ الدمج الآن...' : 'تجربة الدمج الآن مع الأغنية التالية'}
-                        </button>
+                          {isAutoMixingLive ? 'جاري تنفيذ الدمج...' : 'تجربة الدمج الآن'}
+                        </motion.button>
                       </div>
                     )}
                   </div>
                 </div>
 
                 {/* Bass Engine Unit */}
-                <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h4 className="text-sm font-bold text-white">تعزيز الترددات المنخفضة (Bass Boost)</h4>
-                      <p className="text-xs text-zinc-400 mt-0.5">تعزيز الترددات الأقل من 80Hz مع حماية ضد التشويه</p>
-                    </div>
-                    <span dir="ltr" className="text-xs font-mono font-semibold text-[#1DB954] tabular-nums shrink-0">
+                <div className="bg-[#16161A] border border-white/[0.07] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h4 className="text-sm font-bold text-white truncate">تعزيز الباس (Bass Boost)</h4>
+                    <span dir="ltr" className="text-xs font-mono font-semibold text-[#1DB954] tabular-nums shrink-0 px-2 py-0.5 rounded-full bg-[#1DB954]/12 border border-[#1DB954]/25">
                       {bassBoost > 0 ? `+${bassBoost} dB` : '0 dB'}
                     </span>
                   </div>
@@ -776,13 +798,14 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                   />
 
                   {/* Clean Segmented Quick Presets */}
-                  <div dir="ltr" className="grid grid-cols-6 gap-1 p-1 bg-white/[0.04] rounded-xl border border-white/[0.05]">
+                  <div dir="ltr" className="grid grid-cols-6 gap-1 p-1 bg-white/[0.04] rounded-xl border border-white/[0.06]">
                     {[0, 3, 6, 9, 12, 18].map((val) => {
                       const isSel = Math.abs(bassBoost - val) < 0.25;
                       return (
-                        <button
+                        <motion.button
                           key={val}
                           type="button"
+                          whileTap={{ scale: 0.92 }}
                           onClick={() => setBassBoost(val)}
                           className={`py-1.5 rounded-lg text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
                             isSel
@@ -791,7 +814,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
                           }`}
                         >
                           {val === 0 ? '0dB' : `+${val}`}
-                        </button>
+                        </motion.button>
                       );
                     })}
                   </div>
@@ -886,7 +909,7 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
               <div className="bg-[#16161A] border border-white/[0.06] rounded-2xl p-5 flex items-center justify-between">
                 <div className="flex items-center gap-3.5">
                   <div className="p-2.5 rounded-xl bg-white/[0.06] text-zinc-300">
-                    <Sparkles className="w-5 h-5" />
+                    <Waves className="w-5 h-5" />
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-white">{t.smartHarmonicMix}</h4>
@@ -940,21 +963,19 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; onDone?: () => void 
           )}
 
           {/* ── Modal Footer ── */}
-          <div className="flex items-center justify-between pt-3 border-t border-white/[0.06]">
-            <span className="text-xs text-zinc-500 font-normal">
-              انقر مرتين على أي تردد لإعادة التعيين إلى 0dB
-            </span>
-
-            {!embedded && (
-              <button
+          {!embedded && (
+            <div className="flex items-center justify-end pt-3 border-t border-white/[0.06]">
+              <motion.button
                 type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={() => (onDone ? onDone() : setEqualizerOpen(false))}
-                className="px-6 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 font-semibold text-xs transition-colors cursor-pointer shadow-sm"
+                className="px-6 py-2 rounded-full bg-white text-black hover:bg-zinc-200 font-bold text-xs transition-colors cursor-pointer shadow-sm"
               >
                 تم
-              </button>
-            )}
-          </div>
+              </motion.button>
+            </div>
+          )}
     </div>
   );
 

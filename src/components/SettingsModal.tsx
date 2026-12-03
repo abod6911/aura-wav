@@ -21,10 +21,9 @@ import {
   Minimize,
   Cloud,
   Car,
-  Moon,
   ChevronRight,
   ChevronLeft,
-  Sparkles,
+  Palette,
   Disc3,
   Camera,
 } from 'lucide-react';
@@ -138,7 +137,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const lastSyncedAt = usePlayerStore((state) => state.lastSyncedAt);
   const triggerManualSync = usePlayerStore((state) => state.triggerManualSync);
   const setCarModeOpen = usePlayerStore((state) => state.setCarModeOpen);
-  const setSleepTimerOpen = usePlayerStore((state) => state.setSleepTimerOpen);
 
   const automixEnabled = usePlayerStore((state) => state.automixEnabled);
   const setAutoMix = usePlayerStore((state) => state.setAutoMix);
@@ -542,24 +540,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                               isSupabaseConfigured() ? 'bg-[#1DB954]' : 'bg-amber-400'
                             }`}
                           />
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white truncate">
-                              {isSupabaseConfigured()
-                                ? isRTL
-                                  ? 'حفظ سحابي متصل بقاعدة البيانات'
-                                  : 'Cloud Database Sync Connected'
-                                : isRTL
-                                ? 'حفظ محلي على هذا المتصفح فقط'
-                                : 'Local Browser Storage Only'}
-                            </p>
-                            {!isSupabaseConfigured() && (
-                              <p className="text-[10.5px] text-zinc-400 truncate">
-                                {isRTL
-                                  ? 'أضف مفاتيح Supabase في .env للمزامنة بين الأجهزة'
-                                  : 'Add Supabase keys in .env to sync across devices'}
-                              </p>
-                            )}
-                          </div>
+                          <p className="text-xs font-semibold text-white truncate">
+                            {isSupabaseConfigured()
+                              ? isRTL
+                                ? 'حفظ سحابي متصل'
+                                : 'Cloud Sync Connected'
+                              : isRTL
+                              ? 'حفظ محلي على المتصفح'
+                              : 'Local Browser Storage'}
+                          </p>
                         </div>
                         <Database className={`w-3.5 h-3.5 shrink-0 ${isSupabaseConfigured() ? 'text-[#1DB954]' : 'text-amber-400'}`} />
                       </div>
@@ -637,7 +626,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       <SettingRow
                         icon={<Sliders className="w-4 h-4 text-[#1DB954]" />}
                         title={isRTL ? 'المعادل الصوتي ومؤثرات الاستوديو' : 'Equalizer & Studio DSP'}
-                        subtitle={isRTL ? 'تعديل الترددات (5-Band EQ)، تضخيم الباس، والصدى' : '5-Band EQ, Bass Boost & Spatial Reverb'}
                         onClick={() => setSettingsTab('equalizer')}
                         isRTL={isRTL}
                         showChevron
@@ -646,7 +634,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       <SettingRow
                         icon={<Disc3 className="w-4 h-4" />}
                         title={isRTL ? 'الدمج التلقائي (AutoMix)' : 'AutoMix'}
-                        subtitle={isRTL ? 'انتقال سلس ومتداخل بين الأغاني' : 'Smooth crossfade transitions between tracks'}
                         right={
                           <AppleSwitch
                             checked={automixEnabled}
@@ -662,11 +649,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                         <SettingRow
                           icon={<Sliders className="w-4 h-4" />}
                           title={isRTL ? 'معالج الصوت المتقدم (DSP) على الجوال' : 'Mobile Studio DSP'}
-                          subtitle={
-                            isRTL
-                              ? 'إيقافه يشغّل وضع البلوتوث والسيارة المباشر النقي بدون تأخير أو تشويش'
-                              : 'Keep OFF for crystal-clear Car Bluetooth & background stability'
-                          }
                           right={
                             <AppleSwitch
                               checked={mobileDspEnabled}
@@ -715,9 +697,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       />
 
                       <SettingRow
-                        icon={<Sparkles className="w-4 h-4" />}
+                        icon={<Palette className="w-4 h-4" />}
                         title={isRTL ? 'خلفيات تفاعلية مع الصوت' : 'Audio-Reactive Visuals'}
-                        subtitle={isRTL ? 'إضاءة ديناميكية تتفاعل مع ألوان الغلاف' : 'Dynamic ambient glow from album artwork'}
                         right={
                           <AppleSwitch
                             checked={reactiveVisualsEnabled}
@@ -740,22 +721,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       <SettingRow
                         icon={<Car className="w-4 h-4" />}
                         title={isRTL ? 'وضع السيارة (CarPlay)' : 'CarPlay Mode'}
-                        subtitle={isRTL ? 'أزرار كبيرة وواجهة واضحة للقيادة' : 'Large controls for driving'}
                         onClick={() => {
                           onClose();
                           setCarModeOpen(true);
-                        }}
-                        isRTL={isRTL}
-                        showChevron
-                      />
-
-                      <SettingRow
-                        icon={<Moon className="w-4 h-4" />}
-                        title={isRTL ? 'مؤقت النوم' : 'Sleep Timer'}
-                        subtitle={isRTL ? 'إيقاف التشغيل تلقائياً بعد مدة محددة' : 'Stop playback automatically'}
-                        onClick={() => {
-                          onClose();
-                          setSleepTimerOpen(true);
                         }}
                         isRTL={isRTL}
                         showChevron
@@ -772,7 +740,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       <SettingRow
                         icon={<FolderPlus className="w-4 h-4 text-[#1DB954]" />}
                         title={t.importFolder}
-                        subtitle={isRTL ? 'إضافة ملفات صوتية أو مجلدات من جهازك' : 'Import local audio files or folders'}
                         onClick={() => {
                           onClose();
                           onOpenImport();
@@ -791,20 +758,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
 
                       <SettingRow
                         icon={<Database className="w-4 h-4" />}
-                        title={isRTL ? 'التخزين التلقائي الذكي' : 'Smart Auto-Cache'}
-                        subtitle={
-                          isLoadingStats
-                            ? '...'
-                            : `${downloadedTrackIds.length} ${isRTL ? 'مسار محفوظ' : 'saved tracks'} • ${storageStats?.formattedSize || '0 MB'}`
-                        }
+                        title={isRTL ? 'التخزين التلقائي' : 'Smart Auto-Cache'}
                         right={
-                          <AppleSwitch
-                            checked={isAutoCacheEnabled}
-                            onChange={setAutoCacheEnabled}
-                            activeColor="bg-[#1DB954]"
-                            label="Smart Auto-Cache"
-                            size="sm"
-                          />
+                          <div className="flex items-center gap-2.5">
+                            <span className="text-[11px] font-mono text-zinc-400 tabular-nums">
+                              {isLoadingStats ? '...' : `${downloadedTrackIds.length} • ${storageStats?.formattedSize || '0 MB'}`}
+                            </span>
+                            <AppleSwitch
+                              checked={isAutoCacheEnabled}
+                              onChange={setAutoCacheEnabled}
+                              activeColor="bg-[#1DB954]"
+                              label="Smart Auto-Cache"
+                              size="sm"
+                            />
+                          </div>
                         }
                       />
 

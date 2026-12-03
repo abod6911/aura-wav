@@ -6,7 +6,7 @@ import {
   Shuffle,
   ChevronRight,
   ChevronLeft,
-  Sparkles,
+  Disc3,
   Heart,
   MoreHorizontal,
   ArrowLeft,
@@ -82,7 +82,7 @@ export const SmartMixView: React.FC = () => {
   if (!mix || mix.tracks.length === 0) {
     return (
       <div className="w-full min-h-[60vh] flex flex-col items-center justify-center p-6 text-center">
-        <Sparkles className="w-16 h-16 text-zinc-600 mb-4 stroke-1" />
+        <Disc3 className="w-16 h-16 text-zinc-600 mb-4 stroke-1" />
         <h2 className="text-xl font-bold text-white mb-2">
           {selectedMixId ? 'لا تتوفر مسارات كافية لتوليد هذا الميكس حالياً' : 'لم يتم اختيار ميكس'}
         </h2>
@@ -197,13 +197,6 @@ export const SmartMixView: React.FC = () => {
             >
               {mix.title}
             </h1>
-
-            <p
-              dir={isArabicText(mix.subtitle) ? 'rtl' : 'ltr'}
-              className="text-sm sm:text-base text-zinc-300 font-medium mb-3 line-clamp-2"
-            >
-              {mix.subtitle}
-            </p>
 
             {/* Meta Row */}
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs sm:text-sm text-zinc-400 font-medium">

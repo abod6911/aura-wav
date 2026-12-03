@@ -8,7 +8,7 @@ import {
   X,
   Link2,
   Shield,
-  Sparkles,
+  Radio,
   WifiOff,
   Loader2,
 } from 'lucide-react';
@@ -336,7 +336,7 @@ export const CollaborativePlaylistModal: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-white/[0.04] border border-[#1DB954]/30 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5" />
+                      <Radio className="w-3.5 h-3.5" />
                       {isRTL ? 'رمز الدعوة المباشر' : 'Live Share Code'}
                     </span>
                     <span className="text-[11px] text-zinc-400 font-mono tabular-nums">

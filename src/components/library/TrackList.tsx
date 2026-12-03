@@ -526,95 +526,17 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
             >
               <FolderOpen className="w-4 h-4" />
             </button>
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.92 }}
               onClick={handleCreatePlaylist}
-              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors"
+              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
               title={isRTL ? 'إنشاء قائمة تشغيل' : 'Create playlist'}
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{isRTL ? 'إنشاء' : 'Create'}</span>
-            </button>
+            </motion.button>
           </div>
-        </div>
-
-        {/* Sleek Spotify Pills */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {[
-            {
-              id: 'folders' as const,
-              label: isRTL ? 'الكل' : 'All',
-              active: libraryTab === 'folders' && !selectedFolderId,
-              onSelect: () => {
-                setLibraryTab('folders');
-                setSelectedFolderId(null);
-                setActiveFilter('all');
-              },
-            },
-            {
-              id: 'playlists' as const,
-              label: isRTL ? 'قوائم التشغيل' : 'Playlists',
-              active: libraryTab === 'playlists',
-              onSelect: () => {
-                setLibraryTab('playlists');
-                setSelectedFolderId(null);
-                if (activeFilter === 'offline') setActiveFilter('all');
-              },
-            },
-            {
-              id: 'artists' as const,
-              label: isRTL ? 'الفنانون' : 'Artists',
-              active: libraryTab === 'artists',
-              onSelect: () => {
-                setLibraryTab('artists');
-                setSelectedFolderId(null);
-                if (activeFilter === 'offline') setActiveFilter('all');
-              },
-            },
-            {
-              id: 'albums' as const,
-              label: isRTL ? 'الألبومات' : 'Albums',
-              active: libraryTab === 'albums',
-              onSelect: () => {
-                setLibraryTab('albums');
-                setSelectedFolderId(null);
-                if (activeFilter === 'offline') setActiveFilter('all');
-              },
-            },
-            {
-              id: 'downloaded' as const,
-              label: isRTL ? 'المحمّلة' : 'Downloaded',
-              active: libraryTab === 'downloaded' || activeFilter === 'offline',
-              onSelect: () => {
-                setLibraryTab('downloaded');
-                setSelectedFolderId(null);
-                setActiveFilter('offline');
-              },
-            },
-            {
-              id: 'tracks' as const,
-              label: isRTL ? 'كل الأغاني' : 'All Tracks',
-              active: libraryTab === 'tracks' && activeFilter !== 'offline' && !selectedFolderId,
-              onSelect: () => {
-                setLibraryTab('tracks');
-                setSelectedFolderId(null);
-                setActiveFilter('all');
-              },
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={tab.onSelect}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0 transition-colors active:scale-95 ${
-                tab.active
-                  ? 'bg-white text-black'
-                  : 'bg-[#242424] hover:bg-[#2F2F2F] text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
         </div>
       </div>
 

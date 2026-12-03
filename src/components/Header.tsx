@@ -127,21 +127,23 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Mobile Quick Search */}
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.88 }}
-            transition={LUXURY_SPRING}
-            onClick={() => {
-              triggerHaptic('light');
-              setSpotlightOpen(true);
-            }}
-            className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-200 flex items-center justify-center cursor-pointer touch-manipulation"
-            title={t.quickSearch}
-            aria-label="Quick Search"
-          >
-            <Search className="w-4 h-4" />
-          </motion.button>
+          {/* Mobile Quick Search (hidden when already on Search page to avoid duplicate search bars) */}
+          {activeTab !== 'search' && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.88 }}
+              transition={LUXURY_SPRING}
+              onClick={() => {
+                triggerHaptic('light');
+                setSpotlightOpen(true);
+              }}
+              className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-200 flex items-center justify-center cursor-pointer touch-manipulation"
+              title={t.quickSearch}
+              aria-label="Quick Search"
+            >
+              <Search className="w-4 h-4" />
+            </motion.button>
+          )}
 
           {/* Mobile Fullscreen Toggle */}
           <motion.button
@@ -201,11 +203,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
       <div className="hidden sm:flex items-center justify-between w-full min-w-0">
         {/* Zone 1 (Right in RTL / Left in LTR): Real History Navigation Buttons */}
         <div className="flex items-center gap-2" dir="ltr">
-          <button
+          <motion.button
             type="button"
+            whileHover={canGoBack ? { scale: 1.08 } : undefined}
+            whileTap={canGoBack ? { scale: 0.88 } : undefined}
+            transition={LUXURY_SPRING}
             onClick={goBack}
             disabled={!canGoBack}
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-[background-color,border-color,color,opacity,transform] ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center transition-[background-color,border-color,color,opacity] ${
               !canGoBack
                 ? 'bg-white/[0.03] border border-white/[0.05] opacity-30 pointer-events-none text-zinc-500'
                 : 'satin-metal-button text-zinc-200 cursor-pointer'
@@ -214,12 +219,15 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
             aria-label="Go Back"
           >
             <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
+          </motion.button>
+          <motion.button
             type="button"
+            whileHover={canGoForward ? { scale: 1.08 } : undefined}
+            whileTap={canGoForward ? { scale: 0.88 } : undefined}
+            transition={LUXURY_SPRING}
             onClick={goForward}
             disabled={!canGoForward}
-            className={`w-8 h-8 rounded-full flex items-center justify-center transition-[background-color,border-color,color,opacity,transform] ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center transition-[background-color,border-color,color,opacity] ${
               !canGoForward
                 ? 'bg-white/[0.03] border border-white/[0.05] opacity-30 pointer-events-none text-zinc-500'
                 : 'satin-metal-button text-zinc-200 cursor-pointer'
@@ -228,24 +236,32 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
             aria-label="Go Forward"
           >
             <ChevronRight className="w-4 h-4" />
-          </button>
+          </motion.button>
         </div>
 
-        {/* Zone 2 (Center / Right): Single Elegant Search Bar */}
-        <div className="flex-1 max-w-md mx-6">
-          <button
-            onClick={() => setSpotlightOpen(true)}
-            className="w-full flex items-center justify-between px-3.5 py-2 rounded-full bg-[#1d1d22]/90 hover:bg-[#27272e] text-zinc-400 hover:text-zinc-100 text-xs font-normal border border-white/[0.09] hover:border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_rgba(0,0,0,0.3)] transition-[background-color,border-color,color] cursor-pointer group"
-            title={t.quickSearch}
-            aria-label="Spotlight search"
-          >
-            <div className="flex items-center gap-2.5">
-              <Search className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white transition-colors" />
-              <span className="text-zinc-300 group-hover:text-white">{isRTL ? 'ماذا تريد أن تستمع إليه؟' : t.quickSearch}</span>
-            </div>
-            <kbd className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.08] text-[10px] text-zinc-300 font-mono">⌘K</kbd>
-          </button>
-        </div>
+        {/* Zone 2 (Center / Right): Single Search Bar (hidden on Search tab so there is only 1 search bar) */}
+        {activeTab !== 'search' ? (
+          <div className="flex-1 max-w-md mx-6">
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.98 }}
+              transition={LUXURY_SPRING}
+              onClick={() => setSpotlightOpen(true)}
+              className="w-full flex items-center justify-between px-3.5 py-2 rounded-full bg-[#1d1d22]/90 hover:bg-[#27272e] text-zinc-400 hover:text-zinc-100 text-xs font-normal border border-white/[0.09] hover:border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_rgba(0,0,0,0.3)] transition-[background-color,border-color,color] cursor-pointer group"
+              title={t.quickSearch}
+              aria-label="Spotlight search"
+            >
+              <div className="flex items-center gap-2.5">
+                <Search className="w-3.5 h-3.5 text-zinc-400 group-hover:text-white transition-colors" />
+                <span className="text-zinc-300 group-hover:text-white">{isRTL ? 'ماذا تريد أن تستمع إليه؟' : t.quickSearch}</span>
+              </div>
+              <kbd className="px-1.5 py-0.5 rounded bg-white/[0.08] border border-white/[0.08] text-[10px] text-zinc-300 font-mono">⌘K</kbd>
+            </motion.button>
+          </div>
+        ) : (
+          <div className="flex-1" />
+        )}
 
         {/* Zone 3 (Left in RTL): Fullscreen & Clean Profile Menu */}
         <div className="flex items-center gap-2">

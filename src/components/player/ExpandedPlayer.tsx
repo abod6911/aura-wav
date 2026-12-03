@@ -25,7 +25,6 @@ import {
   Mic2,
   Sliders,
   ListMusic,
-  Clock,
   ArrowUp,
   ArrowDown,
   Trash2,
@@ -35,6 +34,7 @@ import {
   Disc3,
   Loader2,
   Search,
+  RefreshCw,
   Radio,
 } from 'lucide-react';
 
@@ -67,6 +67,103 @@ interface EmbeddedLyricsViewProps {
   onOpenEqualizer?: () => void;
 }
 
+const LyricsSyncControls: React.FC<{ track: Track; compact?: boolean }> = memo(({ track, compact = false }) => {
+  const { isRTL } = useTranslation();
+  const [isFetchingLyrics, setIsFetchingLyrics] = useState(false);
+  const lyricsOffsetSec = usePlayerStore((state) => state.lyricsOffsetSec);
+  const setLyricsOffsetSec = usePlayerStore((state) => state.setLyricsOffsetSec);
+
+  const hasLyrics = Boolean((track.syncedLyrics && track.syncedLyrics.length > 0) || track.lyrics);
+  if (!hasLyrics) return null;
+
+  const handleFetchLyrics = async () => {
+    if (isFetchingLyrics) return;
+    setIsFetchingLyrics(true);
+    try {
+      const res = await getTrackLyrics(track);
+      const store = usePlayerStore.getState();
+      if (res && (res.syncedLyrics?.length || res.plainLyrics)) {
+        await store.updateTrackMetadata(track.id, {
+          syncedLyrics: res.syncedLyrics,
+          lyrics: res.plainLyrics || track.lyrics,
+        });
+        store.addToast(isRTL ? 'تم جلب الكلمات المتزامنة بنجاح!' : 'Synced lyrics loaded!', undefined, 'success');
+      } else {
+        store.addToast(isRTL ? 'لم يتم العثور على كلمات لهذا المسار' : 'No lyrics found for this track', undefined, 'info');
+      }
+    } catch {
+      usePlayerStore.getState().addToast(isRTL ? 'تعذر جلب الكلمات حالياً' : 'Could not fetch lyrics', undefined, 'warning');
+    } finally {
+      setIsFetchingLyrics(false);
+    }
+  };
+
+  return (
+    <div
+      className={`flex items-center gap-1.5 ${
+        compact
+          ? 'justify-between w-full px-2.5 py-1 rounded-full bg-white/[0.045] border border-white/[0.08] backdrop-blur-md'
+          : ''
+      }`}
+    >
+      <div className="flex items-center gap-0.5 p-0.5 rounded-full bg-black/40 border border-white/[0.08]" dir="ltr">
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.9 }}
+          onClick={() => {
+            triggerHaptic('light');
+            setLyricsOffsetSec(lyricsOffsetSec - 0.25);
+          }}
+          className="px-2 py-0.5 rounded-full hover:bg-white/[0.1] text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer transition-colors"
+          title={isRTL ? 'تأخير الكلمات 0.25 ثانية' : 'Delay lyrics -0.25s'}
+        >
+          -0.25s
+        </motion.button>
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.9 }}
+          onClick={() => {
+            triggerHaptic('light');
+            setLyricsOffsetSec(0);
+          }}
+          className="px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-[#1DB954] font-bold cursor-pointer tabular-nums transition-colors"
+          title={isRTL ? 'إعادة ضبط التزامن' : 'Reset sync offset'}
+        >
+          {lyricsOffsetSec >= 0 ? `+${lyricsOffsetSec.toFixed(2)}s` : `${lyricsOffsetSec.toFixed(2)}s`}
+        </motion.button>
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.9 }}
+          onClick={() => {
+            triggerHaptic('light');
+            setLyricsOffsetSec(lyricsOffsetSec + 0.25);
+          }}
+          className="px-2 py-0.5 rounded-full hover:bg-white/[0.1] text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer transition-colors"
+          title={isRTL ? 'تقديم الكلمات 0.25 ثانية' : 'Advance lyrics +0.25s'}
+        >
+          +0.25s
+        </motion.button>
+      </div>
+
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.92 }}
+        disabled={isFetchingLyrics}
+        onClick={() => {
+          triggerHaptic('light');
+          handleFetchLyrics();
+        }}
+        className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10.5px] font-semibold text-zinc-200 hover:text-white cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+        title={isRTL ? 'تحديث الكلمات' : 'Resync lyrics'}
+      >
+        <RefreshCw className={`w-3 h-3 text-[#1DB954] ${isFetchingLyrics ? 'animate-spin' : ''}`} />
+        <span>{isRTL ? 'تحديث' : 'Resync'}</span>
+      </motion.button>
+    </div>
+  );
+});
+LyricsSyncControls.displayName = 'LyricsSyncControls';
+
 const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
   track,
   onSeek,
@@ -81,7 +178,6 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
   const activeLineRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lyricsOffsetSec = usePlayerStore((state) => state.lyricsOffsetSec);
-  const setLyricsOffsetSec = usePlayerStore((state) => state.setLyricsOffsetSec);
 
   const synced = track.syncedLyrics && track.syncedLyrics.length > 0 ? track.syncedLyrics : null;
   const plain = track.lyrics || null;
@@ -134,50 +230,10 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
     <div
       ref={containerRef}
       className={`w-full h-full max-h-full overflow-y-auto no-scrollbar select-none ${
-        desktopMode ? 'px-5 py-4 space-y-3' : 'px-4 py-4 space-y-4'
+        desktopMode ? 'px-5 py-4 space-y-3' : 'px-4 py-3 space-y-3.5'
       }`}
       style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
     >
-      {/* Compact Lyrics Sync Controls */}
-      {(synced || plain) && (
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 py-1.5 px-2.5 rounded-xl bg-black/55 backdrop-blur-md border border-white/[0.08]">
-          <div className="flex items-center gap-1" dir="ltr">
-            <button
-              type="button"
-              onClick={() => setLyricsOffsetSec(lyricsOffsetSec - 0.25)}
-              className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 cursor-pointer"
-              title={isRTL ? 'تأخير الكلمات 0.25 ثانية' : 'Delay lyrics -0.25s'}
-            >
-              -0.25s
-            </button>
-            <button
-              type="button"
-              onClick={() => setLyricsOffsetSec(0)}
-              className="px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-[10px] font-mono text-[#1DB954] font-bold cursor-pointer tabular-nums"
-              title={isRTL ? 'إعادة ضبط التزامن' : 'Reset sync offset'}
-            >
-              {lyricsOffsetSec >= 0 ? `+${lyricsOffsetSec.toFixed(2)}s` : `${lyricsOffsetSec.toFixed(2)}s`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLyricsOffsetSec(lyricsOffsetSec + 0.25)}
-              className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 cursor-pointer"
-              title={isRTL ? 'تقديم الكلمات 0.25 ثانية' : 'Advance lyrics +0.25s'}
-            >
-              +0.25s
-            </button>
-          </div>
-          <button
-            type="button"
-            disabled={isFetchingLyrics}
-            onClick={handleFetchLyrics}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-semibold text-zinc-200 cursor-pointer disabled:opacity-50"
-          >
-            {isFetchingLyrics ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3 text-[#1DB954]" />}
-            <span>{isRTL ? 'تحديث الكلمات' : 'Resync'}</span>
-          </button>
-        </div>
-      )}
 
       {synced ? (
         synced.map((line, idx) => {
@@ -613,7 +669,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const repeatMode = usePlayerStore((state) => state.repeatMode);
   const userQueue = usePlayerStore((state) => state.userQueue);
   const queue = usePlayerStore((state) => state.queue);
-  const sleepTimerRemaining = usePlayerStore((state) => state.sleepTimerRemaining);
 
   const togglePlayPause = usePlayerStore((state) => state.togglePlayPause);
   const nextTrack = usePlayerStore((state) => state.nextTrack);
@@ -632,7 +687,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
   const setMobilePlayerOpen = usePlayerStore((state) => state.setMobilePlayerOpen);
   const setEqualizerOpen = usePlayerStore((state) => state.setEqualizerOpen);
-  const setSleepTimerOpen = usePlayerStore((state) => state.setSleepTimerOpen);
   const setSyncPartyOpen = usePlayerStore((state) => state.setSyncPartyOpen);
   const openArtist = usePlayerStore((state) => state.openArtist);
   const openAlbum = usePlayerStore((state) => state.openAlbum);
@@ -676,12 +730,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   };
 
   const accentColor = theme.accentHex;
-
-  const formatRemaining = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
 
   const renderPlayPauseIcon = (sizeClass: string, spinnerSizeClass: string) => {
     const stateKey = isPlaying ? 'pause' : playbackState === 'buffering' ? 'buf' : 'play';
@@ -814,27 +862,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               >
                 <Sliders className="w-3.5 h-3.5" />
                 <span>{isRTL ? 'المعادل' : 'EQ'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setSleepTimerOpen(true);
-                }}
-                className={`h-8 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  sleepTimerRemaining !== null
-                    ? 'bg-[#1DB954]/16 text-[#1DB954] border border-[#1DB954]/30'
-                    : 'text-zinc-300 hover:text-white hover:bg-white/[0.09]'
-                }`}
-                title={isRTL ? 'مؤقت النوم' : 'Sleep Timer'}
-              >
-                <Clock className={`w-3.5 h-3.5 ${sleepTimerRemaining !== null ? 'animate-pulse' : ''}`} />
-                <span className={sleepTimerRemaining !== null ? 'font-mono tabular-nums' : ''}>
-                  {sleepTimerRemaining !== null
-                    ? formatRemaining(sleepTimerRemaining)
-                    : isRTL ? 'المؤقت' : 'Timer'}
-                </span>
               </button>
 
               <motion.button
@@ -1157,15 +1184,19 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   </motion.button>
                 </div>
 
-                {/* Audio Quality / Offline Status Badge */}
-                <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.045] border border-white/[0.08] text-[11px] font-medium text-zinc-300">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
-                  <span>
-                    {isDownloaded
-                      ? (isRTL ? 'محفوظة للاستماع أوفلاين' : 'Saved Offline')
-                      : (isRTL ? 'بث صوتي عالي الدقة' : 'Hi-Fi Audio Stream')}
-                  </span>
-                </div>
+                {/* Lyrics Sync Controls (when Lyrics tab active) or Audio Quality Badge */}
+                {desktopContextTab === 'lyrics' && ((currentTrack.syncedLyrics && currentTrack.syncedLyrics.length > 0) || currentTrack.lyrics) ? (
+                  <LyricsSyncControls track={currentTrack} />
+                ) : (
+                  <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.045] border border-white/[0.08] text-[11px] font-medium text-zinc-300">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
+                    <span>
+                      {isDownloaded
+                        ? (isRTL ? 'محفوظة للاستماع أوفلاين' : 'Saved Offline')
+                        : (isRTL ? 'بث صوتي عالي الدقة' : 'Hi-Fi Audio Stream')}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Pane Content */}
@@ -1254,44 +1285,29 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               </motion.button>
 
               <div className="text-center min-w-0 px-2 flex-1 flex flex-col items-center">
-                {sleepTimerRemaining !== null ? (
-                  <button
-                    type="button"
-                    onClick={() => setSleepTimerOpen(true)}
-                    className="px-3 py-1 rounded-full satin-metal-button text-white flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Clock className="w-3.5 h-3.5 text-[#1DB954] animate-pulse" />
-                    <span className="text-[11px] font-mono font-bold text-white/95 tabular-nums">
-                      {formatRemaining(sleepTimerRemaining)}
-                    </span>
-                  </button>
-                ) : (
-                  <>
-                    <span className="text-[9.5px] tracking-wider text-zinc-400 uppercase font-semibold block font-mono">
-                      {activeCenterView === 'lyrics'
-                        ? isRTL ? 'الكلمات المتزامنة' : 'Synced Lyrics'
-                        : activeCenterView === 'queue'
-                        ? isRTL ? 'قائمة الانتظار' : 'Up Next'
-                        : userQueue.length > 0
-                        ? isRTL ? 'يتم التشغيل من قائمة الانتظار' : 'Playing from Queue'
-                        : isRTL ? 'يتم التشغيل من المكتبة' : 'Playing from Library'}
-                    </span>
-                    <h5
-                      dir="auto"
-                      onClick={() => {
-                        if (currentTrack.album) {
-                          handleClose();
-                          openAlbum(currentTrack.album, currentTrack.artist);
-                        }
-                      }}
-                      className={`text-[12px] text-white/85 font-semibold truncate max-w-[210px] mx-auto text-center block ${
-                        currentTrack.album ? 'hover:text-white hover:underline cursor-pointer' : ''
-                      }`}
-                    >
-                      {currentTrack.album || currentTrack.title}
-                    </h5>
-                  </>
-                )}
+                <span className="text-[9.5px] tracking-wider text-zinc-400 uppercase font-semibold block font-mono">
+                  {activeCenterView === 'lyrics'
+                    ? isRTL ? 'الكلمات المتزامنة' : 'Synced Lyrics'
+                    : activeCenterView === 'queue'
+                    ? isRTL ? 'قائمة الانتظار' : 'Up Next'
+                    : userQueue.length > 0
+                    ? isRTL ? 'يتم التشغيل من قائمة الانتظار' : 'Playing from Queue'
+                    : isRTL ? 'يتم التشغيل من المكتبة' : 'Playing from Library'}
+                </span>
+                <h5
+                  dir="auto"
+                  onClick={() => {
+                    if (currentTrack.album) {
+                      handleClose();
+                      openAlbum(currentTrack.album, currentTrack.artist);
+                    }
+                  }}
+                  className={`text-[12px] text-white/85 font-semibold truncate max-w-[210px] mx-auto text-center block ${
+                    currentTrack.album ? 'hover:text-white hover:underline cursor-pointer' : ''
+                  }`}
+                >
+                  {currentTrack.album || currentTrack.title}
+                </h5>
               </div>
 
               <motion.button
@@ -1389,9 +1405,14 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: -10, scale: 0.98 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 30, mass: 0.85 }}
-                  className="w-full h-full flex items-center justify-center"
+                  className="w-full h-full flex flex-col items-center justify-between gap-1.5"
                 >
-                  <EmbeddedLyricsView track={currentTrack} onSeek={seek} />
+                  <div className="flex-1 min-h-0 w-full">
+                    <EmbeddedLyricsView track={currentTrack} onSeek={seek} />
+                  </div>
+                  <div className="w-full max-w-md px-1 shrink-0">
+                    <LyricsSyncControls track={currentTrack} compact />
+                  </div>
                 </motion.div>
               ) : (
                 <motion.div

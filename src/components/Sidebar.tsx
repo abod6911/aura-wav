@@ -113,7 +113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
           transition={LUXURY_SPRING}
           onClick={() => {
             navigateTo({ tab: 'search' });
-            setTimeout(() => document.getElementById('library-search-input')?.focus(), 50);
+            setTimeout(() => document.getElementById('main-search-input')?.focus(), 50);
           }}
           className={`relative w-full flex items-center gap-4 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
             activeTab === 'search'
@@ -344,27 +344,39 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
 
         {/* Bottom Utility Bar */}
         <div className="p-2 border-t border-white/[0.06] flex items-center justify-around text-[#B3B3B3] shrink-0">
-          <button
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.12, y: -1 }}
+            whileTap={{ scale: 0.88 }}
+            transition={LUXURY_SPRING}
             onClick={() => setEqualizerOpen(true)}
             title="المعادل الصوتي (DSP)"
-            className="p-2 rounded-lg hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="p-2 rounded-lg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <Sliders className="w-4 h-4" />
-          </button>
-          <button
+          </motion.button>
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.12, y: -1 }}
+            whileTap={{ scale: 0.88 }}
+            transition={LUXURY_SPRING}
             onClick={onOpenImport}
             title={isRTL ? 'استيراد مجلد الأغاني' : 'Import Music Folder'}
-            className="p-2 rounded-lg hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="p-2 rounded-lg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <FolderOpen className="w-4 h-4" />
-          </button>
-          <button
+          </motion.button>
+          <motion.button
+            type="button"
+            whileHover={{ scale: 1.12, y: -1 }}
+            whileTap={{ scale: 0.88 }}
+            transition={LUXURY_SPRING}
             onClick={() => setSettingsOpen(true)}
             title={isRTL ? 'الإعدادات' : 'Settings'}
-            className="p-2 rounded-lg hover:text-white hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="p-2 rounded-lg hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <Settings className="w-4 h-4" />
-          </button>
+          </motion.button>
         </div>
       </div>
     </aside>

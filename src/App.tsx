@@ -30,7 +30,6 @@ const SyncedLyrics = lazy(() => import('./components/lyrics/SyncedLyrics').then(
 const EqualizerModal = lazy(() => import('./components/EqualizerModal').then((m) => ({ default: m.EqualizerModal })));
 const QueueDrawer = lazy(() => import('./components/QueueDrawer').then((m) => ({ default: m.QueueDrawer })));
 const ImportModal = lazy(() => import('./components/ImportModal').then((m) => ({ default: m.ImportModal })));
-const SleepTimerModal = lazy(() => import('./components/SleepTimerModal').then((m) => ({ default: m.SleepTimerModal })));
 const KeyboardShortcutsModal = lazy(() => import('./components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal })));
 const TrackEditModal = lazy(() => import('./components/library/TrackEditModal').then((m) => ({ default: m.TrackEditModal })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
@@ -186,7 +185,6 @@ export function App() {
   const isLyricsOpen = usePlayerStore((state) => state.isLyricsOpen);
   const isEqualizerOpen = usePlayerStore((state) => state.isEqualizerOpen);
   const isQueueOpen = usePlayerStore((state) => state.isQueueOpen);
-  const isSleepTimerOpen = usePlayerStore((state) => state.isSleepTimerOpen);
   const isShortcutsOpen = usePlayerStore((state) => state.isShortcutsOpen);
   const isSettingsOpen = usePlayerStore((state) => state.isSettingsOpen);
   const setSettingsOpen = usePlayerStore((state) => state.setSettingsOpen);
@@ -218,7 +216,6 @@ export function App() {
     isLyricsOpen ||
     isEqualizerOpen ||
     isQueueOpen ||
-    isSleepTimerOpen ||
     isShortcutsOpen ||
     isSyncPartyOpen ||
     isCollabPlaylistOpen;
@@ -403,7 +400,6 @@ export function App() {
           return;
         }
         state.setShortcutsOpen(false);
-        state.setSleepTimerOpen(false);
         state.setEqualizerOpen(false);
         state.setQueueOpen(false);
         state.setLyricsOpen(false);
@@ -662,7 +658,6 @@ export function App() {
         {isLyricsOpen && <SyncedLyrics />}
         {isEqualizerOpen && <EqualizerModal />}
         {isQueueOpen && <QueueDrawer />}
-        {isSleepTimerOpen && <SleepTimerModal />}
         {isShortcutsOpen && <KeyboardShortcutsModal />}
         {isImportModalOpen && (
           <ImportModal

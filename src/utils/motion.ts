@@ -98,16 +98,16 @@ export const ARTWORK_SCALE_TRANSITION: Transition = {
 // ── Shared Smooth Springs for Pills, Indicators & Tactile Presses ──
 export const LUXURY_SPRING: Transition = {
   type: 'spring',
-  stiffness: 330,
-  damping: 32,
-  mass: 0.9,
+  stiffness: 420,
+  damping: 26,
+  mass: 0.78,
 };
 
 export const SPRING_GLIDE: Transition = {
   type: 'spring',
-  stiffness: 350,
-  damping: 34,
-  mass: 0.85,
+  stiffness: 400,
+  damping: 30,
+  mass: 0.8,
 };
 
 // ── Safe Container & Item Variants (Never hides pages at opacity: 0) ──
