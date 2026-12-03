@@ -4,20 +4,23 @@
  * for 80-90% bandwidth reduction and instant rendering on mobile networks.
  */
 
+import { resolveBaseAssetUrl } from './urlUtils';
+
 export type CoverSize = 'thumb' | 'card' | 'large';
 
 const BASE = (import.meta as any).env?.BASE_URL || './';
 
 export function resolveAssetUrl(url?: string | null): string {
-  if (!url || typeof url !== 'string') return `${BASE}logo.svg`;
+  if (!url || typeof url !== 'string') return resolveBaseAssetUrl('logo.svg', BASE);
   const cleanUrl = url.trim();
-  if (!cleanUrl) return `${BASE}logo.svg`;
-  if (cleanUrl === './logo.svg' || cleanUrl === './cover.jpg') return `${BASE}logo.svg`;
-  if (cleanUrl.startsWith('/') && !cleanUrl.startsWith('//')) {
-    if (BASE !== '/' && cleanUrl.startsWith(BASE)) return cleanUrl;
-    return `${BASE}${cleanUrl.slice(1)}`;
+  if (!cleanUrl) return resolveBaseAssetUrl('logo.svg', BASE);
+  if (cleanUrl === './logo.svg' || cleanUrl === './cover.jpg') {
+    return resolveBaseAssetUrl('logo.svg', BASE);
   }
-  return cleanUrl;
+  if (cleanUrl.startsWith('/') && !cleanUrl.startsWith('//') && BASE !== '/' && cleanUrl.startsWith(BASE)) {
+    return cleanUrl;
+  }
+  return resolveBaseAssetUrl(cleanUrl, BASE);
 }
 
 export function getOptimizedCoverUrl(url?: string | null, size: CoverSize = 'card'): string {

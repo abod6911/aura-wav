@@ -137,11 +137,14 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
               : (matchedCatalogItem?.audioUrl && matchedCatalogItem.audioUrl.startsWith('http') ? matchedCatalogItem.audioUrl : '');
 
           const hasValidCatalogAudio = Boolean(resolvedAudio);
+          const apiStreamEndpoint = buildStreamApiUrl(
+            `${trackArtist} - ${trackTitle}`,
+            item.previewUrl || '',
+            { durMs: item.trackTimeMillis || 210000 }
+          );
           const streamAudioUrl = hasValidCatalogAudio
             ? resolvedAudio
-            : (isDevLocalServer()
-                ? `/api/stream?query=${encodeURIComponent(`${trackArtist} - ${trackTitle}`)}&dur=${item.trackTimeMillis || 210000}&preview=${encodeURIComponent(item.previewUrl || '')}`
-                : (item.previewUrl || ''));
+            : (apiStreamEndpoint || item.previewUrl || '');
 
           onlineSongs.push({
             id: matchedLocal ? matchedLocal.id : (matchedCatalogItem ? `track_catalog_${matchedCatalogItem.number}` : `online-${item.trackId || Math.random().toString(36).substring(2, 9)}`),
@@ -233,6 +236,59 @@ export function clearResolvedStreamCache(track: Partial<Track>): void {
   resolvedStreamCache.delete(cacheKey);
 }
 
+export interface StreamApiUrlOptions {
+  apiBase?: string;
+  isLocalHost?: boolean;
+  hostname?: string;
+  formatJson?: boolean;
+  durMs?: number;
+}
+
+/**
+ * Resolves the `/api/stream` endpoint cleanly across environments:
+ * - On static hosts (e.g. `*.github.io`) without `VITE_STREAM_API_BASE`, returns `null` to skip pointless 404 probes.
+ * - When `VITE_STREAM_API_BASE` is set (or on local dev server), constructs the full resolver URL.
+ */
+export function buildStreamApiUrl(
+  query: string,
+  preview: string = '',
+  opts: StreamApiUrlOptions = {}
+): string | null {
+  const configuredBase = (
+    opts.apiBase !== undefined
+      ? opts.apiBase
+      : ((import.meta as any).env?.VITE_STREAM_API_BASE as string | undefined) || ''
+  )
+    .trim()
+    .replace(/\/$/, '');
+
+  const hostname =
+    opts.hostname !== undefined
+      ? opts.hostname
+      : typeof window !== 'undefined'
+      ? window.location.hostname
+      : '';
+  const isStaticGhPagesHost = hostname.toLowerCase().endsWith('.github.io');
+  const isLocal = opts.isLocalHost !== undefined ? opts.isLocalHost : isDevLocalServer();
+
+  if (!configuredBase && (!isLocal || isStaticGhPagesHost)) {
+    return null;
+  }
+
+  const params = new URLSearchParams();
+  params.set('query', query);
+  if (typeof opts.durMs === 'number' && opts.durMs > 0) {
+    params.set('dur', String(opts.durMs));
+  }
+  params.set('preview', preview || '');
+  if (opts.formatJson) {
+    params.set('format', 'json');
+  }
+
+  const prefix = configuredBase ? `${configuredBase}` : '';
+  return `${prefix}/api/stream?${params.toString()}`;
+}
+
 /**
  * Resolves full playable stream info for any track according to the playback chain:
  * 1. Local file (blob / OPFS)
@@ -263,8 +319,6 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
   }
 
   const isLocalHost = isDevLocalServer();
-  const apiBase = ((import.meta as any).env?.VITE_STREAM_API_BASE as string | undefined)?.replace(/\/$/, '') || '';
-  const hasBackendStreamApi = Boolean(apiBase || isLocalHost);
 
   // 2. Local /songs/ path ONLY on localhost (production hosts do not host static songs)
   if (isLocalHost && track.audioUrl && track.audioUrl.startsWith('/songs/')) {
@@ -352,13 +406,13 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
   const fullStreamQuery = `${cleanArtist} ${cleanTitle}`.trim();
   const previewParam = track.previewUrl || (isItunesPreview ? track.audioUrl : '') || '';
 
-  // 5A. Query backend /api/stream if hosted on Vercel, localhost, or custom VITE_STREAM_API_BASE
-  if (hasBackendStreamApi) {
-    const apiUrl = `${apiBase}/api/stream?query=${encodeURIComponent(fullStreamQuery)}&preview=${encodeURIComponent(previewParam || '')}&format=json`;
+  // 5A. Query backend /api/stream if localhost dev server or custom VITE_STREAM_API_BASE is set (never on bare static github.io)
+  const jsonStreamUrl = buildStreamApiUrl(fullStreamQuery, previewParam, { formatJson: true });
+  if (jsonStreamUrl) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5500);
-      const res = await fetch(apiUrl, { signal: controller.signal });
+      const res = await fetch(jsonStreamUrl, { signal: controller.signal });
       clearTimeout(timer);
 
       if (res.ok) {
@@ -465,10 +519,10 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     return previewInfo;
   }
 
-  if (hasBackendStreamApi) {
-    const redirectFallbackUrl = `${apiBase}/api/stream?query=${encodeURIComponent(fullStreamQuery)}&preview=`;
+  const directFallbackUrl = buildStreamApiUrl(fullStreamQuery, '');
+  if (directFallbackUrl) {
     const fallbackInfo: ResolvedStreamInfo = {
-      url: redirectFallbackUrl,
+      url: directFallbackUrl,
       duration: track.duration,
       source: 'soundcloud-cdn',
       isPreview: false,

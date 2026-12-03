@@ -1,4 +1,5 @@
 import { Track } from '../types';
+import { resolveBaseAssetUrl } from '../utils/urlUtils';
 
 // Auto-generated catalog interface for 100% offline cover art, audio streaming, and metadata resolution
 export interface CatalogItem {
@@ -222,20 +223,15 @@ export async function fetchCatalogTracks(): Promise<Track[]> {
 
   catalogFetchPromise = (async () => {
     try {
-      const res = await fetch(`${import.meta.env.BASE_URL}data/cloudCatalog.json`);
+      const catalogUrl = resolveBaseAssetUrl('data/cloudCatalog.json');
+      const res = await fetch(catalogUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: Track[] = await res.json();
       if (Array.isArray(data) && data.length > 0) {
         const base = import.meta.env.BASE_URL || './';
-        const fixUrl = (u?: string) => {
-          if (!u) return `${base}logo.svg`;
-          if (u.startsWith('./')) return `${base}${u.slice(2)}`;
-          if (u.startsWith('/') && !u.startsWith('//')) return `${base}${u.slice(1)}`;
-          return u;
-        };
         for (let i = 0; i < data.length; i++) {
-          data[i].artworkUrl = fixUrl(data[i].artworkUrl || data[i].coverUrl);
-          data[i].coverUrl = fixUrl(data[i].coverUrl || data[i].artworkUrl);
+          data[i].artworkUrl = resolveBaseAssetUrl(data[i].artworkUrl || data[i].coverUrl || 'logo.svg', base);
+          data[i].coverUrl = resolveBaseAssetUrl(data[i].coverUrl || data[i].artworkUrl || 'logo.svg', base);
         }
         cachedLibraryTracks = data;
         TRACKS_CATALOG.length = 0;

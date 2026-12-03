@@ -30,3 +30,45 @@ export function normalizeStreamUrl(rawUrl: string): string {
 
   return `${encodedBase}${queryPart}${hashPart}`;
 }
+
+/**
+ * Normalizes VITE_BASE_PATH consistently:
+ * - Unset / '.' / './' -> './' (Capacitor & portable relative bundle default)
+ * - '/' -> '/'
+ * - 'aura-wav' or '/aura-wav' -> '/aura-wav/'
+ */
+export function normalizeViteBasePath(rawBase?: string): string {
+  const trimmed = (rawBase || '').trim();
+  if (!trimmed || trimmed === '.' || trimmed === './') {
+    return './';
+  }
+  const clean = trimmed.replace(/^\/+|\/+$/g, '');
+  return clean ? `/${clean}/` : '/';
+}
+
+/**
+ * Resolves a public static asset path against Vite's `BASE_URL` ('./', '/', or '/<repo>/')
+ * without generating broken root-absolute URLs on subpath deployments.
+ */
+export function resolveBaseAssetUrl(
+  assetPath: string,
+  baseUrl: string = ((import.meta as any).env?.BASE_URL as string | undefined) || './'
+): string {
+  if (!assetPath) return `${baseUrl}logo.svg`;
+  if (
+    assetPath.startsWith('http://') ||
+    assetPath.startsWith('https://') ||
+    assetPath.startsWith('blob:') ||
+    assetPath.startsWith('data:')
+  ) {
+    return assetPath;
+  }
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  if (assetPath.startsWith('./')) {
+    return `${normalizedBase}${assetPath.slice(2)}`;
+  }
+  if (assetPath.startsWith('/') && !assetPath.startsWith('//')) {
+    return `${normalizedBase}${assetPath.slice(1)}`;
+  }
+  return `${normalizedBase}${assetPath}`;
+}

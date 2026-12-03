@@ -5,6 +5,7 @@ import {
   syncAndroidMediaMetadata,
   syncAndroidMediaPosition,
 } from './androidMediaBridge';
+import { resolveBaseAssetUrl } from '../utils/urlUtils';
 
 export interface MediaSessionCallbacks {
   onPlay: () => void;
@@ -124,12 +125,13 @@ export function updateMediaSession(
     document.title = `${track.title} — ${track.artist} | AuraWave`;
   }
 
-  let rawArtwork = track.artworkUrl || track.coverUrl || '/icons/icon-512.png';
+  const fallbackIcon = resolveBaseAssetUrl('icons/icon-512.png');
+  let rawArtwork = track.artworkUrl || track.coverUrl || fallbackIcon;
   const syncOfflineArt = getSynchronousOfflineArtworkUrl(track.id);
   if (syncOfflineArt) {
     rawArtwork = syncOfflineArt;
   } else if (rawArtwork.includes('.svg') || rawArtwork.startsWith('data:image/svg')) {
-    rawArtwork = '/icons/icon-512.png';
+    rawArtwork = fallbackIcon;
   }
 
   let fullArtworkUrl: string;
@@ -137,10 +139,13 @@ export function updateMediaSession(
     if (rawArtwork.startsWith('http://') || rawArtwork.startsWith('https://') || rawArtwork.startsWith('blob:')) {
       fullArtworkUrl = rawArtwork;
     } else {
-      fullArtworkUrl = new URL(rawArtwork, window.location.origin).href;
+      const resolvedRelative = rawArtwork.startsWith('/') && import.meta.env.BASE_URL !== '/'
+        ? resolveBaseAssetUrl(rawArtwork)
+        : rawArtwork;
+      fullArtworkUrl = new URL(resolvedRelative, window.location.href).href;
     }
   } catch {
-    fullArtworkUrl = `${window.location.origin}/icons/icon-512.png`;
+    fullArtworkUrl = new URL(fallbackIcon, window.location.href).href;
   }
 
   // 2. Set Immediate Metadata with Absolute URLs

@@ -55,9 +55,18 @@ function audioStreamingPlugin() {
   };
 }
 
+function normalizeViteBasePath(rawBase?: string): string {
+  const trimmed = (rawBase || '').trim();
+  if (!trimmed || trimmed === '.' || trimmed === './') {
+    return './';
+  }
+  const clean = trimmed.replace(/^\/+|\/+$/g, '');
+  return clean ? `/${clean}/` : '/';
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  base: process.env.VITE_BASE_PATH || './',
+  base: normalizeViteBasePath(process.env.VITE_BASE_PATH),
   plugins: [react(), audioStreamingPlugin()],
   server: {
     host: true,

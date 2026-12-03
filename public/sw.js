@@ -129,8 +129,8 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => {
           return caches.match(event.request)
-            .then((res) => res || caches.match('/index.html'))
-            .then((res) => res || caches.match('/'));
+            .then((res) => res || caches.match('./index.html'))
+            .then((res) => res || caches.match('./'));
         })
     );
     return;
@@ -189,8 +189,11 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'CHECK_OFFLINE_READY') {
     caches.open(CACHE_NAME).then(async (cache) => {
       const keys = await cache.keys();
-      const cachedUrls = keys.map(k => new URL(k.url).pathname);
-      const allCached = STATIC_ASSETS.every(asset => cachedUrls.includes(asset));
+      const cachedUrls = keys.map((k) => new URL(k.url).pathname);
+      const scopeUrl = self.registration?.scope || self.location.href;
+      const allCached = STATIC_ASSETS.every((asset) =>
+        cachedUrls.includes(new URL(asset, scopeUrl).pathname)
+      );
       event.source.postMessage({ type: 'OFFLINE_READY_STATUS', isReady: allCached });
     });
   }
