@@ -559,9 +559,9 @@ export function App() {
       {/* 2. Desktop Right Sidebar (Docked continuously on right in RTL) */}
       {!isMobile && <Sidebar onOpenImport={() => setIsImportModalOpen(true)} />}
 
-      {/* 3. Header on Mobile (Sticky at top with safe-area support, lets body scroll collapse URL bar) */}
+      {/* 3. Header on Mobile (Sticky iOS Large-Title Navigation Header) */}
       {isMobile && (
-        <div className="sticky top-0 z-40 w-full bg-[#09090B]/90 backdrop-blur-md">
+        <div className="sticky top-0 z-40 w-full">
           <Header onOpenImport={() => setIsImportModalOpen(true)} isScrolled={isHeaderScrolled} />
         </div>
       )}

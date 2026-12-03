@@ -150,7 +150,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onEx
 
   return (
     <div className="w-full max-w-7xl mx-auto py-1 sm:py-2 pb-4 md:pb-16 space-y-2.5 sm:space-y-4 select-none overflow-x-hidden" dir={dir}>
-      {/* 1. Mobile Clean Header & Actions (Apple Music 44px Dual Button Layout) */}
+      {/* 1. Mobile Clean Header & Actions (Apple Music iOS 26 Liquid Glass Dual Buttons) */}
       {favoriteTracks.length > 0 && (
         <div className="sm:hidden space-y-3 pt-1 pb-2">
           <div className="flex items-center justify-between px-0.5">
@@ -161,31 +161,31 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onEx
               type="button"
               onClick={() => downloadFavoritesOffline()}
               disabled={!!downloadAllProgress || allFavoritesSaved}
-              className="text-xs text-zinc-400 hover:text-white flex items-center gap-1.5 cursor-pointer py-1 px-2.5 rounded-lg bg-white/[0.04] border border-white/[0.06]"
+              className="ios-liquid-btn text-xs text-zinc-200 flex items-center gap-1.5 cursor-pointer h-8 px-3 rounded-full"
             >
               {allFavoritesSaved ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <Download className="w-3.5 h-3.5" />}
-              <span className="text-[11px] font-medium">{allFavoritesSaved ? (isRTL ? 'محفوظة' : 'Saved') : (isRTL ? 'تحميل' : 'Download')}</span>
+              <span className="text-[11.5px] font-semibold">{allFavoritesSaved ? (isRTL ? 'محفوظة' : 'Saved') : (isRTL ? 'تحميل' : 'Download')}</span>
             </button>
           </div>
 
-          {/* Two Equal Action Buttons (44px height, rounded-xl) */}
+          {/* Two Equal iOS Liquid Glass Action Buttons (48px height, continuous squircle) */}
           <div className="grid grid-cols-2 gap-3">
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.94 }}
               onClick={handlePlayAll}
-              className="h-11 rounded-xl bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-black/40 transition-colors cursor-pointer"
+              className="ios-liquid-btn-accent h-12 rounded-[16px] text-black font-bold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-black text-black" />
               <span>{isRTL ? 'تشغيل' : 'Play'}</span>
             </motion.button>
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.94 }}
               onClick={handleShufflePlay}
-              className="h-11 rounded-xl bg-[#242424] hover:bg-[#2e2e2e] border border-white/[0.08] text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="ios-liquid-btn h-12 rounded-[16px] text-white font-bold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Shuffle className="w-4 h-4 text-zinc-300" />
+              <Shuffle className="w-4 h-4 text-zinc-200" />
               <span>{isRTL ? 'عشوائي' : 'Shuffle'}</span>
             </motion.button>
           </div>

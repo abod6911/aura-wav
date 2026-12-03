@@ -270,17 +270,17 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
                   triggerHaptic('light');
                   setHomeFilter(pill.id as HomeFilter);
                 }}
-                className={`relative px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition-colors cursor-pointer ${
+                className={`relative px-4 h-9 rounded-full text-[12.5px] font-semibold shrink-0 transition-colors cursor-pointer flex items-center justify-center touch-manipulation ${
                   isActive
-                    ? 'text-black'
-                    : 'bg-[#242424] text-white hover:bg-[#323232] border border-white/5'
+                    ? 'text-white'
+                    : 'ios-liquid-btn text-zinc-300 hover:text-white'
                 }`}
               >
                 {isActive && (
                   <motion.span
                     layoutId="home-filter-pill"
                     transition={LUXURY_SPRING}
-                    className="absolute inset-0 rounded-full bg-white shadow-md"
+                    className="absolute inset-0 rounded-full ios-liquid-tab-indicator"
                   />
                 )}
                 <span className="relative z-10">{pill.label}</span>
@@ -293,7 +293,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
       {/* ── 1. Quick Access Grid (Displayed on 'all' filter) ── */}
       {homeFilter === 'all' && (
         <div
-          className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-3 w-full"
+          className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3 w-full"
         >
           {quickCards.map((card, idx) => {
             if (card.type === 'favorites') {
@@ -307,17 +307,17 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
                     triggerHaptic('light');
                     setActiveTab('favorites');
                   }}
-                  className="group relative flex items-center h-12 sm:h-16 rounded-xl bg-[#16161B]/95 hover:bg-[#24242C] border border-white/[0.06] transition-colors cursor-pointer overflow-hidden shadow-md"
+                  className="group relative flex items-center h-[54px] sm:h-16 rounded-[16px] ios-grouped-card hover:bg-white/[0.1] transition-colors cursor-pointer overflow-hidden shadow-md"
                 >
-                  <div className="w-12 h-12 sm:w-16 sm:h-16 flex items-center justify-center bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] shrink-0 shadow-md">
+                  <div className="w-[54px] h-[54px] sm:w-16 sm:h-16 flex items-center justify-center bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] shrink-0 shadow-md">
                     <Heart className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-white fill-white" />
                   </div>
-                  <div className="min-w-0 flex-1 px-2 sm:px-3 text-start">
-                    <span className="text-[11.5px] sm:text-sm font-bold text-white truncate block leading-tight">
+                  <div className="min-w-0 flex-1 px-2.5 sm:px-3 text-start">
+                    <span className="text-[12.5px] sm:text-sm font-bold text-white truncate block leading-tight">
                       <span className="sm:hidden">{isRTL ? 'المفضلة' : 'Liked'}</span>
                       <span className="hidden sm:inline">{t.likedSongsCard}</span>
                     </span>
-                    <span className="text-[10px] sm:text-[11px] text-[#B3B3B3] block tabular-nums mt-0.5 font-medium">
+                    <span className="text-[10.5px] sm:text-[11px] text-white/60 block tabular-nums mt-0.5 font-medium">
                       {favorites.length} {t.songs}
                     </span>
                   </div>
@@ -336,20 +336,20 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
                     triggerHaptic('light');
                     openSmartMix(card.mixId);
                   }}
-                  className={`group relative flex items-center h-12 sm:h-16 rounded-xl bg-[#16161B]/95 hover:bg-[#24242C] border border-white/[0.06] transition-colors cursor-pointer overflow-hidden shadow-md ${
+                  className={`group relative flex items-center h-[54px] sm:h-16 rounded-[16px] ios-grouped-card hover:bg-white/[0.1] transition-colors cursor-pointer overflow-hidden shadow-md ${
                     idx >= 6 ? 'hidden xl:flex' : 'flex'
                   }`}
                 >
-                  <div className="w-12 h-12 sm:w-16 sm:h-16 grid grid-cols-2 grid-rows-2 bg-[#242424] shrink-0 overflow-hidden">
+                  <div className="w-[54px] h-[54px] sm:w-16 sm:h-16 grid grid-cols-2 grid-rows-2 bg-[#242424] shrink-0 overflow-hidden">
                     {card.covers.map((cUrl, cIdx) => (
                       <img key={cIdx} src={cUrl} alt="" className="w-full h-full object-cover" />
                     ))}
                   </div>
-                  <div className="min-w-0 flex-1 px-2 sm:px-3 text-start">
-                    <span className="text-[11.5px] sm:text-sm font-bold text-white truncate block leading-tight">
+                  <div className="min-w-0 flex-1 px-2.5 sm:px-3 text-start">
+                    <span className="text-[12.5px] sm:text-sm font-bold text-white truncate block leading-tight">
                       {card.title}
                     </span>
-                    <span className="text-[10px] sm:text-[11px] text-emerald-400 block truncate mt-0.5 font-medium">
+                    <span className="text-[10.5px] sm:text-[11px] text-emerald-400 block truncate mt-0.5 font-medium">
                       {isRTL ? 'ميكس خاص' : 'Made for you'}
                     </span>
                   </div>

@@ -329,18 +329,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
               onClose();
             }
           }}
-          className="relative z-10 w-full max-w-2xl max-h-[90dvh] bg-[#121212] border-t md:border border-white/[0.08] rounded-t-[28px] md:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          className="ios-liquid-sheet md:bg-[#121212] relative z-10 w-full max-w-2xl max-h-[90dvh] border-t md:border border-white/[0.12] rounded-t-[34px] md:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Mobile Drag Handle */}
           <div
             onPointerDown={(e) => dragControls.start(e)}
             className="md:hidden w-full pt-2.5 pb-1 flex justify-center cursor-grab active:cursor-grabbing touch-none shrink-0"
           >
-            <div className="w-10 h-1 rounded-full bg-white/20" />
+            <div className="w-9 h-[5px] rounded-full bg-white/25" />
           </div>
 
           {/* Sticky Header */}
-          <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between gap-3 shrink-0 bg-[#121212]">
+          <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-transparent md:bg-[#121212]">
             <div className="flex items-center gap-2.5 min-w-0">
               {settingsTab === 'equalizer' && (
                 <motion.button

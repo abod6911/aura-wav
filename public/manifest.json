@@ -1,16 +1,22 @@
 {
-  "name": "AuraWave",
-  "short_name": "AuraWave",
+  "name": "AURA.WAV",
+  "short_name": "AURA.WAV",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["fullscreen", "standalone", "minimal-ui"],
-  "background_color": "#09090B",
-  "theme_color": "#09090B",
-  "description": "مشغل موسيقى متطور بدون إنترنت، يدعم AutoMix الذكي، الكلمات المتزامنة والمعادل الصوتي",
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "description": "AURA.WAV — مشغل الموسيقى",
   "orientation": "portrait-primary",
   "icons": [
+    {
+      "src": "./icons/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "./icons/icon-192.png",
       "sizes": "192x192",
@@ -41,12 +47,11 @@
     },
     {
       "name": "بحث",
-      "short_name": "🔍",
+      "short_name": "بحث",
       "url": "./?tab=search",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     }
   ],
   "handle_links": "preferred",
-  "launch_handler": { "client_mode": "navigate-existing" },
-  "edge_side_panel": { "preferred_width": 400 }
+  "launch_handler": { "client_mode": "navigate-existing" }
 }

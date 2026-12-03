@@ -228,26 +228,31 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   };
 
   return (
+    <div
+      style={{
+        bottom: 'calc(var(--nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 20px)',
+      }}
+      className="fixed inset-x-3.5 z-40 flex justify-center pointer-events-none select-none"
+    >
     <motion.div
-      initial={{ y: 40, opacity: 0 }}
-      animate={{ y: 0, x: dragX, opacity: 1 }}
-      exit={{ y: 40, opacity: 0 }}
-      transition={dragX === 0 ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] } : { duration: 0 }}
+      initial={{ y: 36, opacity: 0, scale: 0.96 }}
+      animate={{ y: 0, x: dragX, opacity: 1, scale: 1 }}
+      exit={{ y: 36, opacity: 0, scale: 0.96 }}
+      transition={dragX === 0 ? { type: 'spring', stiffness: 400, damping: 32, mass: 0.85 } : { duration: 0 }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       data-testid="mini-player"
       style={{
-        bottom: 'calc(var(--nav-height, 60px) + env(safe-area-inset-bottom, 0px) + 8px)',
-        backgroundColor: theme.miniPlayerBg,
+        backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(18, 18, 24, 0.72) 100%)`,
         touchAction: 'pan-y',
       }}
-      className="fixed left-2.5 right-2.5 z-40 h-[60px] rounded-2xl px-2.5 flex items-center gap-2.5 backdrop-blur-md border border-white/[0.1] shadow-[0_12px_32px_rgba(0,0,0,0.7)] specular-highlight overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-500"
+      className="ios-liquid-glass w-full max-w-[420px] h-[64px] rounded-[24px] px-2.5 flex items-center gap-2.5 overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-500"
       dir={dir}
       onClick={handleExpand}
     >
-      {/* 1. Artwork (42x42 rounded-lg — calm cross-dissolve on track change) */}
-      <div className="relative w-[42px] h-[42px] min-w-[42px] min-h-[42px] rounded-lg overflow-hidden shrink-0 bg-black/60 border border-white/10 shadow-md aspect-square">
+      {/* 1. Artwork (44x44 continuous squircle — calm cross-dissolve on track change) */}
+      <div className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[14px] overflow-hidden shrink-0 bg-black/60 border border-white/15 shadow-[0_6px_16px_rgba(0,0,0,0.45)] aspect-square">
         <motion.img
           key={currentTrack.id}
           src={getOptimizedCoverUrl(currentTrack.coverUrl || currentTrack.artworkUrl, 'thumb')}
@@ -281,35 +286,34 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         >
           <h4
             dir="auto"
-            className="text-[13.5px] font-bold text-white truncate block leading-tight text-start"
+            className="text-[14px] font-bold text-white truncate block leading-tight text-start"
           >
             {currentTrack.title}
           </h4>
           <p
             dir="auto"
-            className="text-[11px] text-[#B3B3B3] truncate block mt-0.5 font-normal leading-tight text-start"
+            className="text-[11.5px] text-white/65 truncate block mt-0.5 font-medium leading-tight text-start"
           >
             {currentTrack.artist}
           </p>
         </motion.div>
       </div>
 
-      {/* 3. Sleek Controls: Play/Pause (40px touch area) + Next Track (40px touch area) */}
+      {/* 3. iOS Liquid Glass Tactile Controls: Play/Pause + Next */}
       <div
-        className="flex items-center gap-0.5 shrink-0 pointer-events-auto"
+        className="flex items-center gap-1.5 shrink-0 pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Play / Pause Button (0ms instant icon swap, never disappears) */}
         <motion.button
           type="button"
           data-testid="mini-play-pause-btn"
-          whileTap={{ scale: 0.86 }}
+          whileTap={{ scale: 0.88 }}
           onClick={(e) => {
             e.stopPropagation();
             triggerHaptic('medium');
             togglePlayPause();
           }}
-          className={`w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-white hover:bg-white/[0.08] cursor-pointer touch-manipulation overflow-hidden transition-colors ${
+          className={`ios-liquid-btn w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-white cursor-pointer touch-manipulation ${
             playbackState === 'buffering' ? 'ring-2 ring-white/30' : ''
           }`}
           aria-label={isPlaying ? t.pause : t.play}
@@ -320,40 +324,40 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
               initial={{ scale: 0.65, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.65, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
               className="flex items-center justify-center"
             >
               {isPlaying ? (
-                <Pause className="w-4.5 h-4.5 fill-white text-white" />
+                <Pause className="w-4 h-4 fill-white text-white" />
               ) : playbackState === 'buffering' ? (
-                <div className="w-4.5 h-4.5 rounded-full border-2 border-white/25 border-t-white animate-spin" />
+                <div className="w-4 h-4 rounded-full border-2 border-white/25 border-t-white animate-spin" />
               ) : (
-                <Play className="w-4.5 h-4.5 fill-white text-white translate-x-0.5" />
+                <Play className="w-4 h-4 fill-white text-white translate-x-0.5" />
               )}
             </motion.span>
           </AnimatePresence>
         </motion.button>
 
-        {/* Skip Forward Button */}
         <motion.button
           type="button"
           data-testid="mini-next-btn"
-          whileTap={{ scale: 0.84 }}
+          whileTap={{ scale: 0.86 }}
           transition={LUXURY_SPRING}
           onClick={(e) => {
             e.stopPropagation();
             triggerHaptic('light');
             nextTrack({ forceImmediate: true });
           }}
-          className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.06] cursor-pointer touch-manipulation transition-colors"
+          className="ios-liquid-btn w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-white/90 cursor-pointer touch-manipulation"
           aria-label={t.next}
         >
           <SkipForward className="w-4 h-4 fill-current" />
         </motion.button>
       </div>
 
-      {/* 4. Bottom 2px hairline progress bar */}
+      {/* 4. Bottom recessed hairline progress bar */}
       <MiniPlayerProgressBar />
     </motion.div>
+    </div>
   );
 };

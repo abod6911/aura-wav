@@ -99,73 +99,83 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
     <header
       style={{
         paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)',
-        backgroundColor: isScrolled ? '#121212' : 'transparent',
       }}
-      className={`select-none w-full min-w-0 px-4 sm:px-8 pb-2 sm:pb-3 shrink-0 z-30 transition-colors pointer-events-auto ${
+      className={`select-none w-full min-w-0 px-4 sm:px-8 pb-2.5 sm:pb-3 shrink-0 z-30 transition-all duration-200 pointer-events-auto ${
         isScrolled
-          ? 'bg-[#121212]/95 backdrop-blur-md border-b border-white/[0.06]'
-          : 'border-b border-white/[0.02]'
+          ? 'ios-header-glass'
+          : 'bg-transparent border-b border-transparent'
       }`}
       dir={dir}
     >
-      {/* ── Mobile Header Bar (High-Definition Native App Top Bar + Fullscreen Control) ── */}
-      <div className="flex items-center justify-between sm:hidden w-full min-w-0 py-0.5 gap-2">
+      {/* ── Native iOS 26 Large-Title Collapsible Header Bar ── */}
+      <div className="flex items-center justify-between sm:hidden w-full min-w-0 py-0.5 gap-2.5">
         <div className="flex items-center gap-2 min-w-0 overflow-hidden">
-          <motion.div
-            animate={{ scale: isScrolled ? 0.92 : 1 }}
-            transition={LUXURY_SPRING}
-            className="w-6 h-6 rounded-lg bg-[#1DB954]/15 border border-[#1DB954]/35 flex items-center justify-center shrink-0"
-          >
-            <span className="w-2 h-2 rounded-full bg-[#1DB954]" />
-          </motion.div>
+          {['artist', 'album', 'genre', 'smart_mix', 'playlists'].includes(activeTab) && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.9 }}
+              transition={LUXURY_SPRING}
+              onClick={() => {
+                triggerHaptic('light');
+                if (canGoBack) {
+                  goBack();
+                } else {
+                  usePlayerStore.getState().setActiveTab('home');
+                }
+              }}
+              className="ios-liquid-btn h-9 px-2.5 rounded-full flex items-center gap-0.5 text-white text-[13px] font-semibold cursor-pointer touch-manipulation shrink-0"
+              aria-label={isRTL ? 'رجوع' : 'Back'}
+            >
+              {isRTL ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+              <span>{isRTL ? 'رجوع' : 'Back'}</span>
+            </motion.button>
+          )}
           <h1
             key={activeTab}
-            className="text-[20px] font-black text-white leading-tight truncate animate-view-enter"
+            className={`font-extrabold text-white leading-tight truncate animate-view-enter transition-all duration-200 ${
+              isScrolled ? 'text-[19px]' : 'text-[28px]'
+            }`}
           >
             {getPageTitle()}
           </h1>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Mobile Quick Search (hidden when already on Search page to avoid duplicate search bars) */}
+        <div className="flex items-center gap-2 shrink-0">
           {activeTab !== 'search' && (
             <motion.button
               type="button"
-              whileTap={{ scale: 0.88 }}
+              whileTap={{ scale: 0.9 }}
               transition={LUXURY_SPRING}
               onClick={() => {
                 triggerHaptic('light');
                 setSpotlightOpen(true);
               }}
-              className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-white/[0.06] border border-white/[0.08] text-zinc-200 flex items-center justify-center cursor-pointer touch-manipulation"
+              className="ios-liquid-btn w-10 h-10 min-w-[40px] min-h-[40px] rounded-full text-white flex items-center justify-center cursor-pointer touch-manipulation"
               title={t.quickSearch}
               aria-label="Quick Search"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-[18px] h-[18px]" />
             </motion.button>
           )}
 
-          {/* Profile / Settings Button */}
           <motion.button
             type="button"
-            whileTap={{ scale: 0.88 }}
+            whileTap={{ scale: 0.9 }}
             transition={LUXURY_SPRING}
             onClick={() => {
               triggerHaptic('light');
               setSettingsOpen(true);
             }}
-            className="w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer touch-manipulation"
+            className="ios-liquid-btn w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-white text-[13px] font-bold cursor-pointer touch-manipulation overflow-hidden p-0.5"
             title={currentUser ? currentUser.name : t.settings}
             aria-label={t.settings}
           >
-            <div className="w-8 h-8 rounded-full bg-[#181818] border border-white/[0.12] p-0.5 shadow-sm flex items-center justify-center">
-              <div className="w-full h-full bg-[#121212] rounded-full flex items-center justify-center text-white text-xs font-bold overflow-hidden">
-                {currentUser?.avatarUrl ? (
-                  <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover shrink-0 aspect-square" />
-                ) : (
-                  currentUser?.name?.[0]?.toUpperCase() || 'A'
-                )}
-              </div>
+            <div className="w-full h-full rounded-full flex items-center justify-center overflow-hidden bg-black/30">
+              {currentUser?.avatarUrl ? (
+                <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover shrink-0 aspect-square" />
+              ) : (
+                currentUser?.name?.[0]?.toUpperCase() || 'A'
+              )}
             </div>
           </motion.button>
         </div>

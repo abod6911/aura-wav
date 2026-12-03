@@ -4,23 +4,25 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="./logo.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#09090B" />
+    <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <meta name="description" content="AuraWave - مشغل موسيقى PWA عصري، أوفلاين بالكامل مع AutoMix وكلمات متزامنة" />
+    <meta name="description" content="AURA.WAV — مشغل الموسيقى" />
     
-    <!-- PWA & Mobile Meta Tags -->
+    <!-- Apple iOS Standalone & PWA Meta Tags -->
     <link rel="manifest" href="./manifest.json" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="AuraWave" />
-    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-192.png" />
-    <link rel="apple-touch-icon" sizes="152x152" href="./icons/icon-192.png" />
+    <meta name="apple-mobile-web-app-title" content="AURA.WAV" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="./icons/icon-512.png" />
 
     <!-- Local High-Performance Self-Hosted Arabic & Latin Fonts (100% Offline) -->
     <link rel="stylesheet" href="./fonts/fonts.css" />
-    <title>AuraWave — Future Audio Experience</title>
+    <title>AURA.WAV</title>
 
     <!-- Instant Client Cache Invalidation: purges stale SW caches on version bump (Web PWA only) -->
     <script>
@@ -28,7 +30,7 @@
         if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
           return;
         }
-        var APP_VERSION = 'v38.0';
+        var APP_VERSION = 'v40.0-ios';
         var stored = localStorage.getItem('aura_sw_ver');
         if (stored !== APP_VERSION) {
           var tasks = [];
@@ -117,11 +119,17 @@
   <body class="bg-[#09090B] text-[#f4f4f7] antialiased selection:bg-[#FA2D48]/30 selection:text-white overflow-x-clip md:overflow-hidden font-sans">
     <div id="full-bleed-backdrop" aria-hidden="true"></div>
     <div id="root">
-      <div id="app-splash" style="min-height: 100%; height: 100%; min-height: -webkit-fill-available; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #09090B; color: #f4f4f5; font-family: 'Readex Pro', sans-serif;">
-        <div style="width: 44px; height: 44px; border: 3.5px solid rgba(250, 45, 72, 0.2); border-top-color: #FA2D48; border-radius: 50%; animation: auraSpin 0.9s linear infinite;"></div>
-        <div style="margin-top: 20px; font-weight: 700; font-size: 15px; letter-spacing: 0.05em; color: #e4e4e7;">AURA<span style="color: #FA2D48;">.WAV</span></div>
-        <p style="margin-top: 6px; font-size: 12px; color: #71717a;">جاري بدء المشغل الصوتي...</p>
-        <style>@keyframes auraSpin { to { transform: rotate(360deg); } }</style>
+      <div id="app-splash" style="position: fixed; inset: 0; z-index: 9999; width: 100%; height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000000; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Readex Pro', sans-serif;">
+        <div style="width: 82px; height: 82px; border-radius: 22px; background: #111114; border: 1px solid rgba(255,255,255,0.14); box-shadow: inset 0 1px 0.5px rgba(255,255,255,0.28), 0 20px 50px rgba(0,0,0,0.9); display: flex; align-items: center; justify-content: center;">
+          <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="6" y="17" width="4" height="10" rx="2" fill="rgba(255,255,255,0.45)" />
+            <rect x="13" y="11" width="4" height="22" rx="2" fill="rgba(255,255,255,0.78)" />
+            <rect x="20" y="6" width="4" height="32" rx="2" fill="#FFFFFF" />
+            <rect x="27" y="12" width="4" height="20" rx="2" fill="#1DB954" />
+            <rect x="34" y="18" width="4" height="8" rx="2" fill="rgba(29,185,84,0.65)" />
+          </svg>
+        </div>
+        <div dir="ltr" style="margin-top: 20px; font-weight: 600; font-size: 17px; letter-spacing: 0.22em; color: rgba(255,255,255,0.9);">AURA<span style="color: #1DB954;">.</span>WAV</div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

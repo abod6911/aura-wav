@@ -195,3 +195,23 @@ export const POP_IN_VARIANTS: Variants = {
     transition: { duration: 0.18, ease: APPLE_EASE_MICRO },
   },
 };
+
+// ── iOS 26 Liquid Glass Tactile Physics ──
+export const LIQUID_GLASS_SPRING: Transition = {
+  type: 'spring',
+  stiffness: 430,
+  damping: 30,
+  mass: 0.78,
+};
+
+export const LIQUID_TAB_SPRING: Transition = {
+  type: 'spring',
+  stiffness: 460,
+  damping: 34,
+  mass: 0.82,
+};
+
+export const LIQUID_PRESS_TAP = {
+  scale: 0.91,
+  transition: { duration: 0.09, ease: APPLE_EASE_MICRO },
+};

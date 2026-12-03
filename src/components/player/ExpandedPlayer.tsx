@@ -1559,99 +1559,99 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 accentColor={accentColor}
               />
 
-              {/* Mobile 5 Core Playback Controls */}
+              {/* Mobile 5 Core Playback Controls (iOS 26 Liquid Glass Tactile Cluster) */}
               <div
                 onPointerDown={(e) => e.stopPropagation()}
-                className="flex items-center justify-between w-full px-1 select-none shrink-0"
+                className="flex items-center justify-between w-full px-0.5 pt-1 select-none shrink-0"
                 dir="ltr"
                 style={{ touchAction: 'manipulation' }}
               >
                 <motion.button
                   type="button"
                   data-testid="expanded-shuffle-btn"
-                  whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                  whileTap={{ scale: 0.86 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     toggleShuffle();
                   }}
-                  className={`relative w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center cursor-pointer border transition-colors ${
+                  className={`ios-liquid-btn relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center cursor-pointer ${
                     shuffle
-                      ? 'bg-[#1DB954]/14 border-[#1DB954]/30 text-[#1DB954]'
-                      : 'border-transparent text-zinc-400 hover:text-white'
+                      ? '!border-[#1DB954]/45 text-[#1DB954]'
+                      : 'text-zinc-300 hover:text-white'
                   }`}
                   aria-label="Shuffle"
                 >
                   <Shuffle className="w-4.5 h-4.5" />
-                  {shuffle && <span className="absolute -bottom-1 w-1 h-1 rounded-full bg-[#1DB954]" />}
+                  {shuffle && <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1DB954]" />}
                 </motion.button>
 
                 <motion.button
                   type="button"
                   data-testid="expanded-prev-btn"
-                  whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                  whileTap={{ scale: 0.86 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     previousTrack();
                   }}
-                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-white hover:bg-white/[0.08] cursor-pointer transition-colors"
+                  className="ios-liquid-btn w-12 h-12 min-w-[48px] min-h-[48px] rounded-full flex items-center justify-center text-white cursor-pointer"
                   aria-label="Previous track"
                 >
-                  <SkipBack className="w-5.5 h-5.5 fill-white text-white" />
+                  <SkipBack className="w-5 h-5 fill-white text-white" />
                 </motion.button>
 
-                {/* Mobile Master Play / Pause Porcelain Disc (0ms Instant Swap — Never Disappears!) */}
+                {/* Mobile Master Play / Pause Liquid Porcelain Disc */}
                 <motion.button
                   type="button"
                   data-testid="expanded-play-pause-btn"
                   whileTap={{ scale: 0.9 }}
-                  transition={{ type: 'spring', stiffness: 350, damping: 28 }}
+                  transition={{ type: 'spring', stiffness: 400, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('medium');
                     togglePlayPause();
                   }}
-                  className={`w-[62px] h-[62px] min-w-[62px] min-h-[62px] rounded-full hi-fi-play-button text-black flex items-center justify-center cursor-pointer select-none shrink-0 ${
+                  className={`w-[68px] h-[68px] min-w-[68px] min-h-[68px] rounded-full hi-fi-play-button text-black flex items-center justify-center cursor-pointer select-none shrink-0 shadow-[0_14px_34px_rgba(0,0,0,0.62),inset_0_1.5px_1px_rgba(255,255,255,0.9)] ${
                     playbackState === 'buffering' && !isPlaying ? 'ring-4 ring-white/25' : ''
                   }`}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
                 >
-                  {renderPlayPauseIcon('w-6 h-6', 'w-6 h-6')}
+                  {renderPlayPauseIcon('w-6.5 h-6.5', 'w-6.5 h-6.5')}
                 </motion.button>
 
                 <motion.button
                   type="button"
                   data-testid="expanded-next-btn"
-                  whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                  whileTap={{ scale: 0.86 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     nextTrack({ forceImmediate: true });
                   }}
-                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-white hover:bg-white/[0.08] cursor-pointer transition-colors"
+                  className="ios-liquid-btn w-12 h-12 min-w-[48px] min-h-[48px] rounded-full flex items-center justify-center text-white cursor-pointer"
                   aria-label="Next track"
                 >
-                  <SkipForward className="w-5.5 h-5.5 fill-white text-white" />
+                  <SkipForward className="w-5 h-5 fill-white text-white" />
                 </motion.button>
 
                 <motion.button
                   type="button"
                   data-testid="expanded-repeat-btn"
-                  whileTap={{ scale: 0.85 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                  whileTap={{ scale: 0.86 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                   onClick={() => {
                     triggerHaptic('light');
                     cycleRepeat();
                   }}
-                  className={`relative w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center cursor-pointer border transition-colors ${
+                  className={`ios-liquid-btn relative w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center cursor-pointer ${
                     repeatMode !== 'off'
-                      ? 'bg-[#1DB954]/14 border-[#1DB954]/30 text-[#1DB954]'
-                      : 'border-transparent text-zinc-400 hover:text-white'
+                      ? '!border-[#1DB954]/45 text-[#1DB954]'
+                      : 'text-zinc-300 hover:text-white'
                   }`}
                   aria-label="Repeat"
                 >
                   {repeatMode === 'one' ? <Repeat1 className="w-4.5 h-4.5" /> : <Repeat className="w-4.5 h-4.5" />}
-                  {repeatMode !== 'off' && <span className="absolute -bottom-1 w-1 h-1 rounded-full bg-[#1DB954]" />}
+                  {repeatMode !== 'off' && <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1DB954]" />}
                 </motion.button>
               </div>
             </div>

@@ -1,0 +1,120 @@
+name: Build AURA.WAV iOS IPA
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "index.html"
+      - "capacitor.config.ts"
+      - ".github/workflows/build-ios-ipa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "ios-ipa-build"
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build iOS IPA (Xcode)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production web bundle for iOS
+        run: npm run build
+        env:
+          VITE_BASE_PATH: "./"
+
+      - name: Install @capacitor/ios & generate Xcode project
+        run: |
+          npm install --no-save @capacitor/ios@7.6.11
+          rm -rf ios
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Configure iOS Info.plist & App Icon
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AURA.WAV" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIStatusBarStyle string UIStatusBarStyleLightContent" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :UIViewControllerBasedStatusBarAppearance bool true" "$PLIST" || true
+          if [ -f "public/icons/icon-1024.png" ]; then
+            cp "public/icons/icon-1024.png" "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
+          fi
+
+      - name: Install CocoaPods (if Podfile exists)
+        run: |
+          if [ -f "ios/App/Podfile" ]; then
+            cd ios/App && pod install --repo-update
+          fi
+
+      - name: Build & Package Unsigned IPA
+        run: |
+          cd ios/App
+          if [ -d "App.xcworkspace" ]; then
+            xcodebuild \
+              -workspace App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build/DerivedData \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              AD_HOC_CODE_SIGNING_ALLOWED=YES \
+              build
+          else
+            xcodebuild \
+              -project App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -derivedDataPath build/DerivedData \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              AD_HOC_CODE_SIGNING_ALLOWED=YES \
+              build
+          fi
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Built app at: $APP_PATH"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          cd build/ipa
+          zip -qry "${GITHUB_WORKSPACE}/AURA-WAV-iOS.ipa" Payload
+          ls -lh "${GITHUB_WORKSPACE}/AURA-WAV-iOS.ipa"
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURA-WAV-iOS-IPA
+          path: AURA-WAV-iOS.ipa
+
+      - name: Publish Direct Download Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release upload ios-latest AURA-WAV-iOS.ipa public/AURA-WAV-iOS.mobileconfig --clobber
+          else
+            gh release create ios-latest AURA-WAV-iOS.ipa public/AURA-WAV-iOS.mobileconfig \
+              --title "AURA.WAV for iOS (Liquid Glass)" \
+              --notes "Native iOS IPA (AltStore / SideStore / Sideloadly / TrollStore) and direct iPhone Profile (.mobileconfig)."
+          fi

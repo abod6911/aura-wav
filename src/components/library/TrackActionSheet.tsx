@@ -113,16 +113,15 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
               }
             }}
             style={{
-              backgroundColor: '#101018',
               paddingBottom: 'max(env(safe-area-inset-bottom, 24px), 24px)',
             }}
-            className="relative z-10 w-full max-w-lg bg-[#101018] border-t border-white/[0.14] rounded-t-[32px] shadow-[0_-25px_80px_rgba(0,0,0,0.95)] p-4 sm:p-5 space-y-3.5 max-h-[85dvh] overflow-y-auto no-scrollbar pointer-events-auto"
+            className="ios-liquid-sheet relative z-10 w-full max-w-lg rounded-t-[34px] p-4 sm:p-5 space-y-3.5 max-h-[85dvh] overflow-y-auto no-scrollbar pointer-events-auto"
             dir={dir}
           >
             {/* Top iOS Grab Handle */}
             <div
               onClick={onClose}
-              className="w-10 h-1.5 bg-white/20 hover:bg-white/40 rounded-full mx-auto mb-2 cursor-pointer transition-colors"
+              className="w-9 h-[5px] bg-white/25 hover:bg-white/45 rounded-full mx-auto mb-2 cursor-pointer transition-colors"
             />
 
             {/* Track Info Card Header */}
