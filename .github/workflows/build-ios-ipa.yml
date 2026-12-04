@@ -6,6 +6,7 @@ on:
     paths:
       - "src/**"
       - "public/**"
+      - "ios/native-src/**"
       - "index.html"
       - "capacitor.config.ts"
       - ".github/workflows/build-ios-ipa.yml"
@@ -42,12 +43,14 @@ jobs:
 
       - name: Install @capacitor/ios & generate Xcode project
         run: |
+          mkdir -p /tmp/ios-native-backup
+          cp -R ios/native-src/* /tmp/ios-native-backup/
           npm install --no-save @capacitor/ios@7.6.11
           rm -rf ios
           npx cap add ios
           npx cap sync ios
 
-      - name: Configure iOS Info.plist, Native AVAudioSession & App Icon
+      - name: Wire Native AVAudioSession, MPNowPlayingInfoCenter & Dynamic Island Plugin
         run: |
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName AURA.WAV" "$PLIST" || true
@@ -61,78 +64,32 @@ jobs:
             cp "public/icons/icon-1024.png" "ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
           fi
 
-          cat << 'SWIFT_EOF' > ios/App/App/AppDelegate.swift
-          import UIKit
-          import AVFoundation
-          import Capacitor
+          # Copy native Swift sources into Xcode project
+          cp /tmp/ios-native-backup/AppDelegate.swift ios/App/App/AppDelegate.swift
+          cp /tmp/ios-native-backup/MainViewController.swift ios/App/App/MainViewController.swift
+          cp /tmp/ios-native-backup/AuraNativeMediaPlugin.swift ios/App/App/AuraNativeMediaPlugin.swift
 
-          @UIApplicationMain
-          class AppDelegate: UIResponder, UIApplicationDelegate {
+          # Point Main.storyboard to MainViewController so AuraNativeMediaPlugin registers on load
+          STORYBOARD="ios/App/App/Base.lproj/Main.storyboard"
+          if [ -f "$STORYBOARD" ]; then
+            sed -i '' 's/customClass="CAPBridgeViewController" customModule="Capacitor"/customClass="MainViewController" customModule="App"/g' "$STORYBOARD"
+            sed -i '' 's/customClass="CAPBridgeViewController"/customClass="MainViewController" customModule="App"/g' "$STORYBOARD"
+          fi
 
-              var window: UIWindow?
-
-              private func configureBackgroundAudioSession() {
-                  let session = AVAudioSession.sharedInstance()
-                  do {
-                      try session.setCategory(
-                          .playback,
-                          mode: .default,
-                          options: [.allowBluetooth, .allowBluetoothA2DP, .allowAirPlay]
-                      )
-                      try session.setActive(true)
-                  } catch {
-                      print("[AURA.WAV] AVAudioSession setup error: \(error)")
-                  }
-              }
-
-              @objc private func handleAudioInterruption(_ notification: Notification) {
-                  guard let info = notification.userInfo,
-                        let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-                        let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
-                  if type == .ended {
-                      configureBackgroundAudioSession()
-                  }
-              }
-
-              func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-                  configureBackgroundAudioSession()
-                  application.beginReceivingRemoteControlEvents()
-                  NotificationCenter.default.addObserver(
-                      self,
-                      selector: #selector(handleAudioInterruption(_:)),
-                      name: AVAudioSession.interruptionNotification,
-                      object: nil
-                  )
-                  return true
-              }
-
-              func applicationWillResignActive(_ application: UIApplication) {
-                  configureBackgroundAudioSession()
-              }
-
-              func applicationDidEnterBackground(_ application: UIApplication) {
-                  configureBackgroundAudioSession()
-              }
-
-              func applicationWillEnterForeground(_ application: UIApplication) {
-                  configureBackgroundAudioSession()
-              }
-
-              func applicationDidBecomeActive(_ application: UIApplication) {
-                  configureBackgroundAudioSession()
-              }
-
-              func applicationWillTerminate(_ application: UIApplication) {}
-
-              func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
-                  return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
-              }
-
-              func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
-                  return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
-              }
-          }
-          SWIFT_EOF
+          # Add MainViewController.swift & AuraNativeMediaPlugin.swift to Xcode Compile Sources phase
+          ruby -e '
+            require "xcodeproj"
+            proj_path = "ios/App/App.xcodeproj"
+            proj = Xcodeproj::Project.open(proj_path)
+            target = proj.targets.find { |t| t.name == "App" }
+            group = proj.main_group.find_subpath("App", true)
+            ["MainViewController.swift", "AuraNativeMediaPlugin.swift"].each do |fname|
+              next if group.files.any? { |f| f.path == fname }
+              ref = group.new_reference(fname)
+              target.source_build_phase.add_file_reference(ref, true)
+            end
+            proj.save
+          '
 
       - name: Install CocoaPods (if Podfile exists)
         run: |
@@ -190,6 +147,6 @@ jobs:
             gh release upload ios-latest AURA-WAV-iOS.ipa public/AURA-WAV-iOS.mobileconfig --clobber
           else
             gh release create ios-latest AURA-WAV-iOS.ipa public/AURA-WAV-iOS.mobileconfig \
-              --title "AURA.WAV for iOS (Liquid Glass)" \
-              --notes "Native iOS IPA (AltStore / SideStore / Sideloadly / TrollStore) and direct iPhone Profile (.mobileconfig)."
+              --title "AURA.WAV for iOS (v2.2.0 — Dynamic Island & Liquid Glass)" \
+              --notes "Native iOS IPA (AVAudioSession, MPNowPlayingInfoCenter, MPRemoteCommandCenter for Dynamic Island & Lock Screen) and direct iPhone Profile (.mobileconfig)."
           fi

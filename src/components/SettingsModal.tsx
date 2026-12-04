@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { authService, AuthUser, SavedAccount } from '../services/authService';
@@ -26,10 +26,18 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
-import { EqualizerPanel } from './EqualizerModal';
 import { isMobileDevice, isCapacitorNative, isMobileDspEnabled } from '../core/audio/deviceAudioPolicy';
 import { djAudioEngine } from '../lib/audioEngine';
-import { LUXURY_SPRING } from '../utils/motion';
+import { APPLE_SPRING_SHEET, BACKDROP_VARIANTS } from '../utils/motion';
+
+// Lazy-load EqualizerPanel ONLY when the user taps into the Equalizer sub-view
+// Prevents 1,042 lines of DSP/SVG code from blocking the Account/Settings menu open animation on Android
+const EqualizerPanel = lazy(() =>
+  import('./EqualizerModal').then((m) => ({ default: m.EqualizerPanel }))
+);
+
+let lastStorageStatsRefreshTs = 0;
+const STORAGE_STATS_CACHE_TTL_MS = 30_000;
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -142,7 +150,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const [showConfirmClear, setShowConfirmClear] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [isRescanning, setIsRescanning] = useState(false);
-  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>(() => authService.getSavedAccounts());
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editNameValue, setEditNameValue] = useState('');
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
@@ -150,14 +158,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const [mobileDspEnabled, setMobileDspEnabledState] = useState<boolean>(() => isMobileDspEnabled());
 
   useEffect(() => {
-    if (isOpen) {
-      setSavedAccounts(authService.getSavedAccounts());
-      setIsLoadingStats(true);
-      refreshStorageStats().finally(() => setIsLoadingStats(false));
-    }
-  }, [isOpen, refreshStorageStats]);
+    if (!isOpen) return;
 
-  if (!isOpen) return null;
+    // Read cached saved accounts once per open
+    setSavedAccounts(authService.getSavedAccounts());
+
+    // Defer heavy IndexedDB & storage.estimate() scan until AFTER the 280ms Apple spring slide-up settles
+    // Prevents Android main-thread stutter during menu open
+    const now = Date.now();
+    if (storageStats && now - lastStorageStatsRefreshTs < STORAGE_STATS_CACHE_TTL_MS) {
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const runRefresh = () => {
+        if (cancelled) return;
+        setIsLoadingStats(true);
+        refreshStorageStats()
+          .then(() => {
+            lastStorageStatsRefreshTs = Date.now();
+          })
+          .finally(() => {
+            if (!cancelled) setIsLoadingStats(false);
+          });
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(runRefresh, { timeout: 600 });
+      } else {
+        runRefresh();
+      }
+    }, 340);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, refreshStorageStats, storageStats]);
 
   const handleToggleMobileDsp = (val: boolean) => {
     setMobileDspEnabledState(val);
@@ -299,33 +337,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
 
   return (
     <AnimatePresence>
+      {isOpen && (
       <div
         data-testid="settings-modal"
         className="fixed inset-0 z-70 select-none flex items-end md:items-center justify-center p-0 md:p-6"
         dir={dir}
       >
-        {/* Backdrop */}
+        {/* Clean High-Contrast Scrim (No stacked backdrop-blur to prevent Android GPU stalls) */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          variants={BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onClick={onClose}
-          className="fixed inset-0 bg-black/75 backdrop-blur-sm cursor-pointer"
+          className="fixed inset-0 bg-black/72 cursor-pointer"
         />
 
-        {/* Spotify-Style Clean Centered Dialog on Desktop / Bottom Sheet on Mobile */}
+        {/* Apple Spring Bottom Sheet on Mobile / Centered Dialog on Desktop */}
         <motion.div
-          initial={{ opacity: 0, y: 36, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 36, scale: 0.98 }}
-          transition={LUXURY_SPRING}
+          initial={{ y: '100%', opacity: 0.96 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: '100%', opacity: 0.96 }}
+          transition={APPLE_SPRING_SHEET}
           drag="y"
           dragControls={dragControls}
           dragListener={false}
           dragConstraints={{ top: 0 }}
-          dragElastic={0.3}
+          dragElastic={{ top: 0.04, bottom: 0.35 }}
           onDragEnd={(_, info) => {
-            if (info.offset.y > 70 || info.velocity.y > 220) {
+            if (info.offset.y > 80 || info.velocity.y > 260) {
               onClose();
             }
           }}
@@ -381,7 +421,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                   exit={{ opacity: 0, x: isRTL ? 14 : -14 }}
                   transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <EqualizerPanel embedded manualOnly onDone={() => setSettingsTab('main')} />
+                  <Suspense
+                    fallback={
+                      <div className="py-12 flex items-center justify-center">
+                        <div className="w-6 h-6 rounded-full border-2 border-white/20 border-t-[#1DB954] animate-spin" />
+                      </div>
+                    }
+                  >
+                    <EqualizerPanel embedded manualOnly onDone={() => setSettingsTab('main')} />
+                  </Suspense>
                 </motion.div>
               ) : (
                 <motion.div
@@ -821,6 +869,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
           </div>
         </motion.div>
       </div>
+      )}
     </AnimatePresence>
   );
 };

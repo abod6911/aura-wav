@@ -714,10 +714,61 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const sheetDragControls = useDragControls();
   const [isDismissing, setIsDismissing] = useState(false);
 
-  // Live Spotify-style swipe-down-to-minimize physics (on inner container, zero conflict with exit transition)
+  // Live Spotify-style 1:1 swipe-down-to-minimize physics (morphs smoothly toward MiniPlayer)
   const dragY = useMotionValue(0);
-  const dragScale = useTransform(dragY, [0, 320], [1, 0.94]);
-  const dragRadius = useTransform(dragY, [0, 90], [0, 26]);
+  const dragScale = useTransform(dragY, [0, 340], [1, 0.88]);
+  const dragRadius = useTransform(dragY, [0, 96], [0, 34]);
+  const dragBackdropOpacity = useTransform(dragY, [0, 320], [1, 0.28]);
+  const bodyDragIntentRef = useRef<{
+    startX: number;
+    startY: number;
+    decided: boolean;
+  } | null>(null);
+
+  const handleMobileStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isDesktop) return;
+    const target = e.target as HTMLElement | null;
+    // Never hijack sliders, buttons, or inputs
+    if (target?.closest('[role="slider"], input, button, a')) {
+      bodyDragIntentRef.current = null;
+      return;
+    }
+    const scrollTop = scrollRef.current?.scrollTop ?? 0;
+    if (scrollTop > 2) {
+      bodyDragIntentRef.current = null;
+      return;
+    }
+    bodyDragIntentRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      decided: false,
+    };
+  };
+
+  const handleMobileStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const intent = bodyDragIntentRef.current;
+    if (!intent || intent.decided || isDesktop) return;
+    const dx = e.clientX - intent.startX;
+    const dy = e.clientY - intent.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    if (absX < 7 && absY < 7) return;
+
+    const scrollTop = scrollRef.current?.scrollTop ?? 0;
+    if (dy > 8 && absY > absX * 1.25 && scrollTop <= 2) {
+      // Confirmed downward swipe at top of sheet -> 1:1 finger tracking into MiniPlayer
+      intent.decided = true;
+      sheetDragControls.start(e);
+    } else {
+      // Horizontal track-skip swipe or upward scroll into lyrics -> yield cleanly
+      intent.decided = true;
+    }
+  };
+
+  const handleMobileStagePointerEnd = () => {
+    bodyDragIntentRef.current = null;
+  };
 
   // Tactile 3D swipe-to-skip artwork tilt & opacity physics on mobile
   const artworkDragX = useMotionValue(0);
@@ -769,30 +820,43 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       initial={isDesktop ? { opacity: 0, y: 28, scale: 0.975 } : { y: '100%' }}
       animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : { y: 0 }}
       exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%' }}
-      transition={{ duration: isDesktop ? 0.22 : 0.28, ease: [0.32, 0.72, 0, 1] }}
+      transition={
+        isDesktop
+          ? { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
+          : { type: 'spring', stiffness: 360, damping: 34, mass: 0.92 }
+      }
       onWheel={(e) => e.stopPropagation()}
       style={{ overscrollBehavior: 'contain', touchAction: 'none' }}
       className="fixed inset-0 z-50 w-full h-full min-h-full overflow-hidden select-none overscroll-contain touch-none"
       dir={dir}
     >
+      {/* Dynamic Dim Scrim Behind Morphing Sheet */}
+      {!isDesktop && (
+        <motion.div
+          aria-hidden="true"
+          style={{ opacity: dragBackdropOpacity }}
+          className="fixed inset-0 bg-black/75 pointer-events-none"
+        />
+      )}
       <motion.div
         drag={!isDesktop ? 'y' : false}
         dragControls={sheetDragControls}
         dragListener={false}
         dragConstraints={{ top: 0 }}
         dragSnapToOrigin={!isDismissing}
-        dragElastic={{ top: 0.03, bottom: 0.75 }}
+        dragElastic={{ top: 0.03, bottom: 0.8 }}
+        dragTransition={{ bounceStiffness: 420, bounceDamping: 34 }}
         onDragEnd={(_, info) => {
-          if (!isDesktop && (info.offset.y > 85 || info.velocity.y > 260)) {
+          if (!isDesktop && (info.offset.y > 95 || info.velocity.y > 300)) {
             setIsDismissing(true);
             handleClose();
           }
         }}
         style={{
           backgroundColor: '#09090C',
-          ...(isDesktop ? {} : { y: dragY, scale: dragScale, borderRadius: dragRadius }),
+          ...(isDesktop ? {} : { y: dragY, scale: dragScale, borderRadius: dragRadius, transformOrigin: 'center bottom' }),
         }}
-        className="relative w-full h-full flex flex-col justify-between overflow-hidden"
+        className="relative w-full h-full flex flex-col justify-between overflow-hidden will-change-transform"
       >
       {/* 100% Opaque Obsidian Cinema Stage Backdrop + Album Tint (Zero bleed-through) */}
       <div className="absolute inset-0 -z-10 pointer-events-none overflow-hidden select-none bg-[#09090C]">
@@ -1335,10 +1399,14 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             </div>
           </div>
 
-          {/* Mobile Scrollable Body */}
+          {/* Mobile Scrollable Body (Supports 1:1 Spotify downward swipe when scrolled to top) */}
           <div
             ref={scrollRef}
             onScroll={handleScroll}
+            onPointerDown={handleMobileStagePointerDown}
+            onPointerMove={handleMobileStagePointerMove}
+            onPointerUp={handleMobileStagePointerEnd}
+            onPointerCancel={handleMobileStagePointerEnd}
             style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
             className="flex-1 w-full min-h-0 overflow-y-auto no-scrollbar overscroll-contain"
           >

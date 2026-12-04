@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
-import { isAndroidDevice, isCapacitorNative } from '../core/audio/deviceAudioPolicy';
+import { isAndroidDevice, isIOSDevice, isCapacitorNative } from '../core/audio/deviceAudioPolicy';
+import { djAudioEngine } from '../lib/audioEngine';
 
 export interface NativeMediaStatePayload {
   title: string;
@@ -41,13 +42,17 @@ let isBridgeInitialized = false;
 let latestCallbacks: NativeMediaCallbacks | null = null;
 let lastPositionSyncMs = 0;
 
-function isNativeAndroid(): boolean {
-  return isCapacitorNative() && isAndroidDevice();
+/**
+ * Active on both Native Android (Foreground Service + MediaSession / Samsung Now Bar)
+ * and Native iOS (MPNowPlayingInfoCenter + MPRemoteCommandCenter / Dynamic Island).
+ */
+function isNativeMobileMedia(): boolean {
+  return isCapacitorNative() && (isAndroidDevice() || isIOSDevice());
 }
 
 export function initAndroidMediaBridge(callbacks: NativeMediaCallbacks): void {
   latestCallbacks = callbacks;
-  if (!isNativeAndroid() || isBridgeInitialized) return;
+  if (!isNativeMobileMedia() || isBridgeInitialized) return;
   isBridgeInitialized = true;
 
   AuraNativeMedia.addListener('mediaAction', (data) => {
@@ -72,24 +77,32 @@ export function initAndroidMediaBridge(callbacks: NativeMediaCallbacks): void {
           cb.onSeek(data.seekTime);
         }
         break;
+      case 'duck':
+        djAudioEngine.setDucking(true);
+        break;
+      case 'unduck':
+        djAudioEngine.setDucking(false);
+        break;
     }
   }).catch(() => {});
 
-  AuraNativeMedia.addListener('hardwareBack', () => {
-    const handled = latestCallbacks?.onBackPressed?.();
-    if (!handled) {
-      AuraNativeMedia.minimizeApp().catch(() => {});
-    }
-  }).catch(() => {});
+  if (isAndroidDevice()) {
+    AuraNativeMedia.addListener('hardwareBack', () => {
+      const handled = latestCallbacks?.onBackPressed?.();
+      if (!handled) {
+        AuraNativeMedia.minimizeApp().catch(() => {});
+      }
+    }).catch(() => {});
+  }
 }
 
 export function syncAndroidMediaMetadata(payload: NativeMediaStatePayload): void {
-  if (!isNativeAndroid()) return;
+  if (!isNativeMobileMedia()) return;
   AuraNativeMedia.updatePlaybackState(payload).catch(() => {});
 }
 
 export function syncAndroidMediaPosition(duration: number, currentTime: number, isPlaying: boolean, force = false): void {
-  if (!isNativeAndroid()) return;
+  if (!isNativeMobileMedia()) return;
   const now = Date.now();
   if (!force && now - lastPositionSyncMs < 1500) return;
   lastPositionSyncMs = now;

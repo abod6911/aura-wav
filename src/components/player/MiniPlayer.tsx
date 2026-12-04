@@ -168,7 +168,8 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
 
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const [dragX, setDragX] = useState(0);
-  const isSwipingHorizontal = useRef(false);
+  const [dragY, setDragY] = useState(0);
+  const gestureAxis = useRef<'none' | 'x' | 'y'>('none');
   const theme = useTrackTheme(currentTrack);
 
   if (!currentTrack) return null;
@@ -182,7 +183,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const handleTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0];
     touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
-    isSwipingHorizontal.current = false;
+    gestureAxis.current = 'none';
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -191,14 +192,19 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
     const dx = touch.clientX - touchStartRef.current.x;
     const dy = touch.clientY - touchStartRef.current.y;
 
-    if (!isSwipingHorizontal.current) {
+    if (gestureAxis.current === 'none') {
       if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) {
-        isSwipingHorizontal.current = true;
+        gestureAxis.current = 'x';
+      } else if (dy < -8 && Math.abs(dy) > Math.abs(dx)) {
+        gestureAxis.current = 'y';
       }
     }
 
-    if (isSwipingHorizontal.current) {
+    if (gestureAxis.current === 'x') {
       setDragX(dx * 0.45);
+    } else if (gestureAxis.current === 'y') {
+      // Smooth 1:1 upward pull preview before expanding into Full-Screen Player
+      setDragY(Math.max(-44, Math.min(0, dy * 0.55)));
     }
   };
 
@@ -209,8 +215,9 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
     const dy = touch.clientY - touchStartRef.current.y;
     const dt = Date.now() - touchStartRef.current.time;
     const velocityX = Math.abs(dx) / Math.max(dt, 1);
+    const velocityY = Math.abs(dy) / Math.max(dt, 1);
 
-    if (isSwipingHorizontal.current) {
+    if (gestureAxis.current === 'x') {
       if (dx < -60 || (dx < -25 && velocityX > 0.4)) {
         triggerHaptic('light');
         nextTrack({ forceImmediate: true });
@@ -218,14 +225,17 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         triggerHaptic('light');
         previousTrack();
       }
-    } else if (dy < -25) {
+    } else if (dy < -24 || (dy < -12 && velocityY > 0.35)) {
       handleExpand();
     }
 
     touchStartRef.current = null;
-    isSwipingHorizontal.current = false;
+    gestureAxis.current = 'none';
     setDragX(0);
+    setDragY(0);
   };
+
+  const isDraggingLive = dragX !== 0 || dragY !== 0;
 
   return (
     <div
@@ -236,9 +246,14 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
     >
     <motion.div
       initial={{ y: 36, opacity: 0, scale: 0.96 }}
-      animate={{ y: 0, x: dragX, opacity: 1, scale: 1 }}
+      animate={{
+        y: dragY,
+        x: dragX,
+        opacity: 1,
+        scale: dragY < 0 ? 1 + Math.min(0.03, Math.abs(dragY) / 1400) : 1,
+      }}
       exit={{ y: 36, opacity: 0, scale: 0.96 }}
-      transition={dragX === 0 ? { type: 'spring', stiffness: 400, damping: 32, mass: 0.85 } : { duration: 0 }}
+      transition={isDraggingLive ? { duration: 0 } : { type: 'spring', stiffness: 400, damping: 32, mass: 0.85 }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}

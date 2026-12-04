@@ -12,6 +12,7 @@ import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -21,6 +22,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
@@ -107,9 +109,11 @@ public class AuraMediaService extends Service {
                 }
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-                // Let Android OS smoothly lower playback gain during car GPS voice guidance without stopping music
+                // Smoothly duck WebView audio gain during GPS navigation / notifications
+                AuraNativeMediaPlugin.emitMediaAction("duck", null);
                 break;
             case AudioManager.AUDIOFOCUS_GAIN:
+                AuraNativeMediaPlugin.emitMediaAction("unduck", null);
                 if (pausedByTransientFocusLoss) {
                     pausedByTransientFocusLoss = false;
                     AuraNativeMediaPlugin.emitMediaAction("play", null);
@@ -221,13 +225,19 @@ public class AuraMediaService extends Service {
                         loadArtworkAsync(artUrl);
                     }
                     break;
-                case ACTION_UPDATE_POSITION:
+                case ACTION_UPDATE_POSITION: {
+                    boolean wasPlaying = currentIsPlaying;
                     currentDurationMs = Math.max(0L, (long) (intent.getDoubleExtra("duration", 0.0) * 1000.0));
                     currentPositionMs = Math.max(0L, (long) (intent.getDoubleExtra("currentTime", 0.0) * 1000.0));
                     currentIsPlaying = intent.getBooleanExtra("isPlaying", currentIsPlaying);
                     handleFocusAndWakeLock(currentIsPlaying);
-                    updatePlaybackStateOnly();
+                    if (wasPlaying != currentIsPlaying) {
+                        updateMetadataAndNotification();
+                    } else {
+                        updatePlaybackStateOnly();
+                    }
                     break;
+                }
             }
         }
         return START_STICKY;
@@ -237,11 +247,16 @@ public class AuraMediaService extends Service {
         AuraMediaService svc = activeInstance;
         if (svc == null) return false;
         svc.mainHandler.post(() -> {
+            boolean wasPlaying = svc.currentIsPlaying;
             svc.currentDurationMs = Math.max(0L, (long) (durationSec * 1000.0));
             svc.currentPositionMs = Math.max(0L, (long) (currentTimeSec * 1000.0));
             svc.currentIsPlaying = isPlaying;
             svc.handleFocusAndWakeLock(isPlaying);
-            svc.updatePlaybackStateOnly();
+            if (wasPlaying != isPlaying) {
+                svc.updateMetadataAndNotification();
+            } else {
+                svc.updatePlaybackStateOnly();
+            }
         });
         return true;
     }
@@ -298,7 +313,12 @@ public class AuraMediaService extends Service {
 
         PlaybackStateCompat playbackState = new PlaybackStateCompat.Builder()
             .setActions(actions)
-            .setState(state, currentPositionMs, currentIsPlaying ? 1.0f : 0.0f)
+            .setState(
+                state,
+                currentPositionMs,
+                currentIsPlaying ? 1.0f : 0.0f,
+                SystemClock.elapsedRealtime()
+            )
             .build();
         mediaSession.setPlaybackState(playbackState);
     }
@@ -359,6 +379,10 @@ public class AuraMediaService extends Service {
             .setContentText(currentArtist)
             .setSubText(currentAlbum)
             .setSmallIcon(R.drawable.ic_stat_aurawav)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setColorized(true)
+            .setColor(Color.parseColor("#09090B"))
             .setContentIntent(contentPending)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
@@ -385,12 +409,11 @@ public class AuraMediaService extends Service {
     private PendingIntent servicePendingIntent(String action, int reqCode) {
         Intent i = new Intent(this, AuraMediaService.class);
         i.setAction(action);
-        return PendingIntent.getService(
-            this,
-            reqCode,
-            i,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return PendingIntent.getForegroundService(this, reqCode, i, flags);
+        }
+        return PendingIntent.getService(this, reqCode, i, flags);
     }
 
     private void loadArtworkAsync(String url) {

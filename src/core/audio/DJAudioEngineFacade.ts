@@ -80,6 +80,7 @@ export class DJAudioEngineFacade {
 
   // Master Volume & Fade
   private masterVolume = 1.0;
+  private isDucked = false;
 
   // Callbacks
   private callbacks: DJEngineCallbacks = {};
@@ -575,10 +576,30 @@ export class DJAudioEngineFacade {
 
   public setVolume(volume: number): void {
     this.masterVolume = Math.max(0, Math.min(1, volume));
+    const effective = this.isDucked ? this.masterVolume * 0.25 : this.masterVolume;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setValueAtTime(this.masterVolume, this.ctx.currentTime);
-    } else {
-      this.getActiveDeck().audio.volume = this.masterVolume;
+      this.masterGain.gain.setValueAtTime(effective, this.ctx.currentTime);
+    } else if (canAdjustElementVolume()) {
+      this.getActiveDeck().audio.volume = effective;
+    }
+  }
+
+  /**
+   * Smoothly lowers playback volume during OS AudioFocus transient ducking (e.g. GPS turn-by-turn voice)
+   * and restores full masterVolume when AudioFocus is regained.
+   */
+  public setDucking(ducked: boolean): void {
+    if (this.isDucked === ducked) return;
+    this.isDucked = ducked;
+    const effective = ducked ? this.masterVolume * 0.25 : this.masterVolume;
+    if (this.masterGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(effective, now, 0.08);
+    } else if (canAdjustElementVolume()) {
+      try {
+        this.getActiveDeck().audio.volume = effective;
+      } catch {}
     }
   }
 

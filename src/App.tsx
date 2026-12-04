@@ -33,6 +33,18 @@ const ImportModal = lazy(() => import('./components/ImportModal').then((m) => ({
 const KeyboardShortcutsModal = lazy(() => import('./components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal })));
 const TrackEditModal = lazy(() => import('./components/library/TrackEditModal').then((m) => ({ default: m.TrackEditModal })));
 const SettingsModal = lazy(() => import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })));
+
+// Pre-warm Settings/Account chunk on browser idle so first tap on Android/iOS opens in 0ms
+if (typeof window !== 'undefined') {
+  const prewarmSettings = () => {
+    import('./components/SettingsModal').catch(() => {});
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(prewarmSettings, { timeout: 2500 });
+  } else {
+    globalThis.setTimeout(prewarmSettings, 2200);
+  }
+}
 const CarPlayMode = lazy(() => import('./components/carplay/CarPlayMode').then((m) => ({ default: m.CarPlayMode })));
 const SpotlightCommandModal = lazy(() => import('./components/search/SpotlightCommandModal').then((m) => ({ default: m.SpotlightCommandModal })));
 const CloudUploaderModal = lazy(() => import('./components/cloud/CloudUploaderModal').then((m) => ({ default: m.CloudUploaderModal })));
@@ -665,13 +677,11 @@ export function App() {
             onClose={() => setIsImportModalOpen(false)}
           />
         )}
-        {isSettingsOpen && (
-          <SettingsModal
-            isOpen={isSettingsOpen}
-            onClose={() => setSettingsOpen(false)}
-            onOpenImport={() => setIsImportModalOpen(true)}
-          />
-        )}
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onOpenImport={() => setIsImportModalOpen(true)}
+        />
         {isTrackEditOpen && <TrackEditModal />}
         {isCarModeOpen && <CarPlayMode />}
         {isSpotlightOpen && <SpotlightCommandModal />}

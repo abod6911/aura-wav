@@ -90,13 +90,14 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-80 flex items-end justify-center select-none" dir={dir}>
-          {/* Frosted Glass Backdrop */}
+          {/* Clean High-Contrast Scrim (Zero stacked backdrop-blur for 120fps Android sheet animation) */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/80 backdrop-blur-md z-0"
+            className="fixed inset-0 bg-black/72 z-0"
           />
 
           {/* iOS Native Bottom Action Sheet */}
