@@ -31,8 +31,6 @@ export const QueueDrawer: React.FC = () => {
   const queue = usePlayerStore((state) => state.queue);
   const removeFromQueue = usePlayerStore((state) => state.removeFromQueue);
 
-  if (!isQueueOpen) return null;
-
   const currentIdx = currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : -1;
   const upNextPlaylist = currentIdx >= 0 ? queue.slice(currentIdx + 1) : queue;
 
@@ -46,7 +44,14 @@ export const QueueDrawer: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-60 flex items-end sm:items-stretch sm:justify-end select-none">
+      {isQueueOpen && (
+      <motion.div
+        key="queue-drawer-root"
+        initial={{ opacity: 1 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 1 }}
+        className="fixed inset-0 z-60 flex items-end sm:items-stretch sm:justify-end select-none"
+      >
         {/* Backdrop (zero stacked backdrop-blur for 120fps Android sheet transitions) */}
         <motion.div
           variants={BACKDROP_VARIANTS}
@@ -336,7 +341,8 @@ export const QueueDrawer: React.FC = () => {
             </div>
           </div>
         </motion.div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

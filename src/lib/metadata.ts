@@ -194,11 +194,11 @@ export async function generateLuxuryCanvasArtwork(title: string, artist: string)
   ctx.fillText(initial, 256, 230);
   ctx.shadowBlur = 0;
 
-  // 6. Header Badge: "AURA HI-RES AUDIO"
+  // 6. Header Brand Mark
   ctx.font = 'bold 12px monospace';
   ctx.letterSpacing = '3px';
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-  ctx.fillText('AURA • 24-BIT MASTER', 256, 45);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.fillText('AURA.WAV', 256, 45);
 
   // 7. Track Title & Artist at Bottom
   const displayTitle = title.length > 24 ? title.slice(0, 22) + '...' : title;

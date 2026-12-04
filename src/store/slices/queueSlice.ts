@@ -118,7 +118,12 @@ export const createQueueSlice: StoreSlice<QueueSliceState> = (set, get) => ({
     }
 
     triggerHaptic('success');
-    get().addToast(`تمت إضافة "${track.title}" إلى قائمة الانتظار (${updated.length}/${MAX_USER_QUEUE})`, undefined, 'success');
+    const isAr = get().language === 'ar';
+    get().addToast(
+      isAr ? `تمت إضافة "${track.title}" للتشغيل التالي` : `Added "${track.title}" to Queue`,
+      undefined,
+      'success'
+    );
   },
 
   playNext: (track: Track) => {

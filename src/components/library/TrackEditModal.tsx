@@ -40,8 +40,6 @@ export const TrackEditModal: React.FC = () => {
     }
   }, [targetTrack, isOpen]);
 
-  if (!isOpen || !targetTrack) return null;
-
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -78,6 +76,7 @@ export const TrackEditModal: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!targetTrack) return;
     setIsSaving(true);
     try {
       await updateTrackMetadata(
@@ -102,7 +101,15 @@ export const TrackEditModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-80 flex items-center justify-center p-3 sm:p-4 select-none" dir={dir}>
+      {isOpen && targetTrack && (
+      <motion.div
+        key="track-edit-root"
+        initial={{ opacity: 1 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 1 }}
+        className="fixed inset-0 z-80 flex items-center justify-center p-3 sm:p-4 select-none"
+        dir={dir}
+      >
         {/* Matte Backdrop */}
         <motion.div
           variants={BACKDROP_VARIANTS}
@@ -305,7 +312,8 @@ export const TrackEditModal: React.FC = () => {
             </div>
           </form>
         </motion.div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

@@ -123,10 +123,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
   const handleGuest = () => {
     triggerHaptic('medium');
     markLaunchSeen();
-    const guest = authService.continueAsGuest();
-    onSuccess(guest);
     if (onContinueAsGuest) {
       onContinueAsGuest();
+    } else {
+      const guest = authService.continueAsGuest();
+      onSuccess(guest);
     }
   };
 
@@ -137,8 +138,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
       key="auth-screen-root"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 0.985 }}
-      transition={{ duration: 0.24, ease: APPLE_EASE_SHEET }}
+      exit={{ opacity: 0, scale: 1.03 }}
+      transition={{ duration: 0.36, ease: APPLE_EASE_SHEET }}
       className="fixed inset-0 z-[120] w-full h-[100dvh] bg-[#09090B] text-white flex flex-col justify-between overflow-y-auto px-6 pt-[calc(env(safe-area-inset-top,0px)+32px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)] select-none"
       dir={dir}
     >

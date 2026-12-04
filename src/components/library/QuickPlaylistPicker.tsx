@@ -69,7 +69,11 @@ export const QuickPlaylistPicker: React.FC<QuickPlaylistPickerProps> = ({
   return createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div
+        <motion.div
+          key="quick-playlist-picker-root"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 1 }}
           className="fixed inset-0 z-80 flex items-end sm:items-center justify-center select-none"
           dir={dir}
         >
@@ -239,7 +243,7 @@ export const QuickPlaylistPicker: React.FC<QuickPlaylistPickerProps> = ({
               </button>
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>,
     document.body

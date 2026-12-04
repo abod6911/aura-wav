@@ -45,13 +45,6 @@ import {
   ArrowUpDown,
 } from 'lucide-react';
 import { getAllArtists, getAllAlbums } from '../../utils/catalogSelectors';
-import {
-  generateAuraFlowSmartMix,
-  generateDailyMixes,
-  generateOnRepeatMix,
-  generateRediscoverMix,
-  SmartMix,
-} from '../../utils/mixEngine';
 import { formatTime } from '../player/TimelineSlider';
 import { motion } from 'framer-motion';
 import { OptimizedImage } from '../common/OptimizedImage';
@@ -244,11 +237,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   const addToast = usePlayerStore((state) => state.addToast);
   const openArtist = usePlayerStore((state) => state.openArtist);
   const openAlbum = usePlayerStore((state) => state.openAlbum);
-  const openSmartMix = usePlayerStore((state) => state.openSmartMix);
   const currentUser = usePlayerStore((state) => state.currentUser);
-  const history = usePlayerStore((state) => state.history);
-  const playStatsMap = usePlayerStore((state) => state.playStatsMap);
-  const unavailableTrackIds = usePlayerStore((state) => state.unavailableTrackIds);
 
   const [libraryTab, setLibraryTab] = useState<'folders' | 'tracks' | 'playlists' | 'artists' | 'albums' | 'downloaded'>('folders');
   const [libraryViewMode, setLibraryViewMode] = useState<'grid' | 'list'>('list');
@@ -270,26 +259,12 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   }, []);
 
   const mobileArtists = useMemo(() => {
-    return (libraryTab === 'artists' || libraryTab === 'folders') ? getAllArtists(tracks) : [];
+    return libraryTab === 'artists' ? getAllArtists(tracks) : [];
   }, [tracks, libraryTab]);
 
   const mobileAlbums = useMemo(() => {
     return libraryTab === 'albums' ? getAllAlbums(tracks) : [];
   }, [tracks, libraryTab]);
-
-  const librarySmartMixes = useMemo<SmartMix[]>(() => {
-    if (tracks.length === 0) return [];
-    const list: SmartMix[] = [];
-    const daily = generateDailyMixes(tracks, favorites, playStatsMap);
-    const onRepeat = generateOnRepeatMix(tracks, playStatsMap, favorites, history);
-    const auraFlow = generateAuraFlowSmartMix(tracks, favorites, playStatsMap, history, unavailableTrackIds, isRTL);
-    const rediscover = generateRediscoverMix(tracks, playStatsMap, history);
-    if (auraFlow.tracks.length > 0) list.push(auraFlow);
-    if (daily.length > 0) list.push(...daily.slice(0, 2));
-    if (onRepeat && onRepeat.tracks.length > 0) list.push(onRepeat);
-    if (rediscover && rediscover.tracks.length > 0) list.push(rediscover);
-    return list;
-  }, [tracks, favorites, playStatsMap, history, unavailableTrackIds, isRTL]);
 
   const handleCreatePlaylist = async () => {
     const defaultName = isRTL ? `قائمة تشغيل رقم ${playlists.length + 1}` : `My Playlist #${playlists.length + 1}`;
@@ -348,7 +323,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
     return tracks.filter((t) => t.source === 'local' || Boolean(t.file));
   }, [tracks]);
 
-  // Spotify-authentic Your Library: Liked Songs, User Playlists, All Songs, Offline, Smart Mixes & Local Folder
+  // Strictly real user library items (Liked Songs, All Songs, User Playlists, Offline & Local Folder — zero unadded mixes or artists)
   const ownerDisplayName = currentUser?.name || 'AURA.WAV';
   const libraryFolders = useMemo(() => {
     const offlineTracksList = tracks.filter((t) => !!(t.blob || t.file || downloadedTrackIds.includes(t.id)));
@@ -358,10 +333,9 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
       subtitle: string;
       count: number;
       covers: string[];
-      kind: 'all' | 'liked' | 'offline' | 'local' | 'playlist' | 'mix';
+      kind: 'all' | 'liked' | 'offline' | 'local' | 'playlist';
       pinned?: boolean;
       tracksSample: Track[];
-      smartMix?: SmartMix;
     }> = [
       {
         id: 'liked',
@@ -392,25 +366,12 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
       list.push({
         id: `playlist:${pl.id}`,
         title: pl.name,
-        subtitle: isRTL ? `قائمة تشغيل • ${ownerDisplayName}` : `Playlist • ${ownerDisplayName}`,
+        subtitle: isRTL ? `قائمة تشغيل • ${ownerDisplayName} • ${pl.trackIds.length}` : `Playlist • ${ownerDisplayName} • ${pl.trackIds.length}`,
         count: pl.trackIds.length,
         covers: plTracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
         kind: 'playlist',
         pinned: idx === 0,
         tracksSample: plTracks,
-      });
-    });
-
-    librarySmartMixes.forEach((mix) => {
-      list.push({
-        id: `mix:${mix.id}`,
-        title: mix.title,
-        subtitle: isRTL ? `قائمة تشغيل • مُعدّة لـ ${ownerDisplayName}` : `Playlist • Made for ${ownerDisplayName}`,
-        count: mix.tracks.length,
-        covers: mix.collageCovers?.length ? mix.collageCovers : mix.tracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
-        kind: 'mix',
-        tracksSample: mix.tracks,
-        smartMix: mix,
       });
     });
 
@@ -439,7 +400,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
     }
 
     return list;
-  }, [tracks, favorites, downloadedTrackIds, localTracks, savedFolderName, playlists, librarySmartMixes, ownerDisplayName, isRTL]);
+  }, [tracks, favorites, downloadedTrackIds, localTracks, savedFolderName, playlists, ownerDisplayName, isRTL]);
 
   const activeFolderInfo = useMemo(() => {
     if (!selectedFolderId) return null;
@@ -555,15 +516,6 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   const heroCovers = useMemo(() => {
     return tracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg');
   }, [tracks]);
-
-  // Featured tracks for Apple Music / Spotify style editorial shelf
-  const featuredTracks = useMemo(() => {
-    if (tracks.length === 0) return [];
-    const favs = tracks.filter((t) => favorites.includes(t.id));
-    if (favs.length >= 6) return favs.slice(0, 6);
-    const remaining = tracks.filter((t) => !favorites.includes(t.id));
-    return [...favs, ...remaining].slice(0, 6);
-  }, [tracks, favorites]);
 
   return (
     <div className="space-y-3 sm:space-y-4 pb-4 md:pb-16 w-full select-none overflow-x-hidden pt-0.5 sm:pt-2">
@@ -804,10 +756,6 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
 
             const handleOpenFolder = (folder: (typeof libraryFolders)[number]) => {
               triggerHaptic('light');
-              if (folder.kind === 'mix' && folder.smartMix) {
-                openSmartMix(folder.smartMix.id);
-                return;
-              }
               setSelectedFolderId(folder.id);
               setActiveFilter(folder.kind === 'offline' ? 'offline' : 'all');
             };
@@ -864,38 +812,6 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                     </div>
                   </div>
                 ))}
-
-                {/* Top Artists right inside Spotify Your Library List */}
-                {mobileArtists
-                  .filter((a) => !q || a.name.toLowerCase().includes(q))
-                  .slice(0, 6)
-                  .map((artist) => (
-                    <div
-                      key={`lib-artist-${artist.name}`}
-                      onClick={() => {
-                        triggerHaptic('light');
-                        openArtist(artist.name);
-                      }}
-                      className="group flex items-center gap-3.5 py-2 px-0.5 rounded-lg hover:bg-white/[0.05] active:bg-white/[0.09] transition-colors cursor-pointer select-none"
-                    >
-                      <div className="w-16 h-16 rounded-full overflow-hidden shrink-0 bg-[#232328]">
-                        <img
-                          src={artist.artworkUrl}
-                          alt={artist.name}
-                          loading="lazy"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1 text-start">
-                        <h3 className="text-[15.5px] font-semibold text-white truncate leading-snug" dir="auto">
-                          {artist.name}
-                        </h3>
-                        <p className="text-[13px] text-[#A7A7A7] truncate mt-0.5">
-                          {isRTL ? 'فنان' : 'Artist'}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
@@ -1026,34 +942,37 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                 </div>
               </div>
 
-              {/* Compact Actions */}
+              {/* Refined Apple/Spotify Actions */}
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.94 }}
                   onClick={handlePlayAll}
-                  className="h-8 px-2.5 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-extrabold text-[11.5px] flex items-center gap-1 shadow-md shadow-black/40 active:scale-95 transition-transform cursor-pointer"
+                  className="h-9 px-4 rounded-full bg-white hover:bg-zinc-100 text-black font-bold text-[12.5px] flex items-center gap-1.5 shadow-[0_2px_10px_rgba(0,0,0,0.35)] transition-colors cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-black text-black" />
                   <span>{isRTL ? 'تشغيل' : 'Play'}</span>
-                </button>
+                </motion.button>
 
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.92 }}
                   onClick={handleShufflePlay}
-                  className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/10 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-[#222228] hover:bg-[#2B2B33] border border-white/[0.08] text-white/90 flex items-center justify-center transition-colors cursor-pointer"
                   title={isRTL ? 'خلط عشوائي' : 'Shuffle'}
                 >
-                  <Shuffle className="w-3.5 h-3.5 text-zinc-300" />
-                </button>
+                  <Shuffle className="w-4 h-4" />
+                </motion.button>
 
-                <button
+                <motion.button
                   type="button"
+                  whileTap={{ scale: 0.92 }}
                   onClick={onOpenImport}
-                  className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/10 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-[#222228] hover:bg-[#2B2B33] border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                   title={isRTL ? 'تغيير المجلد' : 'Change folder'}
                 >
-                  <FolderOpen className="w-3.5 h-3.5 text-[#1DB954]" />
-                </button>
+                  <FolderOpen className="w-4 h-4" />
+                </motion.button>
               </div>
             </div>
           )}
@@ -1103,7 +1022,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                     ) : (
                       <ListMusic className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#1DB954]" />
                     )}
-                    <span>{activeFolderInfo ? activeFolderInfo.subtitle : (savedFolderName || 'Spotify Library')}</span>
+                    <span>{activeFolderInfo ? activeFolderInfo.subtitle : (savedFolderName || (isRTL ? 'مكتبتك' : 'Your Library'))}</span>
                   </div>
 
                   <button
@@ -1127,31 +1046,32 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                   <span className="text-white font-bold">{filtered.length} مسار</span>
                   <span>•</span>
                   <span>{formattedTotalTime}</span>
-                  <span className="hidden xs:inline">•</span>
-                  <span className="text-zinc-400 font-medium hidden xs:inline">Lossless Audio</span>
                 </div>
               </div>
             </div>
 
-            {/* Play & Shuffle Action Controls with 0ms Tactile Feedback */}
+            {/* Play & Shuffle Luxury Matte Controls */}
             <div className="flex items-center gap-2.5 sm:gap-3 flex-shrink-0 w-full md:w-auto pt-1 sm:pt-0">
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={handlePlayAll}
-                className="flex-1 md:flex-initial h-12 sm:h-14 px-6 sm:px-8 rounded-full bg-gradient-to-r from-[#1DB954] to-[#1ED760] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 sm:gap-2.5 shadow-lg shadow-[#1DB954]/35 active:scale-[0.93] transition-transform duration-75 cursor-pointer"
+                className="flex-1 md:flex-initial h-12 sm:h-13 px-7 sm:px-8 rounded-full bg-white hover:bg-zinc-100 text-black font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(0,0,0,0.4)] transition-colors cursor-pointer"
               >
-                <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-white text-white" />
+                <Play className="w-4 h-4 sm:w-4.5 sm:h-4.5 fill-black text-black" />
                 <span>{isRTL ? 'تشغيل الكل' : 'Play All'}</span>
-              </button>
+              </motion.button>
 
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.95 }}
                 onClick={handleShufflePlay}
-                className="h-12 w-12 sm:h-14 sm:w-14 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/10 text-white flex items-center justify-center active:scale-[0.93] transition-transform duration-75 cursor-pointer flex-shrink-0"
+                className="h-12 px-5 sm:h-13 sm:px-6 rounded-full bg-[#1E1E24] hover:bg-[#282830] border border-white/[0.09] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer flex-shrink-0"
                 title={isRTL ? 'خلط عشوائي' : 'Shuffle'}
               >
-                <Shuffle className="w-4 h-4 sm:w-5 sm:h-5 text-zinc-300" />
-              </button>
+                <Shuffle className="w-4 h-4 text-zinc-200" />
+                <span className="hidden sm:inline">{isRTL ? 'عشوائي' : 'Shuffle'}</span>
+              </motion.button>
             </div>
           </div>
         </div>
@@ -1180,53 +1100,6 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
               <Search className="w-4 h-4" />
               <span>{isRTL ? 'استكشف الأغاني في البحث' : 'Explore & Search'}</span>
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* 1.5 Featured Picks Editorial Shelf (Unified Mobile & Desktop) */}
-      {tracks.length > 0 && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Radio className="w-4 h-4 text-[#1DB954]" />
-              <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
-                {isRTL ? 'مختارات لك' : 'Featured Picks'}
-              </h3>
-            </div>
-          </div>
-
-          <div className="flex overflow-x-auto no-scrollbar pb-2 sm:grid sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 -mx-1 px-1">
-            {featuredTracks.map((t) => (
-              <div
-                key={t.id}
-                onClick={() => playTrack(t, tracks)}
-                className="group relative p-3 rounded-[22px] apple-glass-card border border-white/[0.08] hover:border-white/20 transition-colors duration-200 cursor-pointer flex flex-col gap-2.5 shadow-lg hover:-translate-y-1 select-none apple-spring flex-shrink-0 w-36 sm:w-auto"
-              >
-                <div className="relative aspect-square w-full rounded-[16px] overflow-hidden bg-[#151520] shadow-md border border-white/5">
-                  <OptimizedImage
-                    src={t.artworkUrl || t.coverUrl}
-                    alt={t.title}
-                    size="card"
-                    containerClassName="w-full h-full"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[2px]">
-                    <div className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-xl transform scale-90 group-hover:scale-100 transition-transform">
-                      <Play className="w-4 h-4 fill-black translate-x-0.5" />
-                    </div>
-                  </div>
-                </div>
-                <div className="min-w-0">
-                  <h4 className="text-xs sm:text-sm font-bold text-white truncate group-hover:text-[#1DB954] transition-colors" dir="auto">
-                    {t.title}
-                  </h4>
-                  <p className="text-[11px] text-zinc-400 truncate mt-0.5 font-medium" dir="auto">
-                    {t.artist}
-                  </p>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       )}
@@ -1901,25 +1774,27 @@ const TrackTableRow: React.FC<TrackTableRowProps> = React.memo(({ track, index, 
           )}
         </motion.button>
 
-        {/* Favorite 44x44px Button */}
-        <motion.button
-          whileTap={{ scale: 1.3 }}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-              try { navigator.vibrate(10); } catch {}
-            }
-            usePlayerStore.getState().toggleFavorite(track.id);
-          }}
-          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full hover:bg-white/[0.08] active:bg-white/[0.14] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-          aria-label={isFav ? "إزالة من المفضلة" : "إضافة للمفضلة"}
-        >
-          <Heart
-            className={`w-5 h-5 transition-colors ${
-              isFav ? 'text-[#1DB954] fill-[#1DB954]' : 'text-zinc-500 hover:text-zinc-200'
-            }`}
-          />
-        </motion.button>
+        {/* Favorite indicator shown ONLY on the currently playing track */}
+        {isCurrent && (
+          <motion.button
+            whileTap={{ scale: 1.25 }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                try { navigator.vibrate(10); } catch {}
+              }
+              usePlayerStore.getState().toggleFavorite(track.id);
+            }}
+            className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full hover:bg-white/[0.08] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label={isFav ? 'إزالة من المفضلة' : 'إضافة للمفضلة'}
+          >
+            <Heart
+              className={`w-4.5 h-4.5 transition-colors ${
+                isFav ? 'text-[#1DB954] fill-[#1DB954]' : 'text-zinc-400 hover:text-white'
+              }`}
+            />
+          </motion.button>
+        )}
 
         <span className="hidden md:inline-block text-xs font-mono tabular-nums text-white/50 min-w-[34px] text-right">
           {formatTime(track.duration)}

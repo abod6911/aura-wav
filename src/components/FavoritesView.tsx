@@ -169,22 +169,22 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onEx
             </button>
           </div>
 
-          {/* Two Equal iOS Liquid Glass Action Buttons (48px height, continuous squircle) */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Refined Apple-Grade Dual Play & Shuffle Controls */}
+          <div className="grid grid-cols-2 gap-2.5">
             <motion.button
               type="button"
-              whileTap={{ scale: 0.94 }}
+              whileTap={{ scale: 0.96 }}
               onClick={handlePlayAll}
-              className="ios-liquid-btn-accent h-12 rounded-[16px] text-black font-bold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer"
+              className="h-12 rounded-2xl bg-white hover:bg-zinc-100 text-[#09090B] font-bold text-[14px] flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition-colors cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-black text-black" />
+              <Play className="w-4 h-4 fill-[#09090B] text-[#09090B]" />
               <span>{isRTL ? 'تشغيل' : 'Play'}</span>
             </motion.button>
             <motion.button
               type="button"
-              whileTap={{ scale: 0.94 }}
+              whileTap={{ scale: 0.96 }}
               onClick={handleShufflePlay}
-              className="ios-liquid-btn h-12 rounded-[16px] text-white font-bold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer"
+              className="h-12 rounded-2xl bg-[#1A1A20] hover:bg-[#23232B] border border-white/[0.08] text-white font-semibold text-[14px] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <Shuffle className="w-4 h-4 text-zinc-200" />
               <span>{isRTL ? 'عشوائي' : 'Shuffle'}</span>
@@ -220,27 +220,29 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onEx
               <span className="text-zinc-400">{formattedTotalDuration}</span>
             </p>
 
-            {/* Quick Actions with 0ms Tactile Feedback */}
+            {/* Refined Apple-Grade Quick Actions */}
             <div className="flex items-center justify-start gap-2.5 sm:gap-3 mt-3.5 sm:mt-5 flex-wrap">
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={handlePlayAll}
                 disabled={favoriteTracks.length === 0}
-                className="px-5 sm:px-6 py-2.5 sm:py-3 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-extrabold text-xs sm:text-sm flex items-center gap-2 sm:gap-2.5 shadow-lg shadow-black/40 active:scale-[0.93] transition-colors duration-75 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                className="h-11 px-6 rounded-full bg-white hover:bg-zinc-100 text-[#09090B] font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
               >
-                <Play className="w-4 h-4 fill-black text-black" />
+                <Play className="w-4 h-4 fill-[#09090B] text-[#09090B]" />
                 <span>{isRTL ? 'تشغيل الكل' : 'Play All'}</span>
-              </button>
+              </motion.button>
 
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={handleShufflePlay}
                 disabled={favoriteTracks.length === 0}
-                className="px-4 sm:px-5 py-2.5 sm:py-3 rounded-full bg-[#242424] hover:bg-[#2e2e2e] border border-white/[0.1] text-white font-bold text-xs sm:text-sm flex items-center gap-2 active:scale-[0.93] transition-colors duration-75 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+                className="h-11 px-5 rounded-full bg-[#1C1C22] hover:bg-[#26262E] border border-white/[0.09] text-white font-semibold text-xs sm:text-sm flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
               >
-                <Shuffle className="w-4 h-4 text-zinc-300" />
-                <span>{isRTL ? 'خلط عشوائي' : 'Shuffle'}</span>
-              </button>
+                <Shuffle className="w-4 h-4 text-zinc-200" />
+                <span>{isRTL ? 'عشوائي' : 'Shuffle'}</span>
+              </motion.button>
 
               <button
                 type="button"
@@ -311,8 +313,8 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onEx
           </h3>
           <p className="text-xs sm:text-sm text-zinc-400 max-w-md mx-auto mt-2 leading-relaxed">
             {isRTL
-              ? 'اضغط على زر (+) بجانب أي أغنية في مكتبتك لإضافتها إلى أغانيك المفضلة والوصول إليها فوراً.'
-              : 'Tap the (+) button next to any track in your library to add it to your Liked Songs for instant access.'}
+              ? 'اضغط على أيقونة القلب أثناء تشغيل أي أغنية أو اسحبها يساراً لإضافتها إلى أغانيك المفضلة.'
+              : 'Tap the heart icon on the currently playing song or swipe left on any track to add it to your Liked Songs.'}
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
             <button

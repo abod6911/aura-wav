@@ -268,18 +268,18 @@ export const CarPlayMode: React.FC = () => {
     }
   }, [filterMode, favoriteTracks, energyTracks, chillTracks, tracks]);
 
-  if (!isCarModeOpen) return null;
-
   const activeFav = currentTrack ? favorites.includes(currentTrack.id) : false;
   const accentColor = currentTrack?.accentColor && !currentTrack.accentColor.includes('FA24') ? currentTrack.accentColor : '#1DB954';
 
   return (
     <AnimatePresence>
+      {isCarModeOpen && (
       <motion.div
+        key="carplay-mode-root"
         initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.98 }}
-        transition={{ duration: 0.22 }}
+        exit={{ opacity: 0, scale: 0.97 }}
+        transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
         className={`fixed inset-0 z-[999] w-full h-full min-h-full flex flex-col select-none overflow-hidden font-sans transition-colors duration-300 ${
           highContrastMode === 'day' ? 'bg-[#F2F2F7] text-[#1C1C1E]' : 'bg-[#0A0A0E] text-white'
         }`}
@@ -770,6 +770,7 @@ export const CarPlayMode: React.FC = () => {
           </div>
         </div>
       </motion.div>
+      )}
     </AnimatePresence>
   );
 };

@@ -8,8 +8,6 @@ export const KeyboardShortcutsModal: React.FC = () => {
   const isShortcutsOpen = usePlayerStore((state) => state.isShortcutsOpen);
   const setShortcutsOpen = usePlayerStore((state) => state.setShortcutsOpen);
 
-  if (!isShortcutsOpen) return null;
-
   const shortcuts = [
     { key: 'Space', desc: 'تشغيل / إيقاف مؤقت' },
     { key: '→ / ←', desc: 'تقديم / ترجيع 5 ثوانٍ' },
@@ -27,12 +25,22 @@ export const KeyboardShortcutsModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/72 select-none">
+      {isShortcutsOpen && (
+      <motion.div
+        key="shortcuts-modal-root"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18 }}
+        onClick={() => setShortcutsOpen(false)}
+        className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/72 select-none"
+      >
         <motion.div
           variants={DIALOG_VARIANTS}
           initial="hidden"
           animate="visible"
           exit="exit"
+          onClick={(e) => e.stopPropagation()}
           className="ios-liquid-sheet relative w-full max-w-md border border-white/[0.14] rounded-[28px] p-6 space-y-6"
         >
           {/* Header */}
@@ -74,7 +82,8 @@ export const KeyboardShortcutsModal: React.FC = () => {
             يمكنك الضغط على <kbd className="px-1.5 py-0.5 rounded bg-white/10 text-zinc-300 font-mono">?</kbd> في أي وقت لإظهار هذه القائمة
           </div>
         </motion.div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

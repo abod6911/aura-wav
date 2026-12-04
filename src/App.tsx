@@ -55,6 +55,118 @@ import { extractThemeFromArtwork, getExtractedThemeSync, ExtractedTheme } from '
 
 import { djAudioEngine } from './lib/audioEngine';
 import { isCapacitorNative } from './core/audio/deviceAudioPolicy';
+import { APPLE_EASE_SHEET } from './utils/motion';
+
+/**
+ * Keeps a lazy-loaded modal mounted after its first open so its internal
+ * Framer Motion <AnimatePresence> exit animation ALWAYS runs cleanly on close (X / Esc),
+ * while still keeping initial bundle load & startup memory untouched.
+ */
+function useMountedOnce(active: boolean): boolean {
+  const [mounted, setMounted] = useState(active);
+  useEffect(() => {
+    if (active) setMounted(true);
+  }, [active]);
+  return mounted;
+}
+
+/**
+ * Apple-grade cinematic entrance veil shown briefly right after logging into an account.
+ * Pure GPU transform/opacity — zero layout thrash, tap anywhere to skip.
+ */
+const AccountEntranceOverlay: React.FC<{
+  user: { name: string; avatarUrl?: string } | null;
+  isRTL: boolean;
+  onDone: () => void;
+}> = ({ user, isRTL, onDone }) => {
+  useEffect(() => {
+    if (!user) return;
+    const timer = window.setTimeout(onDone, 1100);
+    return () => window.clearTimeout(timer);
+  }, [user, onDone]);
+
+  return (
+    <AnimatePresence>
+      {user && (
+        <motion.div
+          key="account-cinema-entrance"
+          onClick={onDone}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, scale: 1.04 }}
+          transition={{ duration: 0.42, ease: APPLE_EASE_SHEET }}
+          className="fixed inset-0 z-[125] bg-[#09090B] flex flex-col items-center justify-center px-6 select-none cursor-pointer will-change-transform"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.86, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 1.06, y: -12 }}
+            transition={{ duration: 0.48, ease: APPLE_EASE_SHEET }}
+            className="flex flex-col items-center text-center gap-4"
+          >
+            {/* Avatar / Brand Emblem */}
+            <div className="relative">
+              <div className="w-20 h-20 rounded-full bg-[#18181E] border border-white/[0.12] flex items-center justify-center overflow-hidden shadow-[0_18px_48px_rgba(0,0,0,0.75)]">
+                {user.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
+                ) : (
+                  <span className="text-2xl font-extrabold text-white">
+                    {(user.name || 'A').charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <motion.div
+                initial={{ scale: 0.85, opacity: 0.5 }}
+                animate={{ scale: 1.25, opacity: 0 }}
+                transition={{ duration: 0.95, ease: 'easeOut' }}
+                className="absolute inset-0 rounded-full border border-[#1DB954]/60 pointer-events-none"
+              />
+            </div>
+
+            {/* Greeting */}
+            <div className="space-y-1">
+              <motion.p
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.1, duration: 0.36, ease: APPLE_EASE_SHEET }}
+                className="text-xs font-semibold tracking-wider text-[#1DB954] uppercase"
+              >
+                {isRTL ? 'أهلاً بك' : 'Welcome back'}
+              </motion.p>
+              <motion.h2
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.16, duration: 0.4, ease: APPLE_EASE_SHEET }}
+                className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight"
+              >
+                {user.name}
+              </motion.h2>
+            </div>
+
+            {/* Minimal Soundwave Pulse */}
+            <motion.div
+              initial={{ opacity: 0, scaleX: 0.7 }}
+              animate={{ opacity: 1, scaleX: 1 }}
+              transition={{ delay: 0.22, duration: 0.35, ease: APPLE_EASE_SHEET }}
+              className="flex items-end gap-1.5 h-5 pt-1"
+            >
+              {[10, 18, 22, 14, 9].map((h, i) => (
+                <motion.span
+                  key={i}
+                  initial={{ scaleY: 0.35 }}
+                  animate={{ scaleY: [0.35, 1, 0.55] }}
+                  transition={{ duration: 0.8, delay: i * 0.06, ease: 'easeInOut' }}
+                  style={{ height: `${h}px`, transformOrigin: 'bottom' }}
+                  className={`w-[3px] rounded-full ${i === 2 ? 'bg-[#1DB954]' : 'bg-white/75'}`}
+                />
+              ))}
+            </motion.div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
 
 if (typeof window !== 'undefined') {
   (window as any).djAudioEngine = djAudioEngine;
@@ -214,7 +326,21 @@ export function App() {
   const prevVolumeRef = useRef(0.8);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [loginEntranceUser, setLoginEntranceUser] = useState<{ name: string; avatarUrl?: string } | null>(null);
   const importTracks = usePlayerStore((state) => state.importTracks);
+
+  // Preserve mounted lazy modals after first open so X/Escape exit animations NEVER snap-unmount
+  const lyricsMounted = useMountedOnce(isLyricsOpen);
+  const equalizerMounted = useMountedOnce(isEqualizerOpen);
+  const queueMounted = useMountedOnce(isQueueOpen);
+  const shortcutsMounted = useMountedOnce(isShortcutsOpen);
+  const importMounted = useMountedOnce(isImportModalOpen);
+  const trackEditMounted = useMountedOnce(isTrackEditOpen);
+  const carModeMounted = useMountedOnce(isCarModeOpen);
+  const spotlightMounted = useMountedOnce(isSpotlightOpen);
+  const cloudUploaderMounted = useMountedOnce(isCloudUploaderOpen);
+  const syncPartyMounted = useMountedOnce(isSyncPartyOpen);
+  const collabPlaylistMounted = useMountedOnce(isCollabPlaylistOpen);
 
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
@@ -659,20 +785,20 @@ export function App() {
         onClose={() => setMobilePlayerOpen(false)}
       />
 
-      {/* 8. Drawers & Modals (Lazy-loaded and mounted only when active) */}
+      {/* 8. Drawers & Modals (Lazy-loaded on first open; kept mounted so X/Escape exit animations play smoothly) */}
       <ToastContainer />
       <WelcomeSplash
         forceShow={isWelcomeOpen}
-        suppress={!isAuthLoading && (!currentUser || isAuthScreenOpen)}
+        suppress={Boolean(loginEntranceUser) || (!isAuthLoading && (!currentUser || isAuthScreenOpen))}
         onComplete={() => setWelcomeOpen(false)}
       />
 
       <Suspense fallback={null}>
-        {isLyricsOpen && <SyncedLyrics />}
-        {isEqualizerOpen && <EqualizerModal />}
-        {isQueueOpen && <QueueDrawer />}
-        {isShortcutsOpen && <KeyboardShortcutsModal />}
-        {isImportModalOpen && (
+        {lyricsMounted && <SyncedLyrics />}
+        {equalizerMounted && <EqualizerModal />}
+        {queueMounted && <QueueDrawer />}
+        {shortcutsMounted && <KeyboardShortcutsModal />}
+        {importMounted && (
           <ImportModal
             isOpen={isImportModalOpen}
             onClose={() => setIsImportModalOpen(false)}
@@ -683,17 +809,17 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
           onOpenImport={() => setIsImportModalOpen(true)}
         />
-        {isTrackEditOpen && <TrackEditModal />}
-        {isCarModeOpen && <CarPlayMode />}
-        {isSpotlightOpen && <SpotlightCommandModal />}
-        {isCloudUploaderOpen && (
+        {trackEditMounted && <TrackEditModal />}
+        {carModeMounted && <CarPlayMode />}
+        {spotlightMounted && <SpotlightCommandModal />}
+        {cloudUploaderMounted && (
           <CloudUploaderModal
             isOpen={isCloudUploaderOpen}
             onClose={() => setCloudUploaderOpen(false)}
           />
         )}
-        {isSyncPartyOpen && <SyncPartyModal />}
-        {isCollabPlaylistOpen && <CollaborativePlaylistModal />}
+        {syncPartyMounted && <SyncPartyModal />}
+        {collabPlaylistMounted && <CollaborativePlaylistModal />}
       </Suspense>
 
       {/* 9. Real Authentication & Account Screen */}
@@ -703,15 +829,24 @@ export function App() {
             onSuccess={(user) => {
               setCurrentUser(user);
               setAuthScreenOpen(false);
+              setLoginEntranceUser({ name: user.name, avatarUrl: user.avatarUrl });
             }}
             onContinueAsGuest={() => {
               const guest = authService.continueAsGuest();
               setCurrentUser(guest);
               setAuthScreenOpen(false);
+              setLoginEntranceUser({ name: guest.name, avatarUrl: guest.avatarUrl });
             }}
           />
         )}
       </AnimatePresence>
+
+      {/* 10. Cinematic Post-Login Account Entrance */}
+      <AccountEntranceOverlay
+        user={loginEntranceUser}
+        isRTL={isRTL}
+        onDone={() => setLoginEntranceUser(null)}
+      />
     </div>
     </MotionConfig>
   );

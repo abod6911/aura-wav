@@ -10,6 +10,7 @@ import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { isArabicText } from '../../utils/formatters';
 import { useTrackTheme } from '../../utils/colorExtractor';
 import { formatDuration } from './TimelineSlider';
+import { SmartSaveButton } from '../common/SmartSaveButton';
 
 interface MiniPlayerProps {
   onExpand: () => void;
@@ -337,11 +338,13 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         </motion.div>
       </div>
 
-      {/* 3. iOS Liquid Glass Tactile Controls: Play/Pause + Next */}
+      {/* 3. Tactile Controls: Favorite (Now Playing Only) + Play/Pause + Next */}
       <div
-        className="flex items-center gap-1.5 shrink-0 pointer-events-auto"
+        className="flex items-center gap-1 shrink-0 pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
       >
+        <SmartSaveButton track={currentTrack} size="sm" />
+
         <motion.button
           type="button"
           data-testid="mini-play-pause-btn"

@@ -378,14 +378,20 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
     }
   };
 
-  if (!isOpen) return null;
-
   const totalFiles = queue.length;
   const completedCount = queue.filter((q) => q.status === 'completed').length;
   const readyCount = queue.filter((q) => q.status === 'ready' || q.status === 'error').length;
 
   return (
-    <div
+    <AnimatePresence>
+      {isOpen && (
+    <motion.div
+      key="cloud-uploader-root"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      onClick={onClose}
       className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 bg-black/75 select-none"
       dir={dir}
     >
@@ -394,6 +400,7 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
         initial="hidden"
         animate="visible"
         exit="exit"
+        onClick={(e) => e.stopPropagation()}
         className="ios-liquid-sheet relative w-full max-w-2xl border-t sm:border border-white/[0.14] rounded-t-[28px] sm:rounded-[32px] p-4 sm:p-6 pb-[calc(env(safe-area-inset-bottom,0px)+16px)] sm:pb-6 overflow-hidden flex flex-col max-h-[90dvh] specular-highlight"
       >
         {/* Header */}
@@ -410,7 +417,7 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
                 </span>
               </h2>
               <p className="text-[11px] text-white/50 font-medium">
-                {isRTL ? 'بث مساراتك الموسيقية في أي وقت ومن أي جهاز بدقة أصلية' : 'Stream your audio library anywhere with full lossless fidelity'}
+                {isRTL ? 'رفع وبث ملفاتك الصوتية من أي جهاز' : 'Upload and stream your audio files from any device'}
               </p>
             </div>
           </div>
@@ -738,6 +745,8 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
       </>
     )}
   </motion.div>
-    </div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

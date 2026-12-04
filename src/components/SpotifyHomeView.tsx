@@ -84,49 +84,18 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
     return getAllArtists(sourcePool).slice(0, 18);
   }, [sourcePool]);
 
-  // 3. Quick Access Grid Construction with Strict Deduplication
+  // 3. Quick Access Grid — STRICTLY real user items (Liked Songs, User Playlists, and actual play history)
   const { quickCards, displayedIds } = useMemo(() => {
     const ids = new Set<string>();
     type QuickCardItem =
       | { type: 'favorites' }
-      | { type: 'mix'; mixId: string; title: string; covers: string[] }
       | { type: 'playlist'; playlistId: string; name: string; trackCount: number; coverUrl?: string }
       | { type: 'track'; track: Track };
 
     const cards: QuickCardItem[] = [{ type: 'favorites' }];
 
-    // Pick unique tracks from history first
-    const seenTrackIds = new Set<string>();
-    for (const hTrack of history) {
-      if (!seenTrackIds.has(hTrack.id)) {
-        seenTrackIds.add(hTrack.id);
-        ids.add(hTrack.id);
-        cards.push({ type: 'track', track: hTrack });
-        if (cards.length >= 5) break;
-      }
-    }
-
-    // If short on history, fill from top played or favorites
-    if (cards.length < 5) {
-      const sortedByPlay = [...sourcePool].sort((a, b) => {
-        const cA = playStatsMap[a.id]?.playCount || 0;
-        const cB = playStatsMap[b.id]?.playCount || 0;
-        return cB - cA;
-      });
-
-      for (const t of sortedByPlay) {
-        if (!seenTrackIds.has(t.id)) {
-          seenTrackIds.add(t.id);
-          ids.add(t.id);
-          cards.push({ type: 'track', track: t });
-          if (cards.length >= 5) break;
-        }
-      }
-    }
-
-    // Add user playlist if available
-    if (playlists.length > 0) {
-      const pl = playlists[0];
+    // User-created playlists first (only playlists the user actually created)
+    for (const pl of playlists.slice(0, 3)) {
       cards.push({
         type: 'playlist',
         playlistId: pl.id,
@@ -136,45 +105,21 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
       });
     }
 
-    // Add second user playlist or fallback track
-    if (playlists.length > 1 && cards.length < 7) {
-      const pl2 = playlists[1];
-      cards.push({
-        type: 'playlist',
-        playlistId: pl2.id,
-        name: pl2.name,
-        trackCount: pl2.trackIds?.length || 0,
-        coverUrl: pl2.coverUrl,
-      });
-    }
-
-    // Add Daily Mix 1 as the 8th card
-    if (dailyMixes.length > 0 && cards.length < 8) {
-      const dm1 = dailyMixes[0];
-      cards.push({
-        type: 'mix',
-        mixId: dm1.id,
-        title: dm1.title,
-        covers: dm1.collageCovers,
-      });
-    }
-
-    // If still under 8, fill with unique tracks
-    if (cards.length < 8) {
-      for (const t of sourcePool) {
-        if (!seenTrackIds.has(t.id)) {
-          seenTrackIds.add(t.id);
-          ids.add(t.id);
-          cards.push({ type: 'track', track: t });
-          if (cards.length >= 8) break;
-        }
+    // Actual played tracks from user's real listening history (never fabricated)
+    const seenTrackIds = new Set<string>();
+    for (const hTrack of history) {
+      if (!seenTrackIds.has(hTrack.id)) {
+        seenTrackIds.add(hTrack.id);
+        ids.add(hTrack.id);
+        cards.push({ type: 'track', track: hTrack });
+        if (cards.length >= 8) break;
       }
     }
 
     return { quickCards: cards.slice(0, 8), displayedIds: ids };
-  }, [history, sourcePool, playStatsMap, playlists, dailyMixes]);
+  }, [history, playlists]);
 
-  // 4. Recently Played Tracks (actual chronological play history, deduplicated)
+  // 4. Recently Played Tracks — strictly real listening history (never fake unplayed tracks)
   const recentTracks = useMemo(() => {
     const list: Track[] = [];
     const seen = new Set<string>();
@@ -187,25 +132,8 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
       }
     }
 
-    // Fallback only if user has no play history yet
-    if (list.length === 0) {
-      const sortedByPlay = [...sourcePool].sort((a, b) => {
-        const cA = playStatsMap[a.id]?.playCount || 0;
-        const cB = playStatsMap[b.id]?.playCount || 0;
-        return cB - cA;
-      });
-
-      for (const t of sortedByPlay) {
-        if (!seen.has(t.id)) {
-          seen.add(t.id);
-          list.push(t);
-          if (list.length >= 12) break;
-        }
-      }
-    }
-
     return list;
-  }, [history, sourcePool, playStatsMap]);
+  }, [history]);
 
   // 5. Deduplicated Rediscover Tracks
   const rediscoverTracks = useMemo(() => {
@@ -319,38 +247,6 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
                     </span>
                     <span className="text-[10.5px] sm:text-[11px] text-white/60 block tabular-nums mt-0.5 font-medium">
                       {favorites.length} {t.songs}
-                    </span>
-                  </div>
-                </motion.div>
-              );
-            }
-
-            if (card.type === 'mix') {
-              return (
-                <motion.div
-                  key={`quick-mix-${card.mixId}`}
-                  whileTap={{ scale: 0.96 }}
-                  whileHover={{ y: -1 }}
-                  transition={LUXURY_SPRING}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    openSmartMix(card.mixId);
-                  }}
-                  className={`group relative flex items-center h-[54px] sm:h-16 rounded-[16px] ios-grouped-card hover:bg-white/[0.1] transition-colors cursor-pointer overflow-hidden shadow-md ${
-                    idx >= 6 ? 'hidden xl:flex' : 'flex'
-                  }`}
-                >
-                  <div className="w-[54px] h-[54px] sm:w-16 sm:h-16 grid grid-cols-2 grid-rows-2 bg-[#242424] shrink-0 overflow-hidden">
-                    {card.covers.map((cUrl, cIdx) => (
-                      <img key={cIdx} src={cUrl} alt="" className="w-full h-full object-cover" />
-                    ))}
-                  </div>
-                  <div className="min-w-0 flex-1 px-2.5 sm:px-3 text-start">
-                    <span className="text-[12.5px] sm:text-sm font-bold text-white truncate block leading-tight">
-                      {card.title}
-                    </span>
-                    <span className="text-[10.5px] sm:text-[11px] text-emerald-400 block truncate mt-0.5 font-medium">
-                      {isRTL ? 'ميكس خاص' : 'Made for you'}
                     </span>
                   </div>
                 </motion.div>
@@ -723,11 +619,8 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
           <div className="flex items-center justify-between">
             <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white flex items-center gap-2">
               <Disc3 className="w-5 h-5 text-emerald-400" />
-              <span>{isRTL ? 'ميكساتك اليومية' : 'Your Daily Mixes'}</span>
+              <span>{isRTL ? 'اقتراحات من أغانيك' : 'Mixes From Your Tracks'}</span>
             </h2>
-            <span className="hidden xs:inline text-xs text-zinc-400 font-medium">
-              تتحدث يومياً في منتصف الليل
-            </span>
           </div>
 
           <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2 -mx-4 px-4 md:mx-0 md:px-0 no-scrollbar md:grid md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 md:gap-4 md:overflow-visible">

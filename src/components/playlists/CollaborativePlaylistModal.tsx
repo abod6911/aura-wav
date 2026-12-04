@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { motion } from 'framer-motion';
-import { APPLE_SPRING_SHEET } from '../../utils/motion';
+import { motion, AnimatePresence } from 'framer-motion';
+import { APPLE_SPRING_SHEET, BACKDROP_VARIANTS } from '../../utils/motion';
 import {
   Share2,
   Users,
@@ -217,27 +217,38 @@ export const CollaborativePlaylistModal: React.FC = () => {
     } catch {}
   };
 
-  if (!isOpen) return null;
-
   const displayShareCode = activeShared?.share_code || targetPlaylist?.shareCode || null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t.collaboratePlaylist}
-      dir={dir}
-      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/72 select-none"
-    >
-      <div onClick={() => setCollabPlaylistOpen(false)} className="absolute inset-0 -z-10" />
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="collab-playlist-root"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.collaboratePlaylist}
+          dir={dir}
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 1 }}
+          className="fixed inset-0 z-70 flex items-end sm:items-center justify-center p-0 sm:p-4 select-none"
+        >
+          <motion.div
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
+            onClick={() => setCollabPlaylistOpen(false)}
+            className="fixed inset-0 bg-black/72 cursor-pointer"
+          />
 
-      <motion.div
-        initial={{ opacity: 0, y: 36, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 36, scale: 0.96 }}
-        transition={APPLE_SPRING_SHEET}
-        className="ios-liquid-sheet w-full sm:max-w-lg border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 relative overflow-hidden"
-      >
+          <motion.div
+            initial={{ opacity: 0, y: 40, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 40, scale: 0.96 }}
+            transition={APPLE_SPRING_SHEET}
+            className="ios-liquid-sheet relative z-10 w-full sm:max-w-lg border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 overflow-hidden"
+          >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-white/[0.08]">
           <div className="flex items-center gap-3 min-w-0">
@@ -426,7 +437,9 @@ export const CollaborativePlaylistModal: React.FC = () => {
           )}
         </div>
       </motion.div>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 

@@ -844,9 +844,17 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       {!isDesktop && (
         <motion.div
           aria-hidden="true"
-          style={{ opacity: dragBackdropOpacity }}
-          className="fixed inset-0 bg-black/75 pointer-events-none"
-        />
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.22 }}
+          className="fixed inset-0 pointer-events-none"
+        >
+          <motion.div
+            style={{ opacity: dragBackdropOpacity }}
+            className="w-full h-full bg-black/75"
+          />
+        </motion.div>
       )}
       <motion.div
         drag={!isDesktop ? 'y' : false}

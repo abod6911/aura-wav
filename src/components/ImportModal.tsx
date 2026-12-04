@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { pickLocalDirectory, processAudioFiles, ScanProgress } from '../services/fileScanner';
 import { FolderOpen, UploadCloud, CheckCircle2, AlertCircle, X, FileAudio } from 'lucide-react';
@@ -26,8 +26,6 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const filesInputRef = useRef<HTMLInputElement | null>(null);
-
-  if (!isOpen) return null;
 
   const isMobileDevice = typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 
@@ -120,7 +118,15 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
   };
 
   return (
-    <div className="fixed inset-0 z-70 select-none">
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="import-modal-root"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 1 }}
+          className="fixed inset-0 z-70 select-none"
+        >
       {/* Backdrop (zero stacked backdrop-blur for 120fps Android sheet transitions) */}
       <motion.div
         variants={BACKDROP_VARIANTS}
@@ -309,6 +315,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
           </div>
         )}
       </motion.div>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

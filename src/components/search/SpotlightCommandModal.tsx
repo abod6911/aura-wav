@@ -213,11 +213,15 @@ export const SpotlightCommandModal: React.FC = () => {
     }
   };
 
-  if (!isSpotlightOpen) return null;
-
   return (
     <AnimatePresence>
-      <div
+      {isSpotlightOpen && (
+      <motion.div
+        key="spotlight-root"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18 }}
         className="fixed inset-0 z-70 flex items-start justify-center pt-[calc(env(safe-area-inset-top,0px)+16px)] sm:pt-24 px-3 sm:px-4 bg-black/72"
         onClick={() => setSpotlightOpen(false)}
         dir={dir}
@@ -418,7 +422,8 @@ export const SpotlightCommandModal: React.FC = () => {
             <span className="text-[#1DB954] font-bold">{tracks.length} Tracks In-Memory</span>
           </div>
         </motion.div>
-      </div>
+      </motion.div>
+      )}
     </AnimatePresence>
   );
 };

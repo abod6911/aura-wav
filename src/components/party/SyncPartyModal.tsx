@@ -171,15 +171,20 @@ export const SyncPartyModal: React.FC = () => {
     addToast(isRTL ? 'تمت مغادرة جلسة الاستماع' : 'Left listening party', undefined, 'info');
   };
 
-  if (!isSyncPartyOpen) return null;
-
   const isInRoom = !!roomState.roomId;
 
   return (
-    <div
+    <AnimatePresence>
+      {isSyncPartyOpen && (
+    <motion.div
+      key="sync-party-root"
       role="dialog"
       aria-modal="true"
       aria-label={t.syncParty}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
       className="fixed inset-0 z-70 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/72 select-none"
       dir={dir}
     >
@@ -478,7 +483,9 @@ export const SyncPartyModal: React.FC = () => {
           )}
         </div>
       </motion.div>
-    </div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 

@@ -201,7 +201,7 @@ export const SmartMixView: React.FC = () => {
 
             {/* Meta Row */}
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs sm:text-sm text-zinc-400 font-medium">
-              <span className="text-white font-bold">AuraWave Editorial</span>
+              <span className="text-white font-bold">AURA.WAV</span>
               <span className="text-zinc-600">•</span>
               <span className="tabular-nums">{mix.tracks.length} {isRTL ? 'مسار' : 'tracks'}</span>
               <span className="text-zinc-600">•</span>

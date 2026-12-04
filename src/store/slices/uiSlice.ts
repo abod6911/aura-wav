@@ -3,6 +3,8 @@ import { djAudioEngine } from '../../lib/audioEngine';
 import type { NavEntry, SleepTimerSetting, StoreSlice, ToastItem, UiSliceState } from '../storeTypes';
 import { storeRuntime } from '../storeHelpers';
 
+let activeToastTimer: ReturnType<typeof setTimeout> | null = null;
+
 export const createUiSlice: StoreSlice<UiSliceState> = (set, get) => ({
   activeFilterPill: 'all',
   isRightSidebarOpen: false,
@@ -299,10 +301,16 @@ export const createUiSlice: StoreSlice<UiSliceState> = (set, get) => ({
   addToast: (message: string, icon?: string, type: 'info' | 'success' | 'warning' = 'info') => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const newToast: ToastItem = { id, message, icon, type };
-    set((state) => ({ toasts: [...state.toasts.slice(-4), newToast] }));
-    setTimeout(() => {
+    if (activeToastTimer) {
+      clearTimeout(activeToastTimer);
+      activeToastTimer = null;
+    }
+    // Single-slot toast: immediately replaces any active toast so notifications never stack or queue up
+    set({ toasts: [newToast] });
+    activeToastTimer = setTimeout(() => {
+      activeToastTimer = null;
       get().removeToast(id);
-    }, 3500);
+    }, 2200);
   },
 
   removeToast: (id: string) => {

@@ -389,28 +389,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   return (
     <AnimatePresence>
       {isOpen && (
-      <div
+      <motion.div
+        key="settings-modal-root"
         data-testid="settings-modal"
+        initial={{ opacity: 1 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 1 }}
         className="fixed inset-0 z-70 select-none flex items-end md:items-center justify-center p-0 md:p-6"
         dir={dir}
       >
-        {/* Clean High-Contrast Scrim with live GPU opacity tracking during swipe-down */}
+        {/* Clean High-Contrast Scrim: enter/exit opacity decoupled from live swipe-down fade */}
         <motion.div
           variants={BACKDROP_VARIANTS}
           initial="hidden"
           animate="visible"
           exit="exit"
-          style={{ opacity: settingsBackdropOpacity }}
           onClick={onClose}
-          className="fixed inset-0 bg-black/75 cursor-pointer"
-        />
+          className="fixed inset-0 cursor-pointer"
+        >
+          <motion.div
+            style={{ opacity: settingsBackdropOpacity }}
+            className="w-full h-full bg-black/75"
+          />
+        </motion.div>
 
-        {/* Cinematic 1:1 Apple Spring Bottom Sheet on Mobile / Centered Dialog on Desktop */}
+        {/* Outer Apple Spring Enter/Exit Shell (Pure GPU translateY — never fights live drag motion values) */}
         <motion.div
-          initial={{ y: '100%', scale: 0.96, opacity: 0.94 }}
-          animate={{ y: 0, scale: 1, opacity: 1 }}
-          exit={{ y: '100%', scale: 0.95, opacity: 0.9 }}
+          initial={{ y: '100%' }}
+          animate={{ y: 0 }}
+          exit={{ y: '100%' }}
           transition={APPLE_SPRING_SHEET}
+          className="relative z-10 w-full max-w-2xl will-change-transform"
+        >
+        {/* Inner 1:1 Interactive Swipe-Down Gesture Surface */}
+        <motion.div
           drag="y"
           dragControls={dragControls}
           dragListener={false}
@@ -431,7 +443,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
             borderTopRightRadius: settingsDragRadius,
             transformOrigin: 'center bottom',
           }}
-          className="ios-liquid-sheet md:bg-[#121212] relative z-10 w-full max-w-2xl max-h-[90dvh] border-t md:border border-white/[0.12] rounded-t-[32px] md:rounded-2xl shadow-2xl flex flex-col overflow-hidden will-change-transform"
+          className="ios-liquid-sheet md:bg-[#121216] relative w-full max-h-[90dvh] border-t md:border border-white/[0.11] rounded-t-[32px] md:rounded-2xl shadow-2xl flex flex-col overflow-hidden will-change-transform"
         >
           {/* Mobile Drag Handle + Draggable Header */}
           <div
@@ -968,7 +980,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
             </AnimatePresence>
           </div>
         </motion.div>
-      </div>
+        </motion.div>
+      </motion.div>
       )}
     </AnimatePresence>
   );

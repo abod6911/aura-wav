@@ -89,7 +89,14 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
   const content = (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-80 flex items-end justify-center select-none" dir={dir}>
+        <motion.div
+          key="track-action-sheet-root"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 1 }}
+          className="fixed inset-0 z-80 flex items-end justify-center select-none"
+          dir={dir}
+        >
           {/* Clean High-Contrast Scrim (Zero stacked backdrop-blur for 120fps Android sheet animation) */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -453,7 +460,7 @@ export const TrackActionSheet: React.FC<TrackActionSheetProps> = ({
               {isRTL ? 'إلغاء' : 'Cancel'}
             </button>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );

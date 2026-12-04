@@ -178,24 +178,28 @@ export const PlaylistsView: React.FC = () => {
           <div className="flex items-center gap-2">
             {playlistTracks.length > 0 && (
               <>
-                <button
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
                   onClick={() => {
                     triggerHaptic('light');
                     handlePlayAll();
                   }}
-                  className="h-11 px-5 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-black/40 active:scale-[0.96] transition-transform duration-75 cursor-pointer"
+                  className="h-11 px-6 rounded-full bg-white hover:bg-zinc-100 text-[#09090B] font-bold text-xs sm:text-sm flex items-center gap-2 shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition-colors cursor-pointer"
                 >
-                  <Play className="w-4 h-4 fill-black text-black" />
+                  <Play className="w-4 h-4 fill-[#09090B] text-[#09090B]" />
                   <span>{isRTL ? 'تشغيل الكل' : 'Play All'}</span>
-                </button>
-                <button
+                </motion.button>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
                   onClick={handleShufflePlay}
-                  className="h-11 px-4 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-white font-bold text-xs sm:text-sm flex items-center gap-2 active:scale-[0.93] transition-transform duration-75 cursor-pointer"
+                  className="h-11 px-5 rounded-full bg-[#1C1C22] hover:bg-[#26262E] border border-white/[0.09] text-white font-semibold text-xs sm:text-sm flex items-center gap-2 transition-colors cursor-pointer"
                   title={isRTL ? 'تشغيل عشوائي' : 'Shuffle Play'}
                 >
-                  <Shuffle className="w-4 h-4" />
+                  <Shuffle className="w-4 h-4 text-zinc-200" />
                   <span className="hidden sm:inline">{isRTL ? 'عشوائي' : 'Shuffle'}</span>
-                </button>
+                </motion.button>
               </>
             )}
             <button

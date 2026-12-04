@@ -8,6 +8,7 @@ import { classifyTrackVibe, getVibeLabel } from '../utils/mixEngine';
 import { SmartSaveButton } from './common/SmartSaveButton';
 import { PlayingEqualizer } from './common/PlayingEqualizer';
 import { LUXURY_SPRING, SPRING_GLIDE, TAB_TRANSITION_VARIANTS } from '../utils/motion';
+import { formatTime } from '../utils/formatters';
 import { ListPlus } from 'lucide-react';
 
 export const RightSidebar: React.FC = () => {
@@ -436,12 +437,14 @@ export const RightSidebar: React.FC = () => {
                     <bdi dir="auto">{currentTrack.album || (isRTL ? 'ألبوم فردي' : 'Single')}</bdi>
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-zinc-400">
-                  <span className="font-medium">{isRTL ? 'جودة الصوت' : 'Quality'}</span>
-                  <span className="text-zinc-400 text-xs font-normal">
-                    Lossless ALAC 24-Bit
-                  </span>
-                </div>
+                {currentTrack.duration > 0 && (
+                  <div className="flex items-center justify-between text-zinc-400">
+                    <span className="font-medium">{isRTL ? 'المدة' : 'Duration'}</span>
+                    <span className="text-zinc-300 text-xs font-mono tabular-nums">
+                      {formatTime(currentTrack.duration)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-white/65">
                   <span className="font-medium">{isRTL ? 'المصدر' : 'Source'}</span>
                   <span className="text-white/90 font-bold">

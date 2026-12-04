@@ -203,35 +203,40 @@ export const AlbumView: React.FC = () => {
       </div>
 
       {/* Action Row */}
-      <div className="flex items-center gap-4 px-4 sm:px-6 md:px-8 py-5">
+      <div className="flex items-center gap-3 px-4 sm:px-6 md:px-8 py-5 flex-wrap">
         {/* Play Button */}
         <motion.button
           type="button"
-          whileHover={{ scale: 1.06 }}
-          whileTap={{ scale: 0.92 }}
+          whileHover={{ scale: 1.03 }}
+          whileTap={{ scale: 0.95 }}
           transition={LUXURY_SPRING}
           onClick={handlePlayAlbum}
-          className="w-13 h-13 rounded-full bg-[#1DB954] hover:bg-[#1ed760] transition-colors flex items-center justify-center text-black shadow-lg shadow-black/40 cursor-pointer"
+          className="h-12 px-7 rounded-full bg-white hover:bg-zinc-100 text-[#09090B] font-bold text-sm transition-colors flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(0,0,0,0.42)] cursor-pointer"
           title={isCurrentAlbumPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
           aria-label={isCurrentAlbumPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
         >
           {isCurrentAlbumPlaying ? (
-            <Pause className="w-6 h-6 fill-black text-black" />
+            <Pause className="w-4.5 h-4.5 fill-[#09090B] text-[#09090B]" />
           ) : (
-            <Play className="w-6 h-6 fill-black text-black translate-x-0.5" />
+            <Play className="w-4.5 h-4.5 fill-[#09090B] text-[#09090B] translate-x-0.5" />
           )}
+          <span>{isCurrentAlbumPlaying ? (isRTL ? 'إيقاف' : 'Pause') : (isRTL ? 'تشغيل' : 'Play')}</span>
         </motion.button>
 
         {/* Shuffle Button */}
-        <button
+        <motion.button
           type="button"
+          whileHover={{ scale: 1.03 }}
+          whileTap={{ scale: 0.95 }}
+          transition={LUXURY_SPRING}
           onClick={handleShuffleAlbum}
-          className="p-3 rounded-full text-zinc-400 hover:text-white hover:bg-white/5 active:scale-95 transition-colors cursor-pointer"
+          className="h-12 px-5 rounded-full bg-[#1C1C22] hover:bg-[#26262E] border border-white/[0.09] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
           title="تشغيل عشوائي"
           aria-label="تشغيل عشوائي"
         >
-          <Shuffle className="w-6 h-6" />
-        </button>
+          <Shuffle className="w-4 h-4 text-zinc-200" />
+          <span>{isRTL ? 'عشوائي' : 'Shuffle'}</span>
+        </motion.button>
 
         {/* Download Album Button */}
         <button
