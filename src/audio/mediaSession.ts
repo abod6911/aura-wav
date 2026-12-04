@@ -1,7 +1,11 @@
 import { Track } from '../types';
 import { getOfflineArtworkUrl, getSynchronousOfflineArtworkUrl } from '../utils/offlineStorage';
 import {
+  getNativePlaybackTiming,
   initAndroidMediaBridge,
+  isNativeIOSMedia,
+  isNativeMobileMedia,
+  stopNativeMediaService,
   syncAndroidMediaMetadata,
   syncAndroidMediaPosition,
 } from './androidMediaBridge';
@@ -28,9 +32,76 @@ function buildArtworkObjects(url: string): MediaImage[] {
 }
 
 let activeCallbacks: MediaSessionCallbacks | null = null;
+let activeTrackId: string | null = null;
 let isHandlersBound = false;
+let isIOSWebViewMediaCleared = false;
 let lastPositionUpdate = 0;
 let lastReportedTime = 0;
+
+function resolveAbsoluteArtworkUrl(raw: string, fallbackIcon: string): string {
+  try {
+    if (
+      raw.startsWith('http://') ||
+      raw.startsWith('https://') ||
+      raw.startsWith('blob:') ||
+      raw.startsWith('data:image/')
+    ) {
+      return raw;
+    }
+    const resolvedRelative =
+      raw.startsWith('/') && import.meta.env.BASE_URL !== '/'
+        ? resolveBaseAssetUrl(raw)
+        : raw;
+    return new URL(resolvedRelative, window.location.href).href;
+  } catch {
+    return new URL(fallbackIcon, window.location.href).href;
+  }
+}
+
+async function blobUrlToDataUrl(blobUrl: string): Promise<string | null> {
+  try {
+    const res = await fetch(blobUrl);
+    const blob = await res.blob();
+    if (!blob || blob.size === 0 || blob.size > 1_500_000) return null;
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Prevent WKWebView's browser navigator.mediaSession from clobbering native Swift
+ * MPNowPlayingInfoCenter / MPRemoteCommandCenter (Dynamic Island & Lock Screen).
+ */
+function clearWebViewMediaSessionOnNativeIOS(): void {
+  if (isIOSWebViewMediaCleared || typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+    return;
+  }
+  isIOSWebViewMediaCleared = true;
+  const actionsToClear: MediaSessionAction[] = [
+    'play',
+    'pause',
+    'nexttrack',
+    'previoustrack',
+    'seekto',
+    'stop',
+    'seekbackward',
+    'seekforward',
+  ];
+  actionsToClear.forEach((action) => {
+    try {
+      navigator.mediaSession.setActionHandler(action, null);
+    } catch {}
+  });
+  try {
+    navigator.mediaSession.metadata = null;
+  } catch {}
+}
 
 /**
  * Register global MediaSession action handlers early so iOS WebKit and Android Chrome bind the playback notification.
@@ -39,11 +110,18 @@ export function initMediaSessionHandlers(callbacks: MediaSessionCallbacks): void
   activeCallbacks = callbacks;
   initAndroidMediaBridge(callbacks);
 
+  // On native iOS Capacitor builds, AuraNativeMediaPlugin.swift owns MPNowPlayingInfoCenter &
+  // MPRemoteCommandCenter exclusively; never bind competing WKWebView navigator.mediaSession handlers.
+  if (isNativeIOSMedia()) {
+    clearWebViewMediaSessionOnNativeIOS();
+    return;
+  }
+
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
     return;
   }
 
-  // Declare audio intent on iOS 16.4+
+  // Declare audio intent on iOS 16.4+ Safari/PWA
   if ('audioSession' in navigator) {
     try {
       (navigator as unknown as { audioSession: { type: string } }).audioSession.type = 'playback';
@@ -93,32 +171,30 @@ export function initMediaSessionHandlers(callbacks: MediaSessionCallbacks): void
 }
 
 /**
- * Native OS, Dynamic Island, Lock screen, and CarPlay/Android Auto MediaSession integration
+ * Native OS, Dynamic Island, Lock screen, Samsung Now Bar, and Bluetooth AVRCP MediaSession integration
  */
 export function updateMediaSession(
   track: Track | null,
   isPlaying: boolean,
   callbacks: MediaSessionCallbacks
 ): void {
-  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-    return;
-  }
-
   activeCallbacks = callbacks;
+  const nativeIOS = isNativeIOSMedia();
+  const hasWebMediaSession = typeof navigator !== 'undefined' && 'mediaSession' in navigator;
 
   if (!track) {
-    try {
-      navigator.mediaSession.playbackState = 'none';
-    } catch {}
+    activeTrackId = null;
+    stopNativeMediaService();
+    if (!nativeIOS && hasWebMediaSession) {
+      try {
+        navigator.mediaSession.playbackState = 'none';
+      } catch {}
+    }
     return;
   }
 
-  // Declare audio intent on iOS 16.4+
-  if ('audioSession' in navigator) {
-    try {
-      (navigator as unknown as { audioSession: { type: string } }).audioSession.type = 'playback';
-    } catch {}
-  }
+  const trackChanged = activeTrackId !== track.id;
+  activeTrackId = track.id;
 
   // 1. Sync Document Title
   if (typeof document !== 'undefined') {
@@ -126,29 +202,77 @@ export function updateMediaSession(
   }
 
   const fallbackIcon = resolveBaseAssetUrl('icons/icon-512.png');
-  let rawArtwork = track.artworkUrl || track.coverUrl || fallbackIcon;
+  let baseArtwork = track.artworkUrl || track.coverUrl || fallbackIcon;
+  if (baseArtwork.includes('.svg') || baseArtwork.startsWith('data:image/svg')) {
+    baseArtwork = fallbackIcon;
+  }
+  const resolvedBaseArtworkUrl = resolveAbsoluteArtworkUrl(baseArtwork, fallbackIcon);
+
   const syncOfflineArt = getSynchronousOfflineArtworkUrl(track.id);
-  if (syncOfflineArt) {
-    rawArtwork = syncOfflineArt;
-  } else if (rawArtwork.includes('.svg') || rawArtwork.startsWith('data:image/svg')) {
-    rawArtwork = fallbackIcon;
+  const fullArtworkUrl = syncOfflineArt
+    ? resolveAbsoluteArtworkUrl(syncOfflineArt, fallbackIcon)
+    : resolvedBaseArtworkUrl;
+
+  // Native Java/Swift cannot fetch WKWebView/WebView blob: ObjectURLs directly;
+  // prefer the absolute https/bundle/data URL immediately, and convert blob: to base64 data URI only when needed.
+  const nativeArtworkUrl = fullArtworkUrl.startsWith('blob:')
+    ? (resolvedBaseArtworkUrl.startsWith('blob:') ? resolveAbsoluteArtworkUrl(fallbackIcon, fallbackIcon) : resolvedBaseArtworkUrl)
+    : fullArtworkUrl;
+
+  const timing = getNativePlaybackTiming();
+  const effectiveDuration = track.duration && track.duration > 0 ? track.duration : timing.duration;
+  const effectiveTime = trackChanged ? 0 : timing.currentTime;
+
+  // 2. Sync Native Android (Foreground Service + Samsung Now Bar) / Native iOS (MPNowPlayingInfoCenter + Dynamic Island)
+  syncAndroidMediaMetadata({
+    title: track.title,
+    artist: track.artist,
+    album: track.album || 'AURA.WAV',
+    artworkUrl: nativeArtworkUrl,
+    duration: effectiveDuration,
+    currentTime: effectiveTime,
+    isPlaying,
+  });
+
+  // If a local imported track only has a blob: artwork URL on native mobile, convert to data:image/... off the critical path
+  if (isNativeMobileMedia() && resolvedBaseArtworkUrl.startsWith('blob:') && track.id) {
+    const capturedTrackId = track.id;
+    blobUrlToDataUrl(resolvedBaseArtworkUrl).then((dataUrl) => {
+      if (dataUrl && activeTrackId === capturedTrackId) {
+        const latestTiming = getNativePlaybackTiming();
+        syncAndroidMediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: track.album || 'AURA.WAV',
+          artworkUrl: dataUrl,
+          duration: effectiveDuration || latestTiming.duration,
+          currentTime: latestTiming.currentTime,
+          isPlaying,
+        });
+      }
+    }).catch(() => {});
   }
 
-  let fullArtworkUrl: string;
-  try {
-    if (rawArtwork.startsWith('http://') || rawArtwork.startsWith('https://') || rawArtwork.startsWith('blob:')) {
-      fullArtworkUrl = rawArtwork;
-    } else {
-      const resolvedRelative = rawArtwork.startsWith('/') && import.meta.env.BASE_URL !== '/'
-        ? resolveBaseAssetUrl(rawArtwork)
-        : rawArtwork;
-      fullArtworkUrl = new URL(resolvedRelative, window.location.href).href;
-    }
-  } catch {
-    fullArtworkUrl = new URL(fallbackIcon, window.location.href).href;
+  // 3. On native iOS Capacitor builds, do NOT write to WKWebView's navigator.mediaSession
+  // so Swift AuraNativeMediaPlugin exclusively owns MPNowPlayingInfoCenter & Dynamic Island.
+  if (nativeIOS) {
+    initMediaSessionHandlers(callbacks);
+    return;
   }
 
-  // 2. Set Immediate Metadata with Absolute URLs
+  if (!hasWebMediaSession) {
+    initMediaSessionHandlers(callbacks);
+    return;
+  }
+
+  // Declare audio intent on iOS 16.4+ Safari/PWA
+  if ('audioSession' in navigator) {
+    try {
+      (navigator as unknown as { audioSession: { type: string } }).audioSession.type = 'playback';
+    } catch {}
+  }
+
+  // 4. Set Web MediaSession Metadata with Absolute URLs
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
@@ -161,11 +285,10 @@ export function updateMediaSession(
   }
 
   // Check for stored offline artwork in Dexie to guarantee lock screen display in airplane mode
-  // Assign a fresh MediaMetadata instance so WebKit/Chrome actually refreshes the lock screen artwork
   if (!syncOfflineArt && track.id) {
     const capturedTrackId = track.id;
     getOfflineArtworkUrl(capturedTrackId).then((localUrl) => {
-      if (localUrl && navigator.mediaSession.metadata?.title === track.title) {
+      if (localUrl && activeTrackId === capturedTrackId && navigator.mediaSession.metadata?.title === track.title) {
         try {
           navigator.mediaSession.metadata = new MediaMetadata({
             title: track.title,
@@ -184,23 +307,12 @@ export function updateMediaSession(
     console.warn('[MediaSession] PlaybackState error:', err);
   }
 
-  // 3. Sync with Native Android MediaSession / Foreground Service (Bluetooth AVRCP + Lock Screen)
-  syncAndroidMediaMetadata({
-    title: track.title,
-    artist: track.artist,
-    album: track.album || 'AURA.WAV',
-    artworkUrl: fullArtworkUrl,
-    duration: track.duration || 0,
-    currentTime: 0,
-    isPlaying,
-  });
-
-  // 4. Ensure action handlers are bound to active window
+  // 5. Ensure action handlers are bound to active window
   initMediaSessionHandlers(callbacks);
 }
 
 /**
- * Synchronize Lock-Screen & Dynamic Island Position State
+ * Synchronize Lock-Screen, Samsung Now Bar & Dynamic Island Position State
  */
 export function updateMediaSessionPosition(
   duration: number,
@@ -208,18 +320,10 @@ export function updateMediaSessionPosition(
   playbackRate = 1,
   force = false
 ): void {
-  if (
-    typeof navigator === 'undefined' ||
-    !('mediaSession' in navigator) ||
-    !('setPositionState' in navigator.mediaSession)
-  ) {
-    return;
-  }
-
   const now = Date.now();
   const timeJump = Math.abs(currentTime - lastReportedTime) > 2;
 
-  // Throttle to avoid flooding WebKit/mediaremoted IPC on iOS unless forced (seek / track switch / pause)
+  // Throttle to avoid flooding IPC unless forced (seek / track switch / play / pause)
   if (!force && !timeJump && now - lastPositionUpdate < 1000) {
     return;
   }
@@ -227,6 +331,19 @@ export function updateMediaSessionPosition(
   lastReportedTime = currentTime;
 
   syncAndroidMediaPosition(duration, currentTime, playbackRate > 0, force);
+
+  // Native iOS Capacitor uses Swift MPNowPlayingInfoCenter exclusively
+  if (isNativeIOSMedia()) {
+    return;
+  }
+
+  if (
+    typeof navigator === 'undefined' ||
+    !('mediaSession' in navigator) ||
+    !('setPositionState' in navigator.mediaSession)
+  ) {
+    return;
+  }
 
   if (isFinite(duration) && duration > 0 && isFinite(currentTime) && currentTime >= 0) {
     try {

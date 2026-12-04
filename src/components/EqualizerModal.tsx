@@ -19,6 +19,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
 import { useTranslation } from '../i18n/useTranslation';
+import { APPLE_SPRING_SHEET, BACKDROP_VARIANTS } from '../utils/motion';
 
 interface PrecisionSliderProps {
   value: number;
@@ -1015,18 +1016,19 @@ export const EqualizerPanel: React.FC<{ embedded?: boolean; manualOnly?: boolean
     <AnimatePresence>
       <div data-testid="equalizer-modal" className="fixed inset-0 z-70 select-none flex items-end md:items-center justify-center p-0 md:p-6">
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          variants={BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onClick={() => setEqualizerOpen(false)}
-          className="fixed inset-0 bg-black/75 backdrop-blur-md cursor-pointer"
+          className="fixed inset-0 bg-black/72 cursor-pointer"
         />
         <motion.div
           initial={{ opacity: 0, y: 40 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 40 }}
-          transition={{ type: 'spring', stiffness: 350, damping: 30 }}
-          className="relative w-full max-w-4xl max-h-[88dvh] md:max-h-[90vh] bg-[#101013]/[0.98] border-t md:border border-white/[0.08] rounded-t-3xl md:rounded-2xl shadow-2xl backdrop-blur-3xl p-4 sm:p-7 flex flex-col gap-4 sm:gap-5 overflow-y-auto z-10 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] md:pb-7"
+          transition={APPLE_SPRING_SHEET}
+          className="ios-liquid-sheet relative w-full max-w-4xl max-h-[88dvh] md:max-h-[90vh] border-t md:border border-white/[0.12] rounded-t-3xl md:rounded-2xl p-4 sm:p-7 flex flex-col gap-4 sm:gap-5 overflow-y-auto z-10 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] md:pb-7"
         >
           {innerContent}
         </motion.div>

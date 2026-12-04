@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
+import { APPLE_SPRING_SHEET } from '../../utils/motion';
 import {
   Share2,
   Users,
@@ -226,7 +227,7 @@ export const CollaborativePlaylistModal: React.FC = () => {
       aria-modal="true"
       aria-label={t.collaboratePlaylist}
       dir={dir}
-      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xl select-none"
+      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/72 select-none"
     >
       <div onClick={() => setCollabPlaylistOpen(false)} className="absolute inset-0 -z-10" />
 
@@ -234,8 +235,8 @@ export const CollaborativePlaylistModal: React.FC = () => {
         initial={{ opacity: 0, y: 36, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 36, scale: 0.96 }}
-        transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-        className="w-full sm:max-w-lg bg-[#0a0a12]/95 border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden backdrop-blur-2xl"
+        transition={APPLE_SPRING_SHEET}
+        className="ios-liquid-sheet w-full sm:max-w-lg border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 relative overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-white/[0.08]">

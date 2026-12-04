@@ -4,7 +4,7 @@ import { usePlayerStore } from '../store/usePlayerStore';
 import { pickLocalDirectory, processAudioFiles, ScanProgress } from '../services/fileScanner';
 import { FolderOpen, UploadCloud, CheckCircle2, AlertCircle, X, FileAudio } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { LUXURY_SPRING } from '../utils/motion';
+import { APPLE_SPRING_SHEET, BACKDROP_VARIANTS, LUXURY_SPRING } from '../utils/motion';
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -121,13 +121,23 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
 
   return (
     <div className="fixed inset-0 z-70 select-none">
-      {/* Backdrop */}
-      <div
+      {/* Backdrop (zero stacked backdrop-blur for 120fps Android sheet transitions) */}
+      <motion.div
+        variants={BACKDROP_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
         onClick={onClose}
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm cursor-pointer"
+        className="fixed inset-0 bg-black/72 cursor-pointer"
       />
 
-      <div className="fixed bottom-0 inset-x-0 z-70 max-h-[85dvh] sm:max-w-lg sm:mx-auto bg-[#101018] border-t sm:border border-white/10 rounded-t-[32px] sm:rounded-3xl p-5 sm:p-8 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] sm:pb-8 shadow-2xl space-y-5 sm:space-y-6 overflow-y-auto">
+      <motion.div
+        initial={{ y: '100%' }}
+        animate={{ y: 0 }}
+        exit={{ y: '100%' }}
+        transition={APPLE_SPRING_SHEET}
+        className="ios-liquid-sheet fixed bottom-0 inset-x-0 z-70 max-h-[85dvh] sm:max-w-lg sm:mx-auto border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-8 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] sm:pb-8 space-y-5 sm:space-y-6 overflow-y-auto"
+      >
         {/* iOS Top Drag Pill */}
         <div
           onClick={onClose}
@@ -298,7 +308,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({ isOpen, onClose }) => 
             </motion.button>
           </div>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 };

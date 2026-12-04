@@ -16,6 +16,15 @@ public class AuraNativeMediaPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     private let artworkCache = NSCache<NSString, MPMediaItemArtwork>()
+    private lazy var artworkSession: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 12
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        return URLSession(configuration: config)
+    }()
+    private var activeArtworkTask: URLSessionDataTask?
     private var currentTitle: String = "AURA.WAV"
     private var currentArtist: String = "AURA.WAV"
     private var currentAlbum: String = "AURA.WAV"
@@ -28,10 +37,15 @@ public class AuraNativeMediaPlugin: CAPPlugin, CAPBridgedPlugin {
 
     public override func load() {
         super.load()
-        artworkCache.countLimit = 24
+        artworkCache.countLimit = 32
         configureAudioSession()
         registerRemoteCommands()
         registerAudioNotifications()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        activeArtworkTask?.cancel()
     }
 
     private func configureAudioSession() {
@@ -70,8 +84,11 @@ public class AuraNativeMediaPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         // Automatically pause when AirPods, Bluetooth, or wired headphones disconnect
-        if reason == .oldDeviceUnavailable && currentIsPlaying {
-            DispatchQueue.main.async {
+        if reason == .oldDeviceUnavailable {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.currentIsPlaying else { return }
+                self.currentIsPlaying = false
+                self.applyNowPlayingInfoOnMain()
                 self.notifyListeners("mediaAction", data: ["action": "pause"])
             }
         }
@@ -84,7 +101,10 @@ public class AuraNativeMediaPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         if type == .began {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.currentIsPlaying = false
+                self.applyNowPlayingInfoOnMain()
                 self.notifyListeners("mediaAction", data: ["action": "pause"])
             }
         } else if type == .ended {
@@ -92,8 +112,8 @@ public class AuraNativeMediaPlugin: CAPPlugin, CAPBridgedPlugin {
             if let optionsValue = userInfo[AVAudioSessionInterruptionOptionKey] as? UInt {
                 let options = AVAudioSession.InterruptionOptions(rawValue: optionsValue)
                 if options.contains(.shouldResume) {
-                    DispatchQueue.main.async {
-                        self.notifyListeners("mediaAction", data: ["action": "play"])
+                    DispatchQueue.main.async { [weak self] in
+                        self?.notifyListeners("mediaAction", data: ["action": "play"])
                     }
                 }
             }
@@ -106,156 +126,293 @@ public class AuraNativeMediaPlugin: CAPPlugin, CAPBridgedPlugin {
 
         let commandCenter = MPRemoteCommandCenter.shared()
 
+        // Ensure Dynamic Island & Lock Screen always show Previous/Next Track rather than +/-10s skip
+        commandCenter.skipForwardCommand.isEnabled = false
+        commandCenter.skipBackwardCommand.isEnabled = false
+
         commandCenter.playCommand.isEnabled = true
         commandCenter.playCommand.addTarget { [weak self] _ in
-            self?.configureAudioSession()
-            self?.notifyListeners("mediaAction", data: ["action": "play"])
+            guard let self = self else { return .commandFailed }
+            self.configureAudioSession()
+            DispatchQueue.main.async {
+                self.notifyListeners("mediaAction", data: ["action": "play"])
+            }
             return .success
         }
 
         commandCenter.pauseCommand.isEnabled = true
         commandCenter.pauseCommand.addTarget { [weak self] _ in
-            self?.notifyListeners("mediaAction", data: ["action": "pause"])
+            guard let self = self else { return .commandFailed }
+            DispatchQueue.main.async {
+                self.currentIsPlaying = false
+                self.applyNowPlayingInfoOnMain()
+                self.notifyListeners("mediaAction", data: ["action": "pause"])
+            }
             return .success
         }
 
         commandCenter.togglePlayPauseCommand.isEnabled = true
         commandCenter.togglePlayPauseCommand.addTarget { [weak self] _ in
             guard let self = self else { return .commandFailed }
-            self.notifyListeners("mediaAction", data: ["action": self.currentIsPlaying ? "pause" : "play"])
+            DispatchQueue.main.async {
+                let nextAction = self.currentIsPlaying ? "pause" : "play"
+                if self.currentIsPlaying {
+                    self.currentIsPlaying = false
+                    self.applyNowPlayingInfoOnMain()
+                }
+                self.notifyListeners("mediaAction", data: ["action": nextAction])
+            }
             return .success
         }
 
         commandCenter.nextTrackCommand.isEnabled = true
         commandCenter.nextTrackCommand.addTarget { [weak self] _ in
-            self?.notifyListeners("mediaAction", data: ["action": "next"])
+            DispatchQueue.main.async {
+                self?.notifyListeners("mediaAction", data: ["action": "next"])
+            }
             return .success
         }
 
         commandCenter.previousTrackCommand.isEnabled = true
         commandCenter.previousTrackCommand.addTarget { [weak self] _ in
-            self?.notifyListeners("mediaAction", data: ["action": "previous"])
+            DispatchQueue.main.async {
+                self?.notifyListeners("mediaAction", data: ["action": "previous"])
+            }
             return .success
         }
 
         commandCenter.changePlaybackPositionCommand.isEnabled = true
         commandCenter.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else {
+            guard let self = self,
+                  let posEvent = event as? MPChangePlaybackPositionCommandEvent else {
                 return .commandFailed
             }
-            self?.notifyListeners("mediaAction", data: [
-                "action": "seekto",
-                "seekTime": posEvent.positionTime
-            ])
+            let targetPos = max(0, posEvent.positionTime)
+            DispatchQueue.main.async {
+                self.currentTime = targetPos
+                self.applyNowPlayingInfoOnMain()
+                self.notifyListeners("mediaAction", data: [
+                    "action": "seekto",
+                    "seekTime": targetPos
+                ])
+            }
             return .success
         }
     }
 
-    private func applyNowPlayingInfo() {
-        DispatchQueue.main.async {
-            var info: [String: Any] = [
-                MPMediaItemPropertyTitle: self.currentTitle,
-                MPMediaItemPropertyArtist: self.currentArtist,
-                MPMediaItemPropertyAlbumTitle: self.currentAlbum,
-                MPMediaItemPropertyPlaybackDuration: max(0, self.currentDuration),
-                MPNowPlayingInfoPropertyElapsedPlaybackTime: max(0, self.currentTime),
-                MPNowPlayingInfoPropertyPlaybackRate: self.currentIsPlaying ? 1.0 : 0.0,
-                MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
-            ]
-            if let art = self.currentArtwork {
-                info[MPMediaItemPropertyArtwork] = art
-            }
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-            if #available(iOS 13.0, *) {
-                MPNowPlayingInfoCenter.default().playbackState = self.currentIsPlaying ? .playing : .paused
-            }
+    private func applyNowPlayingInfoOnMain() {
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: currentTitle,
+            MPMediaItemPropertyArtist: currentArtist,
+            MPMediaItemPropertyAlbumTitle: currentAlbum,
+            MPMediaItemPropertyPlaybackDuration: max(0, currentDuration),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: max(0, currentTime),
+            MPNowPlayingInfoPropertyPlaybackRate: currentIsPlaying ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
+        ]
+        if let art = currentArtwork {
+            info[MPMediaItemPropertyArtwork] = art
+        }
+        let center = MPNowPlayingInfoCenter.default()
+        center.nowPlayingInfo = info
+        if #available(iOS 13.0, *) {
+            center.playbackState = currentIsPlaying ? .playing : .paused
         }
     }
 
-    private func loadArtworkAsync(urlString: String) {
+    private func applyDecodedArtwork(_ image: UIImage?, for urlString: String) {
+        let resolvedImage = image ?? UIImage(named: "AppIcon")
+        guard let finalImage = resolvedImage else { return }
+        let artwork = MPMediaItemArtwork(boundsSize: finalImage.size) { _ in finalImage }
+        if image != nil {
+            artworkCache.setObject(artwork, forKey: urlString as NSString)
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.currentArtworkUrl == urlString else { return }
+            self.currentArtwork = artwork
+            self.applyNowPlayingInfoOnMain()
+        }
+    }
+
+    private func resolveLocalBundleAssetPath(for urlString: String) -> String? {
+        let prefixes = [
+            "https://localhost/",
+            "http://localhost/",
+            "capacitor://localhost/",
+            "aura.wav://localhost/",
+            "./",
+            "/"
+        ]
+        var relative: String?
+        for prefix in prefixes {
+            if urlString.lowercased().hasPrefix(prefix) {
+                relative = String(urlString.dropFirst(prefix.count))
+                break
+            }
+        }
+        guard var rel = relative else { return nil }
+        if let queryIdx = rel.firstIndex(of: "?") {
+            rel = String(rel[..<queryIdx])
+        }
+        guard let decoded = rel.removingPercentEncoding,
+              !decoded.isEmpty,
+              !decoded.contains("..") else {
+            return nil
+        }
+        return Bundle.main.path(forResource: decoded, ofType: nil, inDirectory: "public")
+    }
+
+    private func loadArtworkAsyncOnMain(urlString: String) {
+        activeArtworkTask?.cancel()
+        activeArtworkTask = nil
+
         if let cached = artworkCache.object(forKey: urlString as NSString) {
             currentArtwork = cached
-            applyNowPlayingInfo()
+            applyNowPlayingInfoOnMain()
             return
         }
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else { return }
-            var loadedImage: UIImage?
-
-            if urlString.hasPrefix("https://localhost/") || urlString.hasPrefix("./") || urlString.hasPrefix("/") {
-                var rel = urlString
-                    .replacingOccurrences(of: "https://localhost/", with: "")
-                if rel.hasPrefix("./") { rel.removeFirst(2) }
-                if rel.hasPrefix("/") { rel.removeFirst(1) }
-                if let decoded = rel.removingPercentEncoding, !decoded.contains("..") {
-                    if let assetPath = Bundle.main.path(forResource: decoded, ofType: nil, inDirectory: "public") {
-                        loadedImage = UIImage(contentsOfFile: assetPath)
+        // 1. Embedded data:image/...;base64,... URLs decoded off the main thread
+        if urlString.hasPrefix("data:image/") {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self = self else { return }
+                var decodedImage: UIImage?
+                if let commaIdx = urlString.firstIndex(of: ",") {
+                    let base64Part = String(urlString[urlString.index(after: commaIdx)...])
+                    if let data = Data(base64Encoded: base64Part, options: .ignoreUnknownCharacters) {
+                        decodedImage = UIImage(data: data)
                     }
                 }
-            } else if urlString.hasPrefix("https://"), let url = URL(string: urlString) {
-                if let data = try? Data(contentsOf: url) {
-                    loadedImage = UIImage(data: data)
+                self.applyDecodedArtwork(decodedImage, for: urlString)
+            }
+            return
+        }
+
+        // 2. Bundled Capacitor web assets decoded off the main thread
+        if let localPath = resolveLocalBundleAssetPath(for: urlString) {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self = self else { return }
+                let loaded = UIImage(contentsOfFile: localPath)
+                self.applyDecodedArtwork(loaded, for: urlString)
+            }
+            return
+        }
+
+        // 3. Remote HTTPS/HTTP URLs fetched asynchronously with bounded timeout via URLSession
+        if (urlString.hasPrefix("https://") || urlString.hasPrefix("http://")),
+           let url = URL(string: urlString) {
+            let task = artworkSession.dataTask(with: url) { [weak self] data, response, error in
+                guard let self = self else { return }
+                if let nsErr = error as NSError?, nsErr.code == NSURLErrorCancelled {
+                    return
                 }
+                var loaded: UIImage?
+                if let http = response as? HTTPURLResponse,
+                   (200...299).contains(http.statusCode),
+                   let imgData = data {
+                    loaded = UIImage(data: imgData)
+                }
+                self.applyDecodedArtwork(loaded, for: urlString)
             }
+            activeArtworkTask = task
+            task.resume()
+            return
+        }
 
-            if loadedImage == nil {
-                loadedImage = UIImage(named: "AppIcon")
-            }
-
-            guard let image = loadedImage else { return }
-            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-            self.artworkCache.setObject(artwork, forKey: urlString as NSString)
-
-            if self.currentArtworkUrl == urlString {
-                self.currentArtwork = artwork
-                self.applyNowPlayingInfo()
-            }
+        // 4. Fallback to bundled AppIcon off the main thread
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.applyDecodedArtwork(nil, for: urlString)
         }
     }
 
     @objc func updatePlaybackState(_ call: CAPPluginCall) {
-        currentTitle = call.getString("title") ?? currentTitle
-        currentArtist = call.getString("artist") ?? currentArtist
-        currentAlbum = call.getString("album") ?? "AURA.WAV"
-        currentDuration = call.getDouble("duration") ?? currentDuration
-        currentTime = call.getDouble("currentTime") ?? currentTime
-        currentIsPlaying = call.getBool("isPlaying") ?? false
+        let title = call.getString("title")
+        let artist = call.getString("artist")
+        let album = call.getString("album")
+        let duration = call.getDouble("duration")
+        let currentTime = call.getDouble("currentTime")
+        let isPlaying = call.getBool("isPlaying") ?? false
+        let artUrl = call.getString("artworkUrl") ?? ""
 
-        if currentIsPlaying {
+        if isPlaying {
             configureAudioSession()
         }
 
-        let artUrl = call.getString("artworkUrl") ?? ""
-        let artChanged = artUrl != currentArtworkUrl
-        if artChanged {
-            currentArtworkUrl = artUrl
-            currentArtwork = nil
-        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if let title = title, !title.isEmpty { self.currentTitle = title }
+            if let artist = artist, !artist.isEmpty { self.currentArtist = artist }
+            if let album = album, !album.isEmpty {
+                self.currentAlbum = album
+            } else {
+                self.currentAlbum = "AURA.WAV"
+            }
+            if let duration = duration, duration > 0 {
+                self.currentDuration = duration
+            }
+            if let currentTime = currentTime, currentTime >= 0 {
+                self.currentTime = currentTime
+            }
+            self.currentIsPlaying = isPlaying
 
-        applyNowPlayingInfo()
+            let artChanged = artUrl != self.currentArtworkUrl
+            if artChanged {
+                self.currentArtworkUrl = artUrl
+                if artUrl.isEmpty {
+                    self.activeArtworkTask?.cancel()
+                    self.activeArtworkTask = nil
+                    self.currentArtwork = nil
+                } else if let cached = self.artworkCache.object(forKey: artUrl as NSString) {
+                    // Immediate cached swap prevents Dynamic Island / Lock Screen cover flicker
+                    self.currentArtwork = cached
+                } else {
+                    self.currentArtwork = nil
+                }
+            }
 
-        if artChanged && !artUrl.isEmpty {
-            loadArtworkAsync(urlString: artUrl)
+            self.applyNowPlayingInfoOnMain()
+
+            if artChanged && !artUrl.isEmpty && self.currentArtwork == nil {
+                self.loadArtworkAsyncOnMain(urlString: artUrl)
+            }
         }
 
         call.resolve()
     }
 
     @objc func setPlaybackPosition(_ call: CAPPluginCall) {
-        currentDuration = call.getDouble("duration") ?? currentDuration
-        currentTime = call.getDouble("currentTime") ?? currentTime
-        currentIsPlaying = call.getBool("isPlaying") ?? currentIsPlaying
-        applyNowPlayingInfo()
+        let duration = call.getDouble("duration")
+        let currentTime = call.getDouble("currentTime")
+        let isPlaying = call.getBool("isPlaying")
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if let duration = duration, duration > 0 {
+                self.currentDuration = duration
+            }
+            if let currentTime = currentTime, currentTime >= 0 {
+                self.currentTime = currentTime
+            }
+            if let isPlaying = isPlaying {
+                self.currentIsPlaying = isPlaying
+            }
+            self.applyNowPlayingInfoOnMain()
+        }
+
         call.resolve()
     }
 
     @objc func stopService(_ call: CAPPluginCall) {
-        currentIsPlaying = false
-        DispatchQueue.main.async {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.currentIsPlaying = false
+            self.activeArtworkTask?.cancel()
+            self.activeArtworkTask = nil
+            let center = MPNowPlayingInfoCenter.default()
+            center.nowPlayingInfo = nil
             if #available(iOS 13.0, *) {
-                MPNowPlayingInfoCenter.default().playbackState = .stopped
+                center.playbackState = .stopped
             }
         }
         call.resolve()

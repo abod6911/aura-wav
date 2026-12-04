@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { APPLE_SPRING_SHEET, BACKDROP_VARIANTS } from '../../utils/motion';
 import { Track } from '../../types';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
@@ -74,11 +75,12 @@ export const QuickPlaylistPicker: React.FC<QuickPlaylistPickerProps> = ({
         >
           {/* Backdrop */}
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            variants={BACKDROP_VARIANTS}
+            initial="hidden"
+            animate="visible"
+            exit="exit"
             onClick={onClose}
-            className="fixed inset-0 bg-black/80 backdrop-blur-md z-0"
+            className="fixed inset-0 bg-black/72 z-0"
           />
 
           {/* Dialog Container */}
@@ -86,8 +88,8 @@ export const QuickPlaylistPicker: React.FC<QuickPlaylistPickerProps> = ({
             initial={{ y: '100%', opacity: 0.5 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-            className="relative z-10 w-full sm:max-w-md bg-[#181818] border border-white/10 rounded-t-[28px] sm:rounded-2xl shadow-2xl p-5 space-y-4 max-h-[85vh] flex flex-col pointer-events-auto"
+            transition={APPLE_SPRING_SHEET}
+            className="ios-liquid-sheet relative z-10 w-full sm:max-w-md border border-white/[0.14] rounded-t-[28px] sm:rounded-2xl p-5 space-y-4 max-h-[85vh] flex flex-col pointer-events-auto"
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-white/10">

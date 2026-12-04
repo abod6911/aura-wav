@@ -172,12 +172,13 @@ const SyncedLyricsModal: React.FC = () => {
       transition={{ duration: 0.25 }}
       className="fixed inset-0 z-60 bg-[#09090B] w-full h-full min-h-full flex flex-col select-none overflow-hidden"
     >
-      {/* Subtle Ambient Tint (Apple Music Style) */}
+      {/* Subtle Ambient Tint (GPU-friendly radial gradient, zero 50px full-viewport blur stall on Android) */}
       <div
-        className="absolute -top-[20%] -left-[15%] w-[75vw] h-[75vw] rounded-full filter blur-[140px] opacity-15 pointer-events-none transition-opacity duration-1000 ease-out"
-        style={{ backgroundColor: accentColor }}
+        className="absolute inset-0 -z-10 pointer-events-none transition-opacity duration-500"
+        style={{
+          backgroundImage: `radial-gradient(circle at 22% 16%, ${accentColor}26 0%, transparent 56%), linear-gradient(180deg, rgba(9, 9, 12, 0.72) 0%, rgba(7, 7, 10, 0.96) 100%)`,
+        }}
       />
-      <div className="absolute inset-0 -z-10 bg-black/45 backdrop-blur-[50px] pointer-events-none" />
 
       {/* Top Header Bar */}
       <div className="w-full px-4 sm:px-6 md:px-10 pt-[calc(env(safe-area-inset-top,0px)+12px)] pb-2.5 sm:pb-3.5 flex items-center justify-between border-b border-white/[0.08] z-20 shrink-0">
@@ -304,7 +305,7 @@ const SyncedLyricsModal: React.FC = () => {
       </div>
 
       {/* Mobile Floating Mini-Controls (Always locked at bottom) */}
-      <div className="w-full px-4 sm:px-6 md:px-10 pt-2 sm:pt-3 pb-[max(env(safe-area-inset-bottom,0px),14px)] border-t border-white/[0.08] bg-[#07070a]/95 backdrop-blur-2xl flex flex-col gap-1.5 z-20 shrink-0">
+      <div className="ios-liquid-sheet w-full px-4 sm:px-6 md:px-10 pt-2 sm:pt-3 pb-[max(env(safe-area-inset-bottom,0px),14px)] border-t border-white/[0.12] flex flex-col gap-1.5 z-20 shrink-0">
         <TimelineSlider
           duration={duration}
           onSeek={seek}

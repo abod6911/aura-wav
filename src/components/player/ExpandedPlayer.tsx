@@ -231,6 +231,7 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
   return (
     <div
       ref={containerRef}
+      data-expanded-inner-scroll="true"
       className={`w-full h-full max-h-full overflow-y-auto no-scrollbar select-none ${
         desktopMode ? 'px-5 py-4 space-y-3' : 'px-4 py-3 space-y-3.5'
       }`}
@@ -379,6 +380,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
 
   return (
     <div
+      data-expanded-inner-scroll="true"
       className="w-full h-full max-h-full overflow-y-auto px-3 py-3 space-y-4 no-scrollbar select-none"
       style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
     >
@@ -719,10 +721,15 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const dragScale = useTransform(dragY, [0, 340], [1, 0.88]);
   const dragRadius = useTransform(dragY, [0, 96], [0, 34]);
   const dragBackdropOpacity = useTransform(dragY, [0, 320], [1, 0.28]);
+  // Tactile 3D swipe-to-skip artwork tilt & opacity physics on mobile
+  const artworkDragX = useMotionValue(0);
+  const artworkRotate = useTransform(artworkDragX, [-160, 0, 160], [-6, 0, 6]);
+  const artworkOpacity = useTransform(artworkDragX, [-180, 0, 180], [0.74, 1, 0.74]);
   const bodyDragIntentRef = useRef<{
     startX: number;
     startY: number;
     decided: boolean;
+    innerScrollEl: HTMLElement | null;
   } | null>(null);
 
   const handleMobileStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -734,7 +741,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       return;
     }
     const scrollTop = scrollRef.current?.scrollTop ?? 0;
-    if (scrollTop > 2) {
+    const innerScrollEl = target?.closest<HTMLElement>('[data-expanded-inner-scroll="true"]') ?? null;
+    if (scrollTop > 2 || (innerScrollEl && innerScrollEl.scrollTop > 2)) {
       bodyDragIntentRef.current = null;
       return;
     }
@@ -742,12 +750,18 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       startX: e.clientX,
       startY: e.clientY,
       decided: false,
+      innerScrollEl,
     };
   };
 
   const handleMobileStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const intent = bodyDragIntentRef.current;
     if (!intent || intent.decided || isDesktop) return;
+    // Never fight an active horizontal track-skip drag on the artwork
+    if (Math.abs(artworkDragX.get()) > 4) {
+      intent.decided = true;
+      return;
+    }
     const dx = e.clientX - intent.startX;
     const dy = e.clientY - intent.startY;
     const absX = Math.abs(dx);
@@ -756,12 +770,13 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     if (absX < 7 && absY < 7) return;
 
     const scrollTop = scrollRef.current?.scrollTop ?? 0;
-    if (dy > 8 && absY > absX * 1.25 && scrollTop <= 2) {
-      // Confirmed downward swipe at top of sheet -> 1:1 finger tracking into MiniPlayer
+    const innerScrollTop = intent.innerScrollEl?.scrollTop ?? 0;
+    if (dy > 8 && absY > absX * 1.25 && scrollTop <= 2 && innerScrollTop <= 2) {
+      // Confirmed downward swipe at top of sheet (and top of inner lyrics/queue scroll) -> 1:1 finger tracking into MiniPlayer
       intent.decided = true;
       sheetDragControls.start(e);
     } else {
-      // Horizontal track-skip swipe or upward scroll into lyrics -> yield cleanly
+      // Horizontal track-skip swipe or upward scroll into lyrics/queue -> yield cleanly
       intent.decided = true;
     }
   };
@@ -769,11 +784,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const handleMobileStagePointerEnd = () => {
     bodyDragIntentRef.current = null;
   };
-
-  // Tactile 3D swipe-to-skip artwork tilt & opacity physics on mobile
-  const artworkDragX = useMotionValue(0);
-  const artworkRotate = useTransform(artworkDragX, [-160, 0, 160], [-6, 0, 6]);
-  const artworkOpacity = useTransform(artworkDragX, [-180, 0, 180], [0.74, 1, 0.74]);
 
   const handleScroll = () => {};
 
@@ -1427,6 +1437,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   <motion.div
                     data-testid="expanded-artwork-container"
                     drag="x"
+                    dragDirectionLock
                     dragConstraints={{ left: 0, right: 0 }}
                     dragElastic={0.45}
                     onDragEnd={(_, info) => {

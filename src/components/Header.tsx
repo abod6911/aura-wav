@@ -100,7 +100,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
       style={{
         paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)',
       }}
-      className={`select-none w-full min-w-0 px-4 sm:px-8 pb-2.5 sm:pb-3 shrink-0 z-30 transition-all duration-200 pointer-events-auto ${
+      className={`select-none w-full min-w-0 px-4 sm:px-8 pb-2.5 sm:pb-3 shrink-0 z-30 transition-[background-color,border-color] duration-200 pointer-events-auto ${
         isScrolled
           ? 'ios-header-glass'
           : 'bg-transparent border-b border-transparent'
@@ -132,7 +132,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
           )}
           <h1
             key={activeTab}
-            className={`font-extrabold text-white leading-tight truncate animate-view-enter transition-all duration-200 ${
+            className={`font-extrabold text-white leading-tight truncate animate-view-enter ${
               isScrolled ? 'text-[19px]' : 'text-[28px]'
             }`}
           >
@@ -278,7 +278,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
                 initial="hidden"
                 animate="visible"
                 exit="exit"
-                className="absolute top-11 end-0 w-64 max-w-[calc(100vw-24px)] bg-[#1c1c22]/[0.98] border border-white/[0.12] rounded-2xl p-2 shadow-[0_20px_50px_rgba(0,0,0,0.85)] backdrop-blur-2xl z-[90] text-xs text-zinc-200 origin-top-end"
+                className="ios-liquid-sheet absolute top-11 end-0 w-64 max-w-[calc(100vw-24px)] border border-white/[0.14] rounded-2xl p-2 shadow-[0_20px_50px_rgba(0,0,0,0.85)] z-[90] text-xs text-zinc-200 origin-top-end"
               >
                 <div className="px-3 py-2.5 border-b border-white/[0.08] mb-1.5 flex items-center gap-2.5">
                   <div className="w-9 h-9 rounded-full bg-[#24242b] border border-white/15 flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden">

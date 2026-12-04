@@ -2,6 +2,7 @@ import React from 'react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { Moon, X, Clock, Check, Volume2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { APPLE_SPRING_SHEET, BACKDROP_VARIANTS } from '../../utils/motion';
 
 export const SleepTimerModal: React.FC = () => {
   const isSleepTimerOpen = usePlayerStore((state) => state.isSleepTimerOpen);
@@ -32,18 +33,19 @@ export const SleepTimerModal: React.FC = () => {
       <div className="fixed inset-0 z-70 select-none">
         {/* Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          variants={BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onClick={() => setSleepTimerOpen(false)}
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm cursor-pointer"
+          className="fixed inset-0 bg-black/72 cursor-pointer"
         />
 
         <motion.div
           initial={{ opacity: 0, y: '100%' }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: '100%' }}
-          transition={{ type: 'spring', stiffness: 400, damping: 35, mass: 0.8 }}
+          transition={APPLE_SPRING_SHEET}
           drag="y"
           dragConstraints={{ top: 0 }}
           dragElastic={0.35}
@@ -52,7 +54,7 @@ export const SleepTimerModal: React.FC = () => {
               setSleepTimerOpen(false);
             }
           }}
-          className="fixed bottom-0 inset-x-0 z-70 max-h-[85dvh] sm:max-w-md sm:mx-auto bg-[#101018] border-t sm:border border-white/10 rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-6 shadow-2xl space-y-4 overflow-y-auto"
+          className="ios-liquid-sheet fixed bottom-0 inset-x-0 z-70 max-h-[85dvh] sm:max-w-md sm:mx-auto border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-6 space-y-4 overflow-y-auto"
         >
           {/* iOS Top Drag Pill */}
           <div onClick={() => setSleepTimerOpen(false)} className="w-10 h-1.5 bg-white/25 hover:bg-white/40 rounded-full mx-auto mt-0 mb-3 sm:hidden flex-shrink-0 cursor-pointer transition-colors" />

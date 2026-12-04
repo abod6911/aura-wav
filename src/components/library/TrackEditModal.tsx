@@ -4,6 +4,7 @@ import { searchOnlineArtworkCandidates, ArtworkCandidate } from '../../lib/metad
 import { X, Save, Upload, Search, Music, Disc, User, Tag, Calendar, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from '../../i18n/useTranslation';
+import { BACKDROP_VARIANTS, DIALOG_VARIANTS } from '../../utils/motion';
 
 export const TrackEditModal: React.FC = () => {
   const { isRTL, dir } = useTranslation();
@@ -104,20 +105,21 @@ export const TrackEditModal: React.FC = () => {
       <div className="fixed inset-0 z-80 flex items-center justify-center p-3 sm:p-4 select-none" dir={dir}>
         {/* Matte Backdrop */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          variants={BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onClick={() => setTrackEditOpen(false)}
-          className="absolute inset-0 bg-black/80 backdrop-blur-md"
+          className="absolute inset-0 bg-black/75"
         />
 
-        {/* Modal Window: Spotify Matte Charcoal Box */}
+        {/* Modal Window */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 12 }}
-          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="relative w-full max-w-2xl bg-[#181818] border border-white/[0.08] rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 text-white overflow-hidden z-10 max-h-[90dvh] flex flex-col"
+          variants={DIALOG_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="ios-liquid-sheet relative w-full max-w-2xl border border-white/[0.12] rounded-2xl p-5 sm:p-6 space-y-5 text-white overflow-hidden z-10 max-h-[90dvh] flex flex-col"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-white/[0.06] pb-3 shrink-0">

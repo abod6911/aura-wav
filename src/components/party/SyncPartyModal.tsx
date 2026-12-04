@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { APPLE_SPRING_SHEET } from '../../utils/motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { syncPartyService, SyncRoomState } from '../../services/syncPartyService';
@@ -179,7 +180,7 @@ export const SyncPartyModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label={t.syncParty}
-      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xl select-none animate-fadeIn"
+      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/72 select-none"
       dir={dir}
     >
       {/* Backdrop click dismiss */}
@@ -192,8 +193,8 @@ export const SyncPartyModal: React.FC = () => {
         initial={{ opacity: 0, y: 40, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 40, scale: 0.96 }}
-        transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-        className="w-full sm:max-w-lg bg-[#0a0a12]/95 border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 shadow-2xl relative overflow-hidden backdrop-blur-2xl pt-[max(1.25rem,env(safe-area-inset-top,1.25rem))] pb-[max(1.5rem,env(safe-area-inset-bottom,1.5rem))]"
+        transition={APPLE_SPRING_SHEET}
+        className="ios-liquid-sheet w-full sm:max-w-lg border-t sm:border border-white/[0.14] rounded-t-[32px] sm:rounded-3xl p-5 sm:p-6 relative overflow-hidden pt-[max(1.25rem,env(safe-area-inset-top,1.25rem))] pb-[max(1.5rem,env(safe-area-inset-bottom,1.5rem))]"
       >
         {/* Ambient Radial Accent Illumination */}
         <div className="absolute -top-20 -right-20 w-64 h-64 bg-[#1DB954]/10 rounded-full blur-3xl pointer-events-none -z-10" />

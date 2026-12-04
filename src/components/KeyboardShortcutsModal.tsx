@@ -2,6 +2,7 @@ import React from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { Keyboard, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { DIALOG_VARIANTS } from '../utils/motion';
 
 export const KeyboardShortcutsModal: React.FC = () => {
   const isShortcutsOpen = usePlayerStore((state) => state.isShortcutsOpen);
@@ -26,12 +27,13 @@ export const KeyboardShortcutsModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xl animate-fadeIn select-none">
+      <div className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/72 select-none">
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 15 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          className="relative w-full max-w-md apple-glass-card border border-white/[0.12] rounded-[28px] p-6 shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-6"
+          variants={DIALOG_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
+          className="ios-liquid-sheet relative w-full max-w-md border border-white/[0.14] rounded-[28px] p-6 space-y-6"
         >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">

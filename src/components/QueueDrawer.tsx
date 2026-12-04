@@ -4,6 +4,7 @@ import { useTranslation } from '../i18n/useTranslation';
 import { X, ListMusic, Trash2, ArrowUp, ArrowDown, Play, Disc3, ListPlus } from 'lucide-react';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { classifyTrackVibe, getVibeLabel } from '../utils/mixEngine';
+import { APPLE_SPRING_SHEET, BACKDROP_VARIANTS } from '../utils/motion';
 
 export const QueueDrawer: React.FC = () => {
   const dragControls = useDragControls();
@@ -46,13 +47,14 @@ export const QueueDrawer: React.FC = () => {
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-60 flex items-end sm:items-stretch sm:justify-end select-none">
-        {/* Backdrop */}
+        {/* Backdrop (zero stacked backdrop-blur for 120fps Android sheet transitions) */}
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          variants={BACKDROP_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onClick={() => setQueueOpen(false)}
-          className="fixed inset-0 bg-black/70 backdrop-blur-md"
+          className="fixed inset-0 bg-black/72"
         />
 
         {/* Apple Liquid Glass Bottom Sheet / Drawer */}
@@ -60,7 +62,7 @@ export const QueueDrawer: React.FC = () => {
           initial={{ y: '100%' }}
           animate={{ y: 0 }}
           exit={{ y: '100%' }}
-          transition={{ type: 'spring', damping: 32, stiffness: 360, mass: 0.8 }}
+          transition={APPLE_SPRING_SHEET}
           drag="y"
           dragControls={dragControls}
           dragListener={false}
@@ -73,7 +75,7 @@ export const QueueDrawer: React.FC = () => {
             }
           }}
           data-testid="queue-drawer"
-          className="relative z-10 w-full sm:max-w-md h-[85dvh] sm:h-full apple-glass-card rounded-t-[28px] sm:rounded-none sm:rounded-s-3xl border-t sm:border-t-0 sm:border-l border-white/[0.14] shadow-[0_-20px_60px_rgba(0,0,0,0.9)] flex flex-col justify-between overflow-hidden p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom,1rem))]"
+          className="ios-liquid-sheet relative z-10 w-full sm:max-w-md h-[85dvh] sm:h-full rounded-t-[28px] sm:rounded-none sm:rounded-s-3xl border-t sm:border-t-0 sm:border-l border-white/[0.14] flex flex-col justify-between overflow-hidden p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom,1rem))]"
           dir={dir}
         >
           {/* Mobile Drag Pill */}

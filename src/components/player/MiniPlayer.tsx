@@ -2,8 +2,8 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Play, Pause, SkipForward } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { LUXURY_SPRING } from '../../utils/motion';
+import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion';
+import { APPLE_SPRING_FAST, LUXURY_SPRING } from '../../utils/motion';
 import { getOptimizedCoverUrl } from '../../utils/imageOptimizer';
 import { triggerHaptic } from '../../utils/haptics';
 import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
@@ -167,9 +167,12 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const setMobilePlayerOpen = usePlayerStore((state) => state.setMobilePlayerOpen);
 
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const [dragX, setDragX] = useState(0);
-  const [dragY, setDragY] = useState(0);
   const gestureAxis = useRef<'none' | 'x' | 'y'>('none');
+  const didSwipeRef = useRef(false);
+  // GPU-only compositor motion values (zero per-frame React re-renders while dragging)
+  const dragX = useMotionValue(0);
+  const dragY = useMotionValue(0);
+  const dragScale = useTransform(dragY, [-44, 0], [1.03, 1]);
   const theme = useTrackTheme(currentTrack);
 
   if (!currentTrack) return null;
@@ -180,10 +183,18 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
     onExpand?.();
   };
 
+  const snapDragBack = () => {
+    animate(dragX, 0, APPLE_SPRING_FAST);
+    animate(dragY, 0, APPLE_SPRING_FAST);
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0];
+    dragX.stop();
+    dragY.stop();
     touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
     gestureAxis.current = 'none';
+    didSwipeRef.current = false;
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
@@ -193,18 +204,20 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
     const dy = touch.clientY - touchStartRef.current.y;
 
     if (gestureAxis.current === 'none') {
-      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 8) {
+      if (Math.abs(dx) > Math.abs(dy) * 1.15 && Math.abs(dx) > 8) {
         gestureAxis.current = 'x';
-      } else if (dy < -8 && Math.abs(dy) > Math.abs(dx)) {
+      } else if (dy < -8 && Math.abs(dy) > Math.abs(dx) * 1.15) {
         gestureAxis.current = 'y';
       }
     }
 
     if (gestureAxis.current === 'x') {
-      setDragX(dx * 0.45);
+      didSwipeRef.current = true;
+      dragX.set(dx * 0.45);
     } else if (gestureAxis.current === 'y') {
+      didSwipeRef.current = true;
       // Smooth 1:1 upward pull preview before expanding into Full-Screen Player
-      setDragY(Math.max(-44, Math.min(0, dy * 0.55)));
+      dragY.set(Math.max(-44, Math.min(0, dy * 0.55)));
     }
   };
 
@@ -226,45 +239,55 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         previousTrack();
       }
     } else if (dy < -24 || (dy < -12 && velocityY > 0.35)) {
+      didSwipeRef.current = true;
       handleExpand();
     }
 
     touchStartRef.current = null;
     gestureAxis.current = 'none';
-    setDragX(0);
-    setDragY(0);
+    snapDragBack();
   };
 
-  const isDraggingLive = dragX !== 0 || dragY !== 0;
+  const handleTouchCancel = () => {
+    touchStartRef.current = null;
+    gestureAxis.current = 'none';
+    didSwipeRef.current = false;
+    snapDragBack();
+  };
 
   return (
-    <div
+    <motion.div
+      initial={{ y: 36, opacity: 0, scale: 0.96 }}
+      animate={{ y: 0, opacity: 1, scale: 1 }}
+      exit={{ y: 36, opacity: 0, scale: 0.96 }}
+      transition={APPLE_SPRING_FAST}
       style={{
         bottom: 'calc(var(--nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 20px)',
       }}
-      className="fixed inset-x-3.5 z-40 flex justify-center pointer-events-none select-none"
+      className="fixed inset-x-3.5 z-40 flex justify-center pointer-events-none select-none will-change-transform"
     >
     <motion.div
-      initial={{ y: 36, opacity: 0, scale: 0.96 }}
-      animate={{
-        y: dragY,
-        x: dragX,
-        opacity: 1,
-        scale: dragY < 0 ? 1 + Math.min(0.03, Math.abs(dragY) / 1400) : 1,
-      }}
-      exit={{ y: 36, opacity: 0, scale: 0.96 }}
-      transition={isDraggingLive ? { duration: 0 } : { type: 'spring', stiffness: 400, damping: 32, mass: 0.85 }}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       data-testid="mini-player"
       style={{
+        x: dragX,
+        y: dragY,
+        scale: dragScale,
         backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(18, 18, 24, 0.72) 100%)`,
         touchAction: 'pan-y',
       }}
-      className="ios-liquid-glass w-full max-w-[420px] h-[64px] rounded-[24px] px-2.5 flex items-center gap-2.5 overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-500"
+      className="ios-liquid-glass w-full max-w-[420px] h-[64px] rounded-[24px] px-2.5 flex items-center gap-2.5 overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-500 will-change-transform"
       dir={dir}
-      onClick={handleExpand}
+      onClick={() => {
+        if (didSwipeRef.current) {
+          didSwipeRef.current = false;
+          return;
+        }
+        handleExpand();
+      }}
     >
       {/* 1. Artwork (44x44 continuous squircle — calm cross-dissolve on track change) */}
       <div className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[14px] overflow-hidden shrink-0 bg-black/60 border border-white/15 shadow-[0_6px_16px_rgba(0,0,0,0.45)] aspect-square">
@@ -373,6 +396,6 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       {/* 4. Bottom recessed hairline progress bar */}
       <MiniPlayerProgressBar />
     </motion.div>
-    </div>
+    </motion.div>
   );
 };

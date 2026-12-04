@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { DIALOG_VARIANTS } from '../../utils/motion';
 import { useTranslation } from '../../i18n/useTranslation';
 import { fisherYatesShuffle } from '../../utils/shuffle';
 import { Track } from '../../types';
@@ -217,17 +218,17 @@ export const SpotlightCommandModal: React.FC = () => {
   return (
     <AnimatePresence>
       <div
-        className="fixed inset-0 z-70 flex items-start justify-center pt-[calc(env(safe-area-inset-top,0px)+16px)] sm:pt-24 px-3 sm:px-4 bg-black/70 backdrop-blur-2xl"
+        className="fixed inset-0 z-70 flex items-start justify-center pt-[calc(env(safe-area-inset-top,0px)+16px)] sm:pt-24 px-3 sm:px-4 bg-black/72"
         onClick={() => setSpotlightOpen(false)}
         dir={dir}
       >
         <motion.div
-          initial={{ opacity: 0, scale: 0.94, y: -20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: -20 }}
-          transition={{ type: 'spring', stiffness: 350, damping: 30 }}
+          variants={DIALOG_VARIANTS}
+          initial="hidden"
+          animate="visible"
+          exit="exit"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-2xl apple-glass-card rounded-[28px] sm:rounded-[32px] border border-white/[0.14] shadow-[0_32px_80px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col max-h-[80dvh] backdrop-blur-3xl"
+          className="ios-liquid-sheet w-full max-w-2xl rounded-[28px] sm:rounded-[32px] border border-white/[0.14] shadow-[0_32px_80px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col max-h-[80dvh]"
         >
           {/* Top Search Input Bar */}
           <div className="relative flex items-center px-4 sm:px-5 py-3.5 sm:py-4 border-b border-white/[0.1] gap-3 bg-white/[0.02]">

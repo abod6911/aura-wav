@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { DIALOG_VARIANTS } from '../../utils/motion';
 import { useTranslation } from '../../i18n/useTranslation';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { parseAudioFileMetadata, ParsedAudioMetadata } from '../../services/metadataParser';
@@ -385,15 +386,15 @@ export const CloudUploaderModal: React.FC<CloudUploaderModalProps> = ({ isOpen, 
 
   return (
     <div
-      className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xl select-none"
+      className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 bg-black/75 select-none"
       dir={dir}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 15 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.94, y: 15 }}
-        transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-        className="relative w-full max-w-2xl bg-[#0c0c14]/95 backdrop-blur-3xl border-t sm:border border-white/[0.12] rounded-t-[28px] sm:rounded-[32px] p-4 sm:p-6 pb-[calc(env(safe-area-inset-bottom,0px)+16px)] sm:pb-6 shadow-[0_24px_64px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col max-h-[90dvh] specular-highlight obsidian-grain"
+        variants={DIALOG_VARIANTS}
+        initial="hidden"
+        animate="visible"
+        exit="exit"
+        className="ios-liquid-sheet relative w-full max-w-2xl border-t sm:border border-white/[0.14] rounded-t-[28px] sm:rounded-[32px] p-4 sm:p-6 pb-[calc(env(safe-area-inset-bottom,0px)+16px)] sm:pb-6 overflow-hidden flex flex-col max-h-[90dvh] specular-highlight"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-white/[0.08] shrink-0">

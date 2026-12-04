@@ -43,11 +43,32 @@ let latestCallbacks: NativeMediaCallbacks | null = null;
 let lastPositionSyncMs = 0;
 
 /**
+ * Active on Native iOS Capacitor builds where Swift AuraNativeMediaPlugin exclusively owns
+ * MPNowPlayingInfoCenter & MPRemoteCommandCenter (preventing WKWebView navigator.mediaSession conflicts).
+ */
+export function isNativeIOSMedia(): boolean {
+  return isCapacitorNative() && isIOSDevice();
+}
+
+/**
  * Active on both Native Android (Foreground Service + MediaSession / Samsung Now Bar)
  * and Native iOS (MPNowPlayingInfoCenter + MPRemoteCommandCenter / Dynamic Island).
  */
-function isNativeMobileMedia(): boolean {
+export function isNativeMobileMedia(): boolean {
   return isCapacitorNative() && (isAndroidDevice() || isIOSDevice());
+}
+
+export function getNativePlaybackTiming(): { currentTime: number; duration: number } {
+  try {
+    const cur = djAudioEngine.getCurrentTime();
+    const dur = djAudioEngine.getDuration();
+    return {
+      currentTime: Number.isFinite(cur) && cur >= 0 ? cur : 0,
+      duration: Number.isFinite(dur) && dur > 0 ? dur : 0,
+    };
+  } catch {
+    return { currentTime: 0, duration: 0 };
+  }
 }
 
 export function initAndroidMediaBridge(callbacks: NativeMediaCallbacks): void {
@@ -111,4 +132,9 @@ export function syncAndroidMediaPosition(duration: number, currentTime: number, 
     currentTime: isFinite(currentTime) ? currentTime : 0,
     isPlaying,
   }).catch(() => {});
+}
+
+export function stopNativeMediaService(): void {
+  if (!isNativeMobileMedia()) return;
+  AuraNativeMedia.stopService().catch(() => {});
 }
