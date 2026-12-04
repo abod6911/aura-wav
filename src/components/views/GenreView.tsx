@@ -2,6 +2,7 @@ import React, { useMemo, useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Play, Pause, Shuffle, ChevronRight, ChevronLeft, Layers, Heart, MoreHorizontal, ArrowLeft, ArrowRight, Users, Disc3, Clock } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { fisherYatesShuffle } from '../../utils/shuffle';
 import { useTranslation } from '../../i18n/useTranslation';
 import { getGenreDetails } from '../../utils/catalogSelectors';
 import { formatTime, isArabicText } from '../../utils/formatters';
@@ -112,7 +113,7 @@ export const GenreView: React.FC = () => {
 
   const handleShuffleGenre = () => {
     if (details.tracks.length === 0) return;
-    const shuffled = [...details.tracks].sort(() => Math.random() - 0.5);
+    const shuffled = fisherYatesShuffle(details.tracks);
     playTrack(shuffled[0], shuffled);
   };
 

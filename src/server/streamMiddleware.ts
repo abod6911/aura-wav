@@ -33,7 +33,7 @@ function triggerBackgroundDownload(query: string, targetPath: string): void {
   if (activeDownloads.has(query) || fs.existsSync(targetPath)) return;
   activeDownloads.add(query);
 
-  const cleanQ = query.trim();
+  const cleanQ = query.trim().slice(0, 200);
   const args = [
     '-f',
     '140/ba[ext=m4a]/ba[ext=mp3]/ba/b',
@@ -43,6 +43,7 @@ function triggerBackgroundDownload(query: string, targetPath: string): void {
     'youtube:player_client=android,web',
     '-o',
     targetPath,
+    '--',
     `ytsearch1:${cleanQ} audio`,
   ];
 
@@ -64,10 +65,50 @@ function triggerBackgroundDownload(query: string, targetPath: string): void {
 }
 
 function cleanFilename(str: string): string {
-  return str
-    .replace(/[^\w\s\u0600-\u06FF.-]/gi, '_')
+  const cleaned = str
+    .replace(/\.\.+/g, '_')
+    .replace(/[^\w\s\u0600-\u06FF-]/gi, '_')
     .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/^[._\s]+/, '')
+    .trim()
+    .slice(0, 120);
+  return cleaned || 'track';
+}
+
+function resolveSafeCachePath(baseName: string, ext: 'm4a' | 'mp3'): string | null {
+  const safeBase = cleanFilename(baseName);
+  const resolved = path.resolve(CACHE_DIR, `${safeBase}.${ext}`);
+  if (!resolved.startsWith(CACHE_DIR + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+function isAllowedRemotePreviewUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^(\d+\.){3}\d+$/.test(host) ||
+      host.includes(':')
+    ) {
+      return false;
+    }
+    return (
+      host === 'audio-ssl.itunes.apple.com' ||
+      host.endsWith('.mzstatic.com') ||
+      host.endsWith('.sndcdn.com') ||
+      host === 'soundcloud.com' ||
+      host === 'm.soundcloud.com'
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -120,7 +161,7 @@ function resolveStreamUrlViaYtDlp(query: string): Promise<string> {
   }
 
   return new Promise((resolve, reject) => {
-    const cleanQ = query.trim();
+    const cleanQ = query.trim().slice(0, 200);
     const args = [
       '-f',
       '140/ba[ext=m4a]/ba[ext=mp3]/ba/b',
@@ -129,6 +170,7 @@ function resolveStreamUrlViaYtDlp(query: string): Promise<string> {
       '--extractor-args',
       'youtube:player_client=android,web',
       '-g',
+      '--',
       `ytsearch1:${cleanQ} audio`,
     ];
 
@@ -471,13 +513,13 @@ export async function handleStreamRequest(req: IncomingMessage, res: ServerRespo
     }
   }
 
-  // 2. Check if cached in public/stream-cache/ (check m4a first, then mp3)
+  // 2. Check if cached in .stream-cache/ (strictly confined inside CACHE_DIR)
   if (effectiveQuery) {
     const safeBase = cleanFilename(effectiveQuery);
-    const cachedM4a = path.join(CACHE_DIR, `${safeBase}.m4a`);
-    const cachedMp3 = path.join(CACHE_DIR, `${safeBase}.mp3`);
+    const cachedM4a = resolveSafeCachePath(safeBase, 'm4a');
+    const cachedMp3 = resolveSafeCachePath(safeBase, 'mp3');
 
-    if (fs.existsSync(cachedM4a)) {
+    if (cachedM4a && fs.existsSync(cachedM4a)) {
       if (format === 'json') {
         const relUrl = `/stream-cache/${encodeURIComponent(`${safeBase}.m4a`)}`;
         res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' });
@@ -487,7 +529,7 @@ export async function handleStreamRequest(req: IncomingMessage, res: ServerRespo
       streamLocalFile(cachedM4a, req, res);
       return;
     }
-    if (fs.existsSync(cachedMp3)) {
+    if (cachedMp3 && fs.existsSync(cachedMp3)) {
       if (format === 'json') {
         const relUrl = `/stream-cache/${encodeURIComponent(`${safeBase}.mp3`)}`;
         res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' });
@@ -531,17 +573,23 @@ export async function handleStreamRequest(req: IncomingMessage, res: ServerRespo
       proxyRemoteAudio(streamUrl, req, res);
 
       // Trigger background download to local cache as universal m4a so future plays/seeks are instant
-      const safeBase = cleanFilename(effectiveQuery);
-      const targetCachedPath = path.join(CACHE_DIR, `${safeBase}.m4a`);
-      triggerBackgroundDownload(effectiveQuery, targetCachedPath);
+      const targetCachedPath = resolveSafeCachePath(effectiveQuery, 'm4a');
+      if (targetCachedPath) {
+        triggerBackgroundDownload(effectiveQuery, targetCachedPath);
+      }
       return;
     } catch (err) {
       console.warn(`[StreamServer] yt-dlp resolution failed for "${effectiveQuery}":`, err);
     }
   }
 
-  // 5. Fallback to iTunes previewUrl if full resolution failed (proxied directly with CORS)
+  // 5. Fallback to allowlisted iTunes/SoundCloud previewUrl only (SSRF protected)
   if (previewUrl) {
+    if (!isAllowedRemotePreviewUrl(previewUrl)) {
+      res.writeHead(400, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid or disallowed preview URL' }));
+      return;
+    }
     if (format === 'json') {
       res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, url: previewUrl, duration: 30, source: 'preview' }));

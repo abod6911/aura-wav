@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import { fisherYatesShuffle } from '../../utils/shuffle';
 import {
   Play,
   Pause,
@@ -111,7 +112,7 @@ export const SmartMixView: React.FC = () => {
 
   const handleShuffleMix = () => {
     if (mix.tracks.length === 0) return;
-    const shuffled = [...mix.tracks].sort(() => Math.random() - 0.5);
+    const shuffled = fisherYatesShuffle(mix.tracks);
     playTrack(shuffled[0], shuffled);
   };
 

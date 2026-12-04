@@ -719,6 +719,11 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const dragScale = useTransform(dragY, [0, 320], [1, 0.94]);
   const dragRadius = useTransform(dragY, [0, 90], [0, 26]);
 
+  // Tactile 3D swipe-to-skip artwork tilt & opacity physics on mobile
+  const artworkDragX = useMotionValue(0);
+  const artworkRotate = useTransform(artworkDragX, [-160, 0, 160], [-6, 0, 6]);
+  const artworkOpacity = useTransform(artworkDragX, [-180, 0, 180], [0.74, 1, 0.74]);
+
   const handleScroll = () => {};
 
   const isDownloaded = downloadedTrackIds.includes(currentTrack.id);
@@ -1365,23 +1370,26 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         previousTrack();
                       }
                     }}
-                    animate={{ scale: isPlaying ? 1 : 0.92 }}
-                    transition={{ type: 'spring', stiffness: 360, damping: 28, mass: 0.8 }}
+                    animate={{ scale: isPlaying ? 1 : 0.88 }}
+                    transition={{ type: 'spring', stiffness: 340, damping: 28, mass: 0.9 }}
                     style={{
+                      x: artworkDragX,
+                      rotate: artworkRotate,
+                      opacity: artworkOpacity,
                       boxShadow: isPlaying
-                        ? '0 22px 54px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.22)'
-                        : '0 10px 24px rgba(0, 0, 0, 0.45)',
+                        ? '0 24px 56px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.22)'
+                        : '0 10px 26px rgba(0, 0, 0, 0.45)',
                       touchAction: 'pan-y',
                     }}
-                    className="relative w-[min(74vw,34dvh,310px)] h-[min(74vw,34dvh,310px)] max-h-full aspect-square rounded-[24px] overflow-hidden border border-white/[0.15] select-none shrink-0 cursor-grab active:cursor-grabbing"
+                    className="relative w-[min(74vw,34dvh,310px)] h-[min(74vw,34dvh,310px)] max-h-full aspect-square rounded-[26px] overflow-hidden border border-white/[0.15] select-none shrink-0 cursor-grab active:cursor-grabbing"
                   >
                   <motion.img
                     key={currentTrack.id}
                     src={artworkSrc}
                     alt={currentTrack.title}
-                    initial={{ opacity: 0.72, scale: 0.97 }}
+                    initial={{ opacity: 0.55, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.85 }}
                     className="w-full h-full object-cover select-none pointer-events-none"
                     draggable={false}
                     onError={(e) => {

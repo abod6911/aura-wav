@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Play, Pause, Shuffle, ChevronRight, ChevronLeft, Disc3, Heart, MoreHorizontal, ArrowLeft, ArrowRight, Download, CheckCircle2, Clock } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { fisherYatesShuffle } from '../../utils/shuffle';
 import { useTranslation } from '../../i18n/useTranslation';
 import { getAlbumDetails } from '../../utils/catalogSelectors';
 import { formatTime, isArabicText } from '../../utils/formatters';
@@ -100,7 +101,7 @@ export const AlbumView: React.FC = () => {
 
   const handleShuffleAlbum = () => {
     if (details.tracks.length === 0) return;
-    const shuffled = [...details.tracks].sort(() => Math.random() - 0.5);
+    const shuffled = fisherYatesShuffle(details.tracks);
     playTrack(shuffled[0], shuffled);
   };
 

@@ -7,8 +7,17 @@ export { getDB };
  * Generates a deterministic, luxurious geometric gradient cover using the track's title hash
  * and the artist's first initials, eliminating generic flat placeholders.
  */
+function escapeXmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function generateLuxuriousGeometricCover(title: string, artist: string): string {
-  const initial = (artist || title || 'A').trim().charAt(0).toUpperCase();
+  const initial = escapeXmlText((artist || title || 'A').trim().charAt(0).toUpperCase());
 
   // Color palettes based on luxury obsidian / Spotify matte styling
   const palettes = [
@@ -38,28 +47,21 @@ export function generateLuxuriousGeometricCover(title: string, artist: string): 
           <stop offset="0%" stop-color="${pal.accent1}" />
           <stop offset="100%" stop-color="${pal.accent2}" />
         </linearGradient>
-        <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
-          <feGaussianBlur stdDeviation="20" result="blur" />
-          <feMerge>
-            <feMergeNode in="blur" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
       </defs>
 
       <!-- Obsidian Luxury Background -->
       <rect width="500" height="500" rx="40" fill="url(#luxBg)" />
 
-      <!-- Ambient Glow Orb -->
-      <circle cx="250" cy="220" r="140" fill="${pal.glow}" opacity="0.22" filter="url(#neonGlow)" />
+      <!-- Subtle Ambient Accent -->
+      <circle cx="250" cy="220" r="140" fill="${pal.glow}" opacity="0.1" />
 
       <!-- Geometric Prisms / Vinyl Rings -->
       <circle cx="250" cy="250" r="180" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1.5" />
       <circle cx="250" cy="250" r="130" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="1.5" stroke-dasharray="8 6" />
-      <circle cx="250" cy="250" r="85" fill="none" stroke="url(#luxGrad)" stroke-width="3" opacity="0.75" />
+      <circle cx="250" cy="250" r="85" fill="none" stroke="url(#luxGrad)" stroke-width="2.5" opacity="0.65" />
 
       <!-- Luxury Typography Initial -->
-      <text x="250" y="285" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif" font-size="120" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="-4" filter="url(#neonGlow)">
+      <text x="250" y="285" font-family="'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif" font-size="120" font-weight="900" fill="#ffffff" text-anchor="middle" letter-spacing="-4">
         ${initial}
       </text>
 

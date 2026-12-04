@@ -117,7 +117,7 @@ export function validateStreamUrl(rawUrl, mode = 'soundcloud') {
 
   const host = parsed.hostname.toLowerCase();
   if (isPrivateOrReservedHostname(host)) {
-    return { valid: false, reason: 'Private or reserved hostages are forbidden' };
+    return { valid: false, reason: 'Private or reserved hosts are forbidden' };
   }
 
   const allowed =
@@ -141,6 +141,19 @@ function isSoundCloudAssetScriptUrl(rawUrl) {
   }
 }
 
+function isSafeRedirectTarget(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string' || /[\r\n]/.test(rawUrl)) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    if (isPrivateOrReservedHostname(parsed.hostname)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function fetchWithTimeout(url, acceptType = 'application/json', timeoutMs = UPSTREAM_TIMEOUT_MS) {
   try {
     const response = await fetch(url, {
@@ -151,6 +164,11 @@ async function fetchWithTimeout(url, acceptType = 'application/json', timeoutMs 
       },
       signal: AbortSignal.timeout(timeoutMs),
     });
+
+    // Guard against upstream shortlinks redirecting into private/reserved address space
+    if (response.url && !isSafeRedirectTarget(response.url)) {
+      return { status: 403, data: null, error: 'DISALLOWED_REDIRECT_TARGET' };
+    }
 
     if (acceptType === 'application/json') {
       const data = await response.json().catch(() => null);
@@ -412,7 +430,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const query = (parsedUrl.searchParams.get('query') || parsedUrl.searchParams.get('q') || '').trim();
+  const query = (parsedUrl.searchParams.get('query') || parsedUrl.searchParams.get('q') || '').trim().slice(0, 240);
   const rawScUrl = (parsedUrl.searchParams.get('url') || '').trim();
   const rawPreview = (parsedUrl.searchParams.get('preview') || '').trim();
   const format = (parsedUrl.searchParams.get('format') || '').trim();
@@ -496,7 +514,7 @@ export default async function handler(req, res) {
     if (itunes.unavailable) anyUpstreamUnavailable = true;
   }
 
-  if (resolved?.url) {
+  if (resolved?.url && isSafeRedirectTarget(resolved.url)) {
     if (streamCache.size >= 300) {
       const oldestKey = streamCache.keys().next().value;
       if (oldestKey) streamCache.delete(oldestKey);

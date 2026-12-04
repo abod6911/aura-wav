@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { fisherYatesShuffle } from '../utils/shuffle';
 import { ListMusic, Plus, Play, Trash2, ArrowRight, Heart, MoreHorizontal, Radio, ListPlus, Clock, Shuffle, Pencil, Check, X, Share2, Users } from 'lucide-react';
 import { formatTime } from './player/TimelineSlider';
 import { useTranslation } from '../i18n/useTranslation';
@@ -92,7 +93,7 @@ export const PlaylistsView: React.FC = () => {
   const handleShufflePlay = () => {
     if (playlistTracks.length === 0) return;
     triggerHaptic('light');
-    const shuffled = [...playlistTracks].sort(() => Math.random() - 0.5);
+    const shuffled = fisherYatesShuffle(playlistTracks);
     playTrack(shuffled[0], shuffled);
     addToast(isRTL ? `تشغيل عشوائي: ${selectedPlaylist?.name}` : `Shuffle Play: ${selectedPlaylist?.name}`, undefined, 'info');
   };

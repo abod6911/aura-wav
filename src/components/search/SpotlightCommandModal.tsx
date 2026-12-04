@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
+import { fisherYatesShuffle } from '../../utils/shuffle';
 import { Track } from '../../types';
 import { buildVibeQueue } from '../../utils/mixEngine';
 import { normalizeSearchText, expandSearchQueries, matchesSearchFields } from '../../data/tracksCatalog';
@@ -80,7 +81,7 @@ export const SpotlightCommandModal: React.FC = () => {
         icon: Shuffle,
         action: () => {
           if (tracks.length > 0) {
-            const shuffled = [...tracks].sort(() => Math.random() - 0.5);
+            const shuffled = fisherYatesShuffle(tracks);
             toggleShuffle();
             playTrack(shuffled[0], shuffled);
             setSpotlightOpen(false);

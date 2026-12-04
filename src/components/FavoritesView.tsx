@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
+import { fisherYatesShuffle } from '../utils/shuffle';
 import { MobileTrackRow } from './common/MobileTrackRow';
 import { TrackActionSheet } from './library/TrackActionSheet';
 import {
@@ -136,7 +137,7 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ onOpenImport, onEx
 
   const handleShufflePlay = () => {
     if (favoriteTracks.length === 0) return;
-    const shuffled = [...favoriteTracks].sort(() => Math.random() - 0.5);
+    const shuffled = fisherYatesShuffle(favoriteTracks);
     toggleShuffle();
     playTrack(shuffled[0], shuffled);
     addToast(isRTL ? 'تشغيل عشوائي للأغاني المفضلة' : 'Shuffling favorite tracks', undefined, 'success');

@@ -2,6 +2,7 @@ import { TrackActionSheet } from './TrackActionSheet';
 import { MobileTrackRow } from '../common/MobileTrackRow';
 import { PlaylistsView } from '../PlaylistsView';
 import { triggerHaptic } from '../../utils/haptics';
+import { fisherYatesShuffle } from '../../utils/shuffle';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useVirtualizer, useWindowVirtualizer } from '@tanstack/react-virtual';
@@ -487,7 +488,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   // Handle Shuffle Play
   const handleShufflePlay = useCallback(() => {
     if (filtered.length > 0) {
-      const shuffled = [...filtered].sort(() => Math.random() - 0.5);
+      const shuffled = fisherYatesShuffle(filtered);
       playTrack(shuffled[0], shuffled);
     }
   }, [filtered, playTrack]);

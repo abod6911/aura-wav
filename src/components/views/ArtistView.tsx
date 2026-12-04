@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Play, Pause, Shuffle, ChevronRight, ChevronLeft, Disc3, Music2, Users, Heart, MoreHorizontal, ArrowLeft, ArrowRight } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { fisherYatesShuffle } from '../../utils/shuffle';
 import { useTranslation } from '../../i18n/useTranslation';
 import { getArtistProfile } from '../../utils/catalogSelectors';
 import { formatTime, isArabicText } from '../../utils/formatters';
@@ -88,7 +89,7 @@ export const ArtistView: React.FC = () => {
 
   const handleShuffleArtist = () => {
     if (profile.tracks.length === 0) return;
-    const shuffled = [...profile.tracks].sort(() => Math.random() - 0.5);
+    const shuffled = fisherYatesShuffle(profile.tracks);
     playTrack(shuffled[0], shuffled);
   };
 
