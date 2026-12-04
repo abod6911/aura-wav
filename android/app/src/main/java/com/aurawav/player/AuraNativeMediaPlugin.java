@@ -27,8 +27,8 @@ public class AuraNativeMediaPlugin extends Plugin {
         Intent intent = new Intent(ctx, AuraMediaService.class);
         intent.setAction(AuraMediaService.ACTION_UPDATE_STATE);
         intent.putExtra("title", call.getString("title", "AURA.WAV"));
-        intent.putExtra("artist", call.getString("artist", "AuraWave"));
-        intent.putExtra("album", call.getString("album", "AuraWave"));
+        intent.putExtra("artist", call.getString("artist", "AURA.WAV"));
+        intent.putExtra("album", call.getString("album", "AURA.WAV"));
         intent.putExtra("artworkUrl", call.getString("artworkUrl", ""));
         intent.putExtra("duration", call.getDouble("duration", 0.0));
         intent.putExtra("currentTime", call.getDouble("currentTime", 0.0));
@@ -97,9 +97,10 @@ public class AuraNativeMediaPlugin extends Plugin {
         inst.notifyListeners("mediaAction", data);
     }
 
-    public static void emitHardwareBack() {
+    public static boolean emitHardwareBack() {
         AuraNativeMediaPlugin inst = activeInstance;
-        if (inst == null) return;
+        if (inst == null || !inst.hasListeners("hardwareBack")) return false;
         inst.notifyListeners("hardwareBack", new JSObject());
+        return true;
     }
 }

@@ -60,12 +60,26 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        // Route hardware Back button into AuraWave JS navigation/modals before minimizing
+        // Route hardware Back button into AURA.WAV JS navigation/modals before minimizing
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                AuraNativeMediaPlugin.emitHardwareBack();
+                boolean dispatched = AuraNativeMediaPlugin.emitHardwareBack();
+                if (!dispatched) {
+                    moveTaskToBack(true);
+                }
             }
         });
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Keep WebView timers alive while background audio is playing so track-to-track transitions never stall
+        if (AuraMediaService.isPlayingNow() && this.bridge != null && this.bridge.getWebView() != null) {
+            try {
+                this.bridge.getWebView().resumeTimers();
+            } catch (Exception ignored) {}
+        }
     }
 }

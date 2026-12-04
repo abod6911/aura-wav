@@ -7,8 +7,8 @@ android {
         applicationId "com.aurawav.player"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
-        versionName "2.0.1"
+        versionCode 4
+        versionName "2.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
@@ -16,10 +16,11 @@ android {
     }
     signingConfigs {
         release {
-            storeFile file("aurawav-release.jks")
-            storePassword "AuraWavRelease#2026"
-            keyAlias "aurawav"
-            keyPassword "AuraWavRelease#2026"
+            def ksFile = file(System.getenv("ANDROID_KEYSTORE_PATH") ?: "aurawav-release.jks")
+            storeFile ksFile
+            storePassword System.getenv("ANDROID_KEYSTORE_PASS") ?: "AuraWavRelease#2026"
+            keyAlias System.getenv("ANDROID_KEY_ALIAS") ?: "aurawav"
+            keyPassword System.getenv("ANDROID_KEY_PASS") ?: "AuraWavRelease#2026"
             enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = true

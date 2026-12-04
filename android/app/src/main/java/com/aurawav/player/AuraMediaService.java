@@ -30,6 +30,7 @@ import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
+import androidx.media.session.MediaButtonReceiver;
 
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -66,14 +67,19 @@ public class AuraMediaService extends Service {
     private final LruCache<String, Bitmap> artworkCache = new LruCache<>(24);
 
     private String currentTitle = "AURA.WAV";
-    private String currentArtist = "AuraWave Audio";
-    private String currentAlbum = "AuraWave";
+    private String currentArtist = "AURA.WAV";
+    private String currentAlbum = "AURA.WAV";
     private String currentArtworkUrl = "";
     private Bitmap currentBitmap = null;
     private long currentDurationMs = 0L;
     private long currentPositionMs = 0L;
     private boolean currentIsPlaying = false;
     private boolean pausedByTransientFocusLoss = false;
+
+    public static boolean isPlayingNow() {
+        AuraMediaService svc = activeInstance;
+        return svc != null && svc.currentIsPlaying;
+    }
 
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
         @Override
@@ -176,6 +182,10 @@ public class AuraMediaService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && mediaSession != null && Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())) {
+            MediaButtonReceiver.handleIntent(mediaSession, intent);
+            return START_STICKY;
+        }
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
             switch (action) {
@@ -194,7 +204,7 @@ public class AuraMediaService extends Service {
                 case ACTION_UPDATE_STATE:
                     currentTitle = nonEmpty(intent.getStringExtra("title"), currentTitle);
                     currentArtist = nonEmpty(intent.getStringExtra("artist"), currentArtist);
-                    currentAlbum = nonEmpty(intent.getStringExtra("album"), "AuraWave");
+                    currentAlbum = nonEmpty(intent.getStringExtra("album"), "AURA.WAV");
                     currentDurationMs = Math.max(0L, (long) (intent.getDoubleExtra("duration", 0.0) * 1000.0));
                     currentPositionMs = Math.max(0L, (long) (intent.getDoubleExtra("currentTime", 0.0) * 1000.0));
                     currentIsPlaying = intent.getBooleanExtra("isPlaying", false);
@@ -314,7 +324,17 @@ public class AuraMediaService extends Service {
         int fgType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             : 0;
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType);
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType);
+        } catch (Exception fgErr) {
+            // Android 14+ safe fallback if service update triggers during background transition
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) {
+                    nm.notify(NOTIFICATION_ID, notification);
+                }
+            } catch (Exception ignored) {}
+        }
     }
 
     private Notification buildNotification() {
@@ -389,9 +409,11 @@ public class AuraMediaService extends Service {
             if (url.startsWith("https://localhost/") || url.startsWith("./") || url.startsWith("/")) {
                 String rel = url.replace("https://localhost/", "").replaceFirst("^\\./", "").replaceFirst("^/", "");
                 rel = Uri.decode(rel);
-                try (InputStream is = getAssets().open("public/" + rel)) {
-                    loaded = BitmapFactory.decodeStream(is);
-                } catch (Exception ignored) {}
+                if (!rel.contains("..")) {
+                    try (InputStream is = getAssets().open("public/" + rel)) {
+                        loaded = BitmapFactory.decodeStream(is);
+                    } catch (Exception ignored) {}
+                }
             } else if (url.startsWith("https://")) {
                 HttpURLConnection conn = null;
                 try {
@@ -409,6 +431,11 @@ public class AuraMediaService extends Service {
                 } finally {
                     if (conn != null) conn.disconnect();
                 }
+            }
+            if (loaded == null) {
+                try {
+                    loaded = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
+                } catch (Exception ignored) {}
             }
             if (loaded != null) {
                 int w = loaded.getWidth();
