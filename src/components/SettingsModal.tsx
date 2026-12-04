@@ -24,7 +24,7 @@ import {
   Disc3,
   Camera,
 } from 'lucide-react';
-import { motion, AnimatePresence, useDragControls } from 'framer-motion';
+import { motion, AnimatePresence, useDragControls, useMotionValue, useTransform } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
 import { isMobileDevice, isCapacitorNative, isMobileDspEnabled } from '../core/audio/deviceAudioPolicy';
 import { djAudioEngine } from '../lib/audioEngine';
@@ -142,9 +142,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const triggerManualSync = usePlayerStore((state) => state.triggerManualSync);
 
   const automixEnabled = usePlayerStore((state) => state.automixEnabled);
+  const automixDuration = usePlayerStore((state) => state.automixDuration);
   const setAutoMix = usePlayerStore((state) => state.setAutoMix);
   const reactiveVisualsEnabled = usePlayerStore((state) => state.reactiveVisualsEnabled);
   const setReactiveVisualsEnabled = usePlayerStore((state) => state.setReactiveVisualsEnabled);
+
+  // Cinematic 1:1 GPU swipe-down-to-close physics for Settings sheet
+  const settingsScrollRef = useRef<HTMLDivElement | null>(null);
+  const settingsDragY = useMotionValue(0);
+  const settingsDragScale = useTransform(settingsDragY, [0, 320], [1, 0.92]);
+  const settingsDragRadius = useTransform(settingsDragY, [0, 90], [32, 42]);
+  const settingsBackdropOpacity = useTransform(settingsDragY, [0, 300], [1, 0.14]);
+  const [isDismissingSheet, setIsDismissingSheet] = useState(false);
+  const sheetDragIntentRef = useRef<{ startX: number; startY: number; decided: boolean } | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsDismissingSheet(false);
+      settingsDragY.set(0);
+    }
+  }, [isOpen, settingsDragY]);
+
+  const handleSheetBodyPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('input, textarea, select, [role="slider"]')) {
+      sheetDragIntentRef.current = null;
+      return;
+    }
+    const scrollTop = settingsScrollRef.current?.scrollTop ?? 0;
+    if (scrollTop > 2) {
+      sheetDragIntentRef.current = null;
+      return;
+    }
+    sheetDragIntentRef.current = { startX: e.clientX, startY: e.clientY, decided: false };
+  };
+
+  const handleSheetBodyPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const intent = sheetDragIntentRef.current;
+    if (!intent || intent.decided) return;
+    const dx = e.clientX - intent.startX;
+    const dy = e.clientY - intent.startY;
+    if (Math.abs(dx) < 7 && Math.abs(dy) < 7) return;
+    const scrollTop = settingsScrollRef.current?.scrollTop ?? 0;
+    if (dy > 8 && Math.abs(dy) > Math.abs(dx) * 1.25 && scrollTop <= 2) {
+      intent.decided = true;
+      dragControls.start(e);
+    } else {
+      intent.decided = true;
+    }
+  };
+
+  const handleSheetBodyPointerEnd = () => {
+    sheetDragIntentRef.current = null;
+  };
 
   const [isLoadingStats, setIsLoadingStats] = useState(false);
   const [showConfirmClear, setShowConfirmClear] = useState(false);
@@ -343,75 +394,98 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
         className="fixed inset-0 z-70 select-none flex items-end md:items-center justify-center p-0 md:p-6"
         dir={dir}
       >
-        {/* Clean High-Contrast Scrim (No stacked backdrop-blur to prevent Android GPU stalls) */}
+        {/* Clean High-Contrast Scrim with live GPU opacity tracking during swipe-down */}
         <motion.div
           variants={BACKDROP_VARIANTS}
           initial="hidden"
           animate="visible"
           exit="exit"
+          style={{ opacity: settingsBackdropOpacity }}
           onClick={onClose}
-          className="fixed inset-0 bg-black/72 cursor-pointer"
+          className="fixed inset-0 bg-black/75 cursor-pointer"
         />
 
-        {/* Apple Spring Bottom Sheet on Mobile / Centered Dialog on Desktop */}
+        {/* Cinematic 1:1 Apple Spring Bottom Sheet on Mobile / Centered Dialog on Desktop */}
         <motion.div
-          initial={{ y: '100%', opacity: 0.96 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: '100%', opacity: 0.96 }}
+          initial={{ y: '100%', scale: 0.96, opacity: 0.94 }}
+          animate={{ y: 0, scale: 1, opacity: 1 }}
+          exit={{ y: '100%', scale: 0.95, opacity: 0.9 }}
           transition={APPLE_SPRING_SHEET}
           drag="y"
           dragControls={dragControls}
           dragListener={false}
           dragConstraints={{ top: 0 }}
-          dragElastic={{ top: 0.04, bottom: 0.35 }}
+          dragSnapToOrigin={!isDismissingSheet}
+          dragElastic={{ top: 0.04, bottom: 0.72 }}
+          dragTransition={{ bounceStiffness: 420, bounceDamping: 34 }}
           onDragEnd={(_, info) => {
-            if (info.offset.y > 80 || info.velocity.y > 260) {
+            if (info.offset.y > 85 || info.velocity.y > 260) {
+              setIsDismissingSheet(true);
               onClose();
             }
           }}
-          className="ios-liquid-sheet md:bg-[#121212] relative z-10 w-full max-w-2xl max-h-[90dvh] border-t md:border border-white/[0.12] rounded-t-[34px] md:rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+          style={{
+            y: settingsDragY,
+            scale: settingsDragScale,
+            borderTopLeftRadius: settingsDragRadius,
+            borderTopRightRadius: settingsDragRadius,
+            transformOrigin: 'center bottom',
+          }}
+          className="ios-liquid-sheet md:bg-[#121212] relative z-10 w-full max-w-2xl max-h-[90dvh] border-t md:border border-white/[0.12] rounded-t-[32px] md:rounded-2xl shadow-2xl flex flex-col overflow-hidden will-change-transform"
         >
-          {/* Mobile Drag Handle */}
+          {/* Mobile Drag Handle + Draggable Header */}
           <div
             onPointerDown={(e) => dragControls.start(e)}
-            className="md:hidden w-full pt-2.5 pb-1 flex justify-center cursor-grab active:cursor-grabbing touch-none shrink-0"
+            style={{ touchAction: 'none' }}
+            className="shrink-0 cursor-grab active:cursor-grabbing"
           >
-            <div className="w-9 h-[5px] rounded-full bg-white/25" />
-          </div>
-
-          {/* Sticky Header */}
-          <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 bg-transparent md:bg-[#121212]">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {settingsTab === 'equalizer' && (
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.9 }}
-                  onClick={() => setSettingsTab('main')}
-                  className="p-1.5 -ms-1.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
-                  aria-label={isRTL ? 'العودة للإعدادات' : 'Back to Settings'}
-                >
-                  <BackIcon className="w-5 h-5" />
-                </motion.button>
-              )}
-              <h2 className="text-lg font-black text-white tracking-tight truncate">
-                {settingsTab === 'equalizer'
-                  ? isRTL ? 'الإيكولايزر' : 'Equalizer'
-                  : isRTL ? 'الإعدادات' : 'Settings'}
-              </h2>
+            <div className="md:hidden w-full pt-2.5 pb-1 flex justify-center">
+              <div className="w-10 h-[5px] rounded-full bg-white/30" />
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer"
-              aria-label="Close Settings"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            {/* Sticky Header */}
+            <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-transparent md:bg-[#121212]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {settingsTab === 'equalizer' && (
+                  <motion.button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    whileTap={{ scale: 0.9 }}
+                    onClick={() => setSettingsTab('main')}
+                    className="p-1.5 -ms-1.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                    aria-label={isRTL ? 'العودة للإعدادات' : 'Back to Settings'}
+                  >
+                    <BackIcon className="w-5 h-5" />
+                  </motion.button>
+                )}
+                <h2 className="text-lg font-black text-white tracking-tight truncate">
+                  {settingsTab === 'equalizer'
+                    ? isRTL ? 'الإيكولايزر' : 'Equalizer'
+                    : isRTL ? 'الإعدادات' : 'Settings'}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={onClose}
+                className="p-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                aria-label="Close Settings"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          {/* Scrollable Body */}
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] space-y-6">
+          {/* Scrollable Body (Supports 1:1 cinematic swipe-down when scrolled to top) */}
+          <div
+            ref={settingsScrollRef}
+            onPointerDown={handleSheetBodyPointerDown}
+            onPointerMove={handleSheetBodyPointerMove}
+            onPointerUp={handleSheetBodyPointerEnd}
+            onPointerCancel={handleSheetBodyPointerEnd}
+            className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5 pb-[calc(env(safe-area-inset-bottom,0px)+24px)] space-y-6"
+          >
             <AnimatePresence mode="wait" initial={false}>
               {settingsTab === 'equalizer' ? (
                 <motion.div
@@ -659,8 +733,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       />
 
                       <SettingRow
-                        icon={<Disc3 className="w-4 h-4" />}
-                        title={isRTL ? 'الانتقال التلقائي (Crossfade)' : 'Crossfade'}
+                        icon={<Disc3 className="w-4 h-4 text-[#1DB954]" />}
+                        title={isRTL ? 'الدمج التلقائي (AutoMix)' : 'AutoMix (Crossfade)'}
+                        subtitle={isRTL ? 'دمج ناعم ومتصل بين نهاية الأغنية وبداية التالية' : 'Smooth crossfade transition between songs'}
                         right={
                           <AppleSwitch
                             checked={automixEnabled}
@@ -671,6 +746,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                           />
                         }
                       />
+
+                      {automixEnabled && (
+                        <div className="px-4 py-3 flex items-center justify-between gap-3 bg-white/[0.02]">
+                          <span className="text-xs font-semibold text-zinc-300">
+                            {isRTL ? 'مدة الدمج التلقائي' : 'Crossfade Duration'}
+                          </span>
+                          <div className="flex items-center gap-1 p-0.5 rounded-full bg-black/40 border border-white/[0.08]" dir="ltr">
+                            {[3, 5, 8, 12].map((sec) => {
+                              const active = Math.round(automixDuration || 5) === sec;
+                              return (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() => setAutoMix(true, sec)}
+                                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                                    active ? 'bg-[#1DB954] text-black' : 'text-zinc-400 hover:text-white'
+                                  }`}
+                                >
+                                  {sec}s
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
 
                       {(isMobileDevice() || isCapacitorNative()) && (
                         <SettingRow

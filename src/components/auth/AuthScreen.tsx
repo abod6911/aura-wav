@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { authService, AuthUser, SavedAccount } from '../../services/authService';
 import { triggerHaptic } from '../../utils/haptics';
 import { useTranslation } from '../../i18n/useTranslation';
-import { Lock, Mail, User, ArrowRight, Loader2, Trash2, Plus, ChevronRight } from 'lucide-react';
+import { APPLE_EASE_SHEET } from '../../utils/motion';
+import { Lock, Mail, User, Loader2, Trash2, Plus, ChevronRight } from 'lucide-react';
 
 interface AuthScreenProps {
   onSuccess: (user: AuthUser) => void;
@@ -31,12 +32,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
     return unsub;
   }, []);
 
-  const handleSelectSaved = (acc: SavedAccount) => {
-    triggerHaptic('success');
+  const markLaunchSeen = () => {
     try {
       localStorage.setItem('aura_welcome_seen', 'true');
       sessionStorage.setItem('aura_welcome_seen', 'true');
+      sessionStorage.setItem('aura_launch_played', 'true');
     } catch {}
+  };
+
+  const handleSelectSaved = (acc: SavedAccount) => {
+    triggerHaptic('success');
+    markLaunchSeen();
     const user: AuthUser = {
       id: acc.id,
       email: acc.email,
@@ -86,10 +92,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
           setErrorMessage(error || (isRTL ? 'بيانات الدخول غير صحيحة' : 'Invalid login credentials'));
           triggerHaptic('warning');
         } else {
-          try {
-            localStorage.setItem('aura_welcome_seen', 'true');
-            sessionStorage.setItem('aura_welcome_seen', 'true');
-          } catch {}
+          markLaunchSeen();
           triggerHaptic('success');
           onSuccess(user);
         }
@@ -103,16 +106,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
           setErrorMessage(error || (isRTL ? 'فشل إنشاء الحساب' : 'Account creation failed'));
           triggerHaptic('warning');
         } else {
-          try {
-            localStorage.setItem('aura_welcome_seen', 'true');
-            sessionStorage.setItem('aura_welcome_seen', 'true');
-          } catch {}
+          markLaunchSeen();
           triggerHaptic('success');
           onSuccess(user);
         }
       }
-    } catch (err: any) {
-      setErrorMessage(err.message || (isRTL ? 'حدث خطأ غير متوقع' : 'An unexpected error occurred'));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : null;
+      setErrorMessage(msg || (isRTL ? 'حدث خطأ غير متوقع' : 'An unexpected error occurred'));
       triggerHaptic('warning');
     } finally {
       setIsLoading(false);
@@ -121,10 +122,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
 
   const handleGuest = () => {
     triggerHaptic('medium');
-    try {
-      localStorage.setItem('aura_welcome_seen', 'true');
-      sessionStorage.setItem('aura_welcome_seen', 'true');
-    } catch {}
+    markLaunchSeen();
     const guest = authService.continueAsGuest();
     onSuccess(guest);
     if (onContinueAsGuest) {
@@ -132,276 +130,276 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
     }
   };
 
+  const activePanelKey = savedAccounts.length > 0 && !showForm ? 'saved' : mode;
+
   return (
-    <div
-      className="fixed inset-0 z-[120] w-full h-[100dvh] bg-[#000000] text-white flex flex-col justify-center gap-6 overflow-y-auto px-5 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+20px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] select-none"
+    <motion.div
+      key="auth-screen-root"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, scale: 0.985 }}
+      transition={{ duration: 0.24, ease: APPLE_EASE_SHEET }}
+      className="fixed inset-0 z-[120] w-full h-[100dvh] bg-[#09090B] text-white flex flex-col justify-between overflow-y-auto px-6 pt-[calc(env(safe-area-inset-top,0px)+32px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)] select-none"
       dir={dir}
     >
-      {/* Top Header / Brand — Clean Apple Squircle Emblem */}
-      <div className="pt-2 flex flex-col items-center text-center">
-        <motion.div
-          initial={{ scale: 0.92, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-          className="w-[68px] h-[68px] rounded-[20px] bg-[#111114] border border-white/[0.14] shadow-[inset_0_1px_0.5px_rgba(255,255,255,0.28),0_18px_40px_rgba(0,0,0,0.85)] flex items-center justify-center mb-3.5"
+      {/* Top Minimal Brand Identity — Authentic Native Craftsmanship */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: APPLE_EASE_SHEET }}
+        className="pt-4 sm:pt-8 flex flex-col items-center text-center"
+      >
+        <svg
+          width="42"
+          height="42"
+          viewBox="0 0 44 44"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          className="mb-3"
         >
-          <svg
-            width="36"
-            height="36"
-            viewBox="0 0 44 44"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-hidden="true"
-          >
-            <rect x="6" y="17" width="4" height="10" rx="2" fill="rgba(255,255,255,0.45)" />
-            <rect x="13" y="11" width="4" height="22" rx="2" fill="rgba(255,255,255,0.78)" />
-            <rect x="20" y="6" width="4" height="32" rx="2" fill="#FFFFFF" />
-            <rect x="27" y="12" width="4" height="20" rx="2" fill="#1DB954" />
-            <rect x="34" y="18" width="4" height="8" rx="2" fill="rgba(29,185,84,0.65)" />
-          </svg>
-        </motion.div>
+          <rect x="6" y="17" width="4" height="10" rx="2" fill="rgba(255,255,255,0.45)" />
+          <rect x="13" y="11" width="4" height="22" rx="2" fill="rgba(255,255,255,0.8)" />
+          <rect x="20" y="6" width="4" height="32" rx="2" fill="#FFFFFF" />
+          <rect x="27" y="12" width="4" height="20" rx="2" fill="#1DB954" />
+          <rect x="34" y="18" width="4" height="8" rx="2" fill="rgba(29,185,84,0.7)" />
+        </svg>
 
-        <h1 className="text-[22px] font-bold text-white tracking-tight flex items-center gap-1">
+        <h1 className="text-[24px] font-extrabold text-white tracking-tight">
           <bdi dir="ltr">
             AURA<span className="text-[#1DB954]">.</span>WAV
           </bdi>
         </h1>
-      </div>
+        <p className="text-[13px] text-[#A7A7A7] mt-1 font-normal">
+          {savedAccounts.length > 0 && !showForm
+            ? (isRTL ? 'اختر حسابك للمتابعة' : 'Choose an account to continue')
+            : mode === 'signin'
+            ? (isRTL ? 'سجّل الدخول إلى مكتبتك' : 'Log in to your library')
+            : (isRTL ? 'أنشئ حساباً جديداً' : 'Create your account')}
+        </p>
+      </motion.div>
 
-      {/* Center Content: Saved Accounts OR Form */}
-      <div className="w-full max-w-sm mx-auto py-1">
-        {savedAccounts.length > 0 && !showForm ? (
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="space-y-3"
-          >
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-semibold text-zinc-400">
-                {isRTL ? 'الحسابات المحفوظة' : 'Saved Accounts'}
-              </span>
-              <span className="text-[11px] text-zinc-400 font-mono px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08]">
-                {savedAccounts.length}
-              </span>
-            </div>
-
-            <div className="space-y-2 max-h-64 overflow-y-auto no-scrollbar">
-              {savedAccounts.map((acc) => (
-                <div
-                  key={acc.id}
-                  onClick={() => handleSelectSaved(acc)}
-                  className="w-full p-3.5 rounded-[20px] ios-grouped-card hover:bg-white/[0.08] flex items-center justify-between gap-3 cursor-pointer transition-all active:scale-[0.98] group"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="w-10 h-10 rounded-[13px] bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-white text-sm font-bold shrink-0 overflow-hidden">
-                      {acc.avatarUrl ? (
-                        <img src={acc.avatarUrl} alt={acc.name} className="w-full h-full object-cover" />
-                      ) : (
-                        acc.name?.[0]?.toUpperCase() || 'A'
-                      )}
-                    </div>
-                    <div className="text-start min-w-0 flex-1">
-                      <span className="text-[14px] font-semibold text-white block truncate">
-                        {acc.name}
-                      </span>
-                      <span className="text-[11px] text-zinc-400 block truncate font-mono">
-                        {acc.email || (acc.isGuest ? (isRTL ? 'ضيف' : 'Guest') : 'Local')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => handleRemoveSaved(e, acc.id)}
-                      className="w-8 h-8 rounded-full text-zinc-500 hover:text-red-400 hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
-                      title={isRTL ? 'إزالة من الجهاز' : 'Remove from device'}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                    <ChevronRight className={`w-4 h-4 text-zinc-400 group-hover:text-white transition-colors ${isRTL ? 'rotate-180' : ''}`} />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Switch to login form */}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                setShowForm(true);
-              }}
-              className="ios-liquid-btn w-full h-12 rounded-[16px] text-white text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4 text-[#1DB954]" />
-              <span>{isRTL ? 'حساب آخر' : 'Use another account'}</span>
-            </button>
-          </motion.div>
-        ) : (
-          <div className="space-y-4">
-            {/* iOS Segmented Control: Sign In vs Sign Up */}
-            <div className="w-full p-1 rounded-[16px] bg-white/[0.07] border border-white/[0.1] flex items-center relative">
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setMode('signin');
-                  setErrorMessage(null);
-                }}
-                className={`flex-1 py-2.5 rounded-[12px] text-[13px] font-semibold transition-colors relative z-10 cursor-pointer ${
-                  mode === 'signin' ? 'text-white' : 'text-white/55 hover:text-white'
-                }`}
-              >
-                {isRTL ? 'تسجيل الدخول' : 'Sign In'}
-                {mode === 'signin' && (
-                  <motion.div
-                    layoutId="authTabPill"
-                    className="absolute inset-0 ios-liquid-tab-indicator rounded-[12px] -z-10"
-                    transition={{ type: 'spring', stiffness: 440, damping: 32 }}
-                  />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  setMode('signup');
-                  setErrorMessage(null);
-                }}
-                className={`flex-1 py-2.5 rounded-[12px] text-[13px] font-semibold transition-colors relative z-10 cursor-pointer ${
-                  mode === 'signup' ? 'text-white' : 'text-white/55 hover:text-white'
-                }`}
-              >
-                {isRTL ? 'حساب جديد' : 'Sign Up'}
-                {mode === 'signup' && (
-                  <motion.div
-                    layoutId="authTabPill"
-                    className="absolute inset-0 ios-liquid-tab-indicator rounded-[12px] -z-10"
-                    transition={{ type: 'spring', stiffness: 440, damping: 32 }}
-                  />
-                )}
-              </button>
-            </div>
-
-            {/* Main Form */}
-            <motion.form
-              key={mode}
-              initial={{ opacity: 0, y: 8 }}
+      {/* Center Content with Silky GPU Slide/Fade Transitions */}
+      <div className="w-full max-w-[360px] mx-auto my-auto py-6">
+        <AnimatePresence mode="wait" initial={false}>
+          {activePanelKey === 'saved' ? (
+            <motion.div
+              key="saved-accounts"
+              initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.16 }}
-              onSubmit={handleSubmit}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: APPLE_EASE_SHEET }}
               className="space-y-3"
             >
-              {errorMessage && (
-                <div className="p-3 rounded-[14px] bg-red-500/15 border border-red-500/30 text-red-200 text-xs font-medium text-center">
-                  {errorMessage}
-                </div>
-              )}
+              <div className="space-y-2 max-h-64 overflow-y-auto no-scrollbar">
+                {savedAccounts.map((acc) => (
+                  <motion.div
+                    key={acc.id}
+                    whileTap={{ scale: 0.985 }}
+                    onClick={() => handleSelectSaved(acc)}
+                    className="w-full p-3.5 rounded-2xl bg-[#151519] hover:bg-[#1C1C22] border border-white/[0.07] flex items-center justify-between gap-3 cursor-pointer transition-colors group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-11 h-11 rounded-full bg-[#24242B] flex items-center justify-center text-white text-sm font-bold shrink-0 overflow-hidden">
+                        {acc.avatarUrl ? (
+                          <img src={acc.avatarUrl} alt={acc.name} className="w-full h-full object-cover" />
+                        ) : (
+                          acc.name?.[0]?.toUpperCase() || 'A'
+                        )}
+                      </div>
+                      <div className="text-start min-w-0 flex-1">
+                        <span className="text-[14.5px] font-semibold text-white block truncate">
+                          {acc.name}
+                        </span>
+                        <span className="text-[12px] text-[#A7A7A7] block truncate">
+                          {acc.email || (acc.isGuest ? (isRTL ? 'ضيف' : 'Guest') : 'Local')}
+                        </span>
+                      </div>
+                    </div>
 
-              {mode === 'signup' && (
-                <div className="space-y-1 text-start">
-                  <label className="text-[11px] font-semibold text-white/60 px-1">
-                    {isRTL ? 'الاسم' : 'Name'}
-                  </label>
-                  <div className="relative flex items-center">
-                    <User className="w-4 h-4 text-white/40 absolute start-3.5 pointer-events-none" />
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder={isRTL ? 'الاسم' : 'Name'}
-                      style={{ fontSize: '16px' }}
-                      className="w-full h-12 bg-white/[0.06] focus:bg-white/[0.09] border border-white/[0.1] focus:border-white/30 rounded-[15px] ps-10 pe-4 text-white placeholder-white/30 focus:outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-1 text-start">
-                <label className="text-[11px] font-semibold text-white/60 px-1">
-                  {mode === 'signup'
-                    ? (isRTL ? 'البريد الإلكتروني' : 'Email')
-                    : (isRTL ? 'البريد أو اسم المستخدم' : 'Email or Username')}
-                </label>
-                <div className="relative flex items-center">
-                  <Mail className="w-4 h-4 text-white/40 absolute start-3.5 pointer-events-none" />
-                  <input
-                    type={mode === 'signup' ? 'email' : 'text'}
-                    required
-                    value={emailOrUsername}
-                    onChange={(e) => setEmailOrUsername(e.target.value)}
-                    placeholder="name@example.com"
-                    style={{ fontSize: '16px' }}
-                    className="w-full h-12 bg-white/[0.06] focus:bg-white/[0.09] border border-white/[0.1] focus:border-white/30 rounded-[15px] ps-10 pe-4 text-white placeholder-white/30 focus:outline-none transition-colors"
-                  />
-                </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => handleRemoveSaved(e, acc.id)}
+                        className="w-8 h-8 rounded-full text-zinc-500 hover:text-red-400 hover:bg-white/[0.06] flex items-center justify-center transition-colors cursor-pointer"
+                        title={isRTL ? 'إزالة من الجهاز' : 'Remove from device'}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                      <ChevronRight className={`w-4 h-4 text-zinc-400 group-hover:text-white transition-colors ${isRTL ? 'rotate-180' : ''}`} />
+                    </div>
+                  </motion.div>
+                ))}
               </div>
 
-              <div className="space-y-1 text-start">
-                <label className="text-[11px] font-semibold text-white/60 px-1">
-                  {isRTL ? 'كلمة المرور' : 'Password'}
-                </label>
-                <div className="relative flex items-center">
-                  <Lock className="w-4 h-4 text-white/40 absolute start-3.5 pointer-events-none" />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    style={{ fontSize: '16px' }}
-                    className="w-full h-12 bg-white/[0.06] focus:bg-white/[0.09] border border-white/[0.1] focus:border-white/30 rounded-[15px] ps-10 pe-4 text-white placeholder-white/30 focus:outline-none transition-colors"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="ios-liquid-btn-accent w-full h-12 mt-1 rounded-[16px] text-black font-bold text-[14px] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={() => {
+                  triggerHaptic('light');
+                  setShowForm(true);
+                }}
+                className="w-full h-12 rounded-full bg-[#18181D] hover:bg-[#222229] border border-white/[0.08] text-white text-[14px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
-                {isLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <>
-                    <span>{mode === 'signin' ? (isRTL ? 'متابعة' : 'Continue') : (isRTL ? 'إنشاء الحساب' : 'Create Account')}</span>
-                    <ArrowRight className={`w-4 h-4 ${isRTL ? 'rotate-180' : ''}`} />
-                  </>
-                )}
-              </button>
-
-              {savedAccounts.length > 0 && (
+                <Plus className="w-4 h-4 text-[#1DB954]" />
+                <span>{isRTL ? 'استخدام حساب آخر' : 'Use another account'}</span>
+              </motion.button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key={mode}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              transition={{ duration: 0.22, ease: APPLE_EASE_SHEET }}
+              className="space-y-4"
+            >
+              {/* Clean Native Segmented Switch (Zero layoutId jank on RTL/LTR) */}
+              <div className="w-full p-1 rounded-full bg-[#151519] border border-white/[0.07] grid grid-cols-2 gap-1">
                 <button
                   type="button"
                   onClick={() => {
                     triggerHaptic('light');
-                    setShowForm(false);
+                    setMode('signin');
+                    setErrorMessage(null);
                   }}
-                  className="w-full py-2 text-xs text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                  className={`py-2 rounded-full text-[13px] font-semibold transition-colors cursor-pointer ${
+                    mode === 'signin'
+                      ? 'bg-[#282830] text-white'
+                      : 'text-[#A7A7A7] hover:text-white'
+                  }`}
                 >
-                  {isRTL ? 'العودة إلى الحسابات المحفوظة' : 'Back to saved accounts'}
+                  {isRTL ? 'تسجيل الدخول' : 'Log In'}
                 </button>
-              )}
-            </motion.form>
-          </div>
-        )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setMode('signup');
+                    setErrorMessage(null);
+                  }}
+                  className={`py-2 rounded-full text-[13px] font-semibold transition-colors cursor-pointer ${
+                    mode === 'signup'
+                      ? 'bg-[#282830] text-white'
+                      : 'text-[#A7A7A7] hover:text-white'
+                  }`}
+                >
+                  {isRTL ? 'حساب جديد' : 'Sign Up'}
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                {errorMessage && (
+                  <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/25 text-red-200 text-xs font-medium text-center">
+                    {errorMessage}
+                  </div>
+                )}
+
+                {mode === 'signup' && (
+                  <div className="space-y-1.5 text-start">
+                    <label className="text-[12px] font-semibold text-zinc-300 px-1">
+                      {isRTL ? 'الاسم' : 'Name'}
+                    </label>
+                    <div className="relative flex items-center">
+                      <User className="w-4 h-4 text-zinc-500 absolute start-3.5 pointer-events-none" />
+                      <input
+                        type="text"
+                        required
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder={isRTL ? 'الاسم' : 'Your name'}
+                        style={{ fontSize: '16px' }}
+                        className="w-full h-12 bg-[#16161B] focus:bg-[#1C1C22] border border-white/[0.08] focus:border-white/30 rounded-xl ps-10 pe-4 text-white placeholder-zinc-500 focus:outline-none transition-colors"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5 text-start">
+                  <label className="text-[12px] font-semibold text-zinc-300 px-1">
+                    {mode === 'signup'
+                      ? (isRTL ? 'البريد الإلكتروني' : 'Email')
+                      : (isRTL ? 'البريد أو اسم المستخدم' : 'Email or username')}
+                  </label>
+                  <div className="relative flex items-center">
+                    <Mail className="w-4 h-4 text-zinc-500 absolute start-3.5 pointer-events-none" />
+                    <input
+                      type={mode === 'signup' ? 'email' : 'text'}
+                      required
+                      value={emailOrUsername}
+                      onChange={(e) => setEmailOrUsername(e.target.value)}
+                      placeholder="name@example.com"
+                      style={{ fontSize: '16px' }}
+                      className="w-full h-12 bg-[#16161B] focus:bg-[#1C1C22] border border-white/[0.08] focus:border-white/30 rounded-xl ps-10 pe-4 text-white placeholder-zinc-500 focus:outline-none transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 text-start">
+                  <label className="text-[12px] font-semibold text-zinc-300 px-1">
+                    {isRTL ? 'كلمة المرور' : 'Password'}
+                  </label>
+                  <div className="relative flex items-center">
+                    <Lock className="w-4 h-4 text-zinc-500 absolute start-3.5 pointer-events-none" />
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      style={{ fontSize: '16px' }}
+                      className="w-full h-12 bg-[#16161B] focus:bg-[#1C1C22] border border-white/[0.08] focus:border-white/30 rounded-xl ps-10 pe-4 text-white placeholder-zinc-500 focus:outline-none transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <motion.button
+                  type="submit"
+                  disabled={isLoading}
+                  whileTap={{ scale: 0.98 }}
+                  className="w-full h-12 mt-2 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold text-[15px] flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  {isLoading ? (
+                    <Loader2 className="w-4.5 h-4.5 animate-spin" />
+                  ) : (
+                    <span>
+                      {mode === 'signin'
+                        ? (isRTL ? 'تسجيل الدخول' : 'Log In')
+                        : (isRTL ? 'إنشاء الحساب' : 'Create Account')}
+                    </span>
+                  )}
+                </motion.button>
+
+                {savedAccounts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setShowForm(false);
+                    }}
+                    className="w-full py-2 text-xs text-[#A7A7A7] hover:text-white transition-colors cursor-pointer"
+                  >
+                    {isRTL ? 'العودة إلى الحسابات المحفوظة' : 'Back to saved accounts'}
+                  </button>
+                )}
+              </form>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Bottom Guest Mode */}
-      <div className="pb-3 flex flex-col items-center text-center">
-        <button
+      {/* Bottom Guest Option */}
+      <div className="pb-2 flex flex-col items-center text-center">
+        <motion.button
           type="button"
+          whileTap={{ scale: 0.97 }}
           onClick={handleGuest}
-          className="ios-liquid-btn text-[13px] font-semibold text-zinc-200 px-5 h-11 rounded-full cursor-pointer"
+          className="text-[13.5px] font-semibold text-zinc-300 hover:text-white px-6 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.1] transition-colors cursor-pointer"
         >
           {isRTL ? 'المتابعة كضيف' : 'Continue as Guest'}
-        </button>
+        </motion.button>
       </div>
-    </div>
+    </motion.div>
   );
 };

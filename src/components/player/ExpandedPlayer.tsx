@@ -716,11 +716,11 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const sheetDragControls = useDragControls();
   const [isDismissing, setIsDismissing] = useState(false);
 
-  // Live Spotify-style 1:1 swipe-down-to-minimize physics (morphs smoothly toward MiniPlayer)
+  // Live Spotify-style 1:1 cinematic swipe-down-to-minimize physics (morphs smoothly toward MiniPlayer)
   const dragY = useMotionValue(0);
-  const dragScale = useTransform(dragY, [0, 340], [1, 0.88]);
-  const dragRadius = useTransform(dragY, [0, 96], [0, 34]);
-  const dragBackdropOpacity = useTransform(dragY, [0, 320], [1, 0.28]);
+  const dragScale = useTransform(dragY, [0, 340], [1, 0.86]);
+  const dragRadius = useTransform(dragY, [0, 96], [0, 38]);
+  const dragBackdropOpacity = useTransform(dragY, [0, 320], [1, 0.12]);
   // Tactile 3D swipe-to-skip artwork tilt & opacity physics on mobile
   const artworkDragX = useMotionValue(0);
   const artworkRotate = useTransform(artworkDragX, [-160, 0, 160], [-6, 0, 6]);
@@ -827,13 +827,13 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     <motion.div
       key="expanded-player-sheet"
       data-testid="expanded-player-sheet"
-      initial={isDesktop ? { opacity: 0, y: 28, scale: 0.975 } : { y: '100%' }}
-      animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : { y: 0 }}
-      exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%' }}
+      initial={isDesktop ? { opacity: 0, y: 28, scale: 0.975 } : { y: '100%', scale: 0.96, opacity: 0.92 }}
+      animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : { y: 0, scale: 1, opacity: 1 }}
+      exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%', scale: 0.94, opacity: 0.85 }}
       transition={
         isDesktop
           ? { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
-          : { type: 'spring', stiffness: 360, damping: 34, mass: 0.92 }
+          : { type: 'spring', stiffness: 340, damping: 34, mass: 0.92 }
       }
       onWheel={(e) => e.stopPropagation()}
       style={{ overscrollBehavior: 'contain', touchAction: 'none' }}
@@ -1574,24 +1574,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         openArtist(currentTrack.artist);
                       }
                     }}
-                    className="text-[13px] text-white/65 hover:text-white hover:underline truncate mt-0.5 font-medium leading-snug block cursor-pointer transition-colors"
+                    className="text-[13.5px] text-white/65 hover:text-white hover:underline truncate mt-0.5 font-medium leading-snug block cursor-pointer transition-colors"
                   >
                     {currentTrack.artist}
                   </p>
-                  {(currentTrack.bpm || currentTrack.camelotKey || currentTrack.key) && (
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.09] text-[10px] font-mono font-semibold text-zinc-300 tabular-nums">
-                        <bdi dir="auto">
-                          {[
-                            currentTrack.bpm ? `${currentTrack.bpm} BPM` : null,
-                            currentTrack.camelotKey || currentTrack.key || null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </bdi>
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">

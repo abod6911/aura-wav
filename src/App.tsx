@@ -663,6 +663,7 @@ export function App() {
       <ToastContainer />
       <WelcomeSplash
         forceShow={isWelcomeOpen}
+        suppress={!isAuthLoading && (!currentUser || isAuthScreenOpen)}
         onComplete={() => setWelcomeOpen(false)}
       />
 

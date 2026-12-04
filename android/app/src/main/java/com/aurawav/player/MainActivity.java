@@ -5,6 +5,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.view.Window;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -12,7 +13,10 @@ import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
@@ -24,7 +28,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AuraNativeMediaPlugin.class);
         super.onCreate(savedInstanceState);
 
-        // Hardened dark status bar & navigation bar matching #09090B obsidian theme
+        // Hardened dark status bar & navigation bar + Android 15 Edge-to-Edge safe-area insets
+        // Prevents Samsung/Android status bar clock/icons and 3-button nav bar from overlapping WebView content
         Window window = getWindow();
         if (window != null) {
             WindowCompat.setDecorFitsSystemWindows(window, true);
@@ -35,6 +40,19 @@ public class MainActivity extends BridgeActivity {
                 insets.setAppearanceLightStatusBars(false);
                 insets.setAppearanceLightNavigationBars(false);
             }
+        }
+
+        View contentRoot = findViewById(android.R.id.content);
+        if (contentRoot != null) {
+            contentRoot.setBackgroundColor(Color.parseColor("#09090B"));
+            ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsetsCompat.CONSUMED;
+            });
+            ViewCompat.requestApplyInsets(contentRoot);
         }
 
         // Configure WebView for smooth gapless HTML5 media playback & hardened security

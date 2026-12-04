@@ -1282,11 +1282,13 @@ export class DJAudioEngineFacade {
 
   private setupAudioListeners(channel: DeckChannel): void {
     let stallTimer: ReturnType<typeof setTimeout> | null = null;
+    let stalledAtTime = -1;
     const clearStallTimer = () => {
       if (stallTimer) {
         clearTimeout(stallTimer);
         stallTimer = null;
       }
+      stalledAtTime = -1;
     };
 
     channel.audio.addEventListener('ended', () => {
@@ -1337,20 +1339,35 @@ export class DJAudioEngineFacade {
     });
 
     channel.audio.addEventListener('stalled', () => {
-      if (this.activeChannelName === channel.name && this.isPlaying()) {
-        this.notifyBufferingState(true);
+      // Chromium/Android WebView fires 'stalled' whenever HTTP Range chunk downloads pause even while
+      // the audio buffer is actively playing. Only arm a stall recovery timer when playback truly stops advancing.
+      if (this.activeChannelName === channel.name && !channel.audio.paused && !channel.audio.ended) {
+        if (channel.audio.readyState >= 3) {
+          return;
+        }
+        stalledAtTime = channel.getCurrentTime();
         if (!stallTimer) {
           stallTimer = setTimeout(() => {
-            if (this.activeChannelName === channel.name && this.isPlaying()) {
-              console.warn(`[DJAudioEngine] Stream stalled for >8s on ${channel.name}`);
-              const curTime = channel.getCurrentTime();
+            stallTimer = null;
+            const nowTime = channel.getCurrentTime();
+            const isActuallyFrozen =
+              this.activeChannelName === channel.name &&
+              !channel.audio.paused &&
+              !channel.audio.ended &&
+              channel.audio.readyState < 3 &&
+              stalledAtTime >= 0 &&
+              Math.abs(nowTime - stalledAtTime) < 0.25;
+
+            if (isActuallyFrozen) {
+              console.warn(`[DJAudioEngine] Stream truly frozen for >12s on ${channel.name} at ${nowTime.toFixed(1)}s`);
               if (this.callbacks.onNetworkStalled) {
-                this.callbacks.onNetworkStalled(channel.track, curTime);
+                this.callbacks.onNetworkStalled(channel.track, nowTime);
               } else if (this.callbacks.onTrackError) {
                 this.callbacks.onTrackError(channel.track, new Error('MEDIA_STALL_TIMEOUT'));
               }
             }
-          }, 8000);
+            stalledAtTime = -1;
+          }, 12000);
         }
       }
     });
@@ -1373,6 +1390,13 @@ export class DJAudioEngineFacade {
     // Native timeupdate & loadedmetadata ensure background progress, MediaSession position,
     // and next-track preloading keep firing even when JS timers are throttled by the OS.
     channel.audio.addEventListener('timeupdate', () => {
+      // If playback clock is advancing, clear any false-positive HTTP range stall timer immediately
+      if (stallTimer && stalledAtTime >= 0 && Math.abs(channel.getCurrentTime() - stalledAtTime) > 0.25) {
+        clearStallTimer();
+        if (this.activeChannelName === channel.name) {
+          this.notifyBufferingState(false);
+        }
+      }
       const displayDeck = this.getDisplayDeck();
       if (displayDeck.name !== channel.name && this.activeChannelName !== channel.name) return;
 
@@ -1482,26 +1506,34 @@ export class DJAudioEngineFacade {
       }
     }
 
-    if (!this.automixEnabled || this.autoMixTriggered || cur < 3.0 || dur < 15.0) {
+    if (!this.automixEnabled || this.autoMixTriggered || cur < 10.0) {
       return;
     }
 
-    // Never fire AutoMix on incomplete/partial progressive metadata durations (e.g. 12s reported for a 3-min track)
+    // Use real decoded HTMLAudioElement duration (never trigger AutoMix on partial metadata or first half of a track)
+    const mediaDur = active.audio.duration;
+    if (!isFinite(mediaDur) || mediaDur < 20.0) {
+      return;
+    }
     const knownDuration = active.track?.duration || 0;
-    if (knownDuration > 45 && dur < knownDuration * 0.65) {
+    if (knownDuration > 45 && mediaDur < knownDuration * 0.72) {
+      return;
+    }
+    if (cur < mediaDur * 0.55) {
       return;
     }
 
-    const effectiveCrossfade = Math.min(this.automixDuration, Math.max(2.0, dur * 0.25));
+    const realRemaining = mediaDur - cur;
+    const effectiveCrossfade = Math.min(this.automixDuration, Math.max(2.0, mediaDur * 0.22));
     const isDirectNative = isDirectNativeAudioMode();
-    const cueLead = dur > effectiveCrossfade + 12 ? Math.min(2.0, Math.max(0.8, effectiveCrossfade * 0.3)) : 0;
+    const cueLead = mediaDur > effectiveCrossfade + 12 ? Math.min(2.0, Math.max(0.8, effectiveCrossfade * 0.3)) : 0;
     const triggerWindow = isDirectNative
       ? (canAdjustElementVolume()
           ? Math.min(4.5, Math.max(1.5, effectiveCrossfade))
           : Math.min(1.5, Math.max(0.75, effectiveCrossfade * 0.25)))
-      : Math.min(effectiveCrossfade + cueLead, dur * 0.4);
+      : Math.min(effectiveCrossfade + cueLead, mediaDur * 0.35);
 
-    if (remaining <= triggerWindow && remaining > 0.25) {
+    if (realRemaining <= triggerWindow && realRemaining > 0.35) {
       this.autoMixTriggered = true;
       if (this.callbacks.onAutoMixNeeded) {
         this.callbacks.onAutoMixNeeded(this.automixStyle, effectiveCrossfade);

@@ -789,6 +789,19 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
     const current = failedTrack || state.currentTrack;
     if (!current) return;
 
+    // Never interrupt or skip a song that is actively playing with buffered audio ready
+    const liveAudio = djAudioEngine.getActiveAudio();
+    if (
+      djAudioEngine.isPlaying() &&
+      djAudioEngine.getActiveTrack()?.id === current.id &&
+      liveAudio &&
+      liveAudio.readyState >= 3 &&
+      !liveAudio.paused &&
+      !liveAudio.ended
+    ) {
+      return;
+    }
+
     const isDirectLocal = !!current.file || !!current.blob || state.downloadedTrackIds.includes(current.id);
     if (isDirectLocal) {
       await state.handleTrackPlaybackError(current, new Error('Local audio file read error'));

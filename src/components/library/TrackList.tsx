@@ -42,8 +42,16 @@ import {
   List,
   ChevronLeft,
   ChevronRight,
+  ArrowUpDown,
 } from 'lucide-react';
 import { getAllArtists, getAllAlbums } from '../../utils/catalogSelectors';
+import {
+  generateAuraFlowSmartMix,
+  generateDailyMixes,
+  generateOnRepeatMix,
+  generateRediscoverMix,
+  SmartMix,
+} from '../../utils/mixEngine';
 import { formatTime } from '../player/TimelineSlider';
 import { motion } from 'framer-motion';
 import { OptimizedImage } from '../common/OptimizedImage';
@@ -236,9 +244,16 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   const addToast = usePlayerStore((state) => state.addToast);
   const openArtist = usePlayerStore((state) => state.openArtist);
   const openAlbum = usePlayerStore((state) => state.openAlbum);
+  const openSmartMix = usePlayerStore((state) => state.openSmartMix);
+  const currentUser = usePlayerStore((state) => state.currentUser);
+  const history = usePlayerStore((state) => state.history);
+  const playStatsMap = usePlayerStore((state) => state.playStatsMap);
+  const unavailableTrackIds = usePlayerStore((state) => state.unavailableTrackIds);
 
   const [libraryTab, setLibraryTab] = useState<'folders' | 'tracks' | 'playlists' | 'artists' | 'albums' | 'downloaded'>('folders');
-  const [libraryViewMode, setLibraryViewMode] = useState<'grid' | 'list'>('grid');
+  const [libraryViewMode, setLibraryViewMode] = useState<'grid' | 'list'>('list');
+  const [librarySortMode, setLibrarySortMode] = useState<'recents' | 'alpha' | 'count'>('recents');
+  const [isLibrarySearchOpen, setIsLibrarySearchOpen] = useState(false);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [activeFilter, setActiveFilter] = useState<'all' | 'offline'>('all');
   const [showScrollTop, setShowScrollTop] = useState(false);
@@ -255,12 +270,26 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   }, []);
 
   const mobileArtists = useMemo(() => {
-    return libraryTab === 'artists' ? getAllArtists(tracks) : [];
+    return (libraryTab === 'artists' || libraryTab === 'folders') ? getAllArtists(tracks) : [];
   }, [tracks, libraryTab]);
 
   const mobileAlbums = useMemo(() => {
     return libraryTab === 'albums' ? getAllAlbums(tracks) : [];
   }, [tracks, libraryTab]);
+
+  const librarySmartMixes = useMemo<SmartMix[]>(() => {
+    if (tracks.length === 0) return [];
+    const list: SmartMix[] = [];
+    const daily = generateDailyMixes(tracks, favorites, playStatsMap);
+    const onRepeat = generateOnRepeatMix(tracks, playStatsMap, favorites, history);
+    const auraFlow = generateAuraFlowSmartMix(tracks, favorites, playStatsMap, history, unavailableTrackIds, isRTL);
+    const rediscover = generateRediscoverMix(tracks, playStatsMap, history);
+    if (auraFlow.tracks.length > 0) list.push(auraFlow);
+    if (daily.length > 0) list.push(...daily.slice(0, 2));
+    if (onRepeat && onRepeat.tracks.length > 0) list.push(onRepeat);
+    if (rediscover && rediscover.tracks.length > 0) list.push(rediscover);
+    return list;
+  }, [tracks, favorites, playStatsMap, history, unavailableTrackIds, isRTL]);
 
   const handleCreatePlaylist = async () => {
     const defaultName = isRTL ? `قائمة تشغيل رقم ${playlists.length + 1}` : `My Playlist #${playlists.length + 1}`;
@@ -319,7 +348,8 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
     return tracks.filter((t) => t.source === 'local' || Boolean(t.file));
   }, [tracks]);
 
-  // Spotify-authentic Your Library: All Songs, Liked Songs, Offline, User Playlists, and Local Folder
+  // Spotify-authentic Your Library: Liked Songs, User Playlists, All Songs, Offline, Smart Mixes & Local Folder
+  const ownerDisplayName = currentUser?.name || 'AURA.WAV';
   const libraryFolders = useMemo(() => {
     const offlineTracksList = tracks.filter((t) => !!(t.blob || t.file || downloadedTrackIds.includes(t.id)));
     const list: Array<{
@@ -328,24 +358,15 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
       subtitle: string;
       count: number;
       covers: string[];
-      kind: 'all' | 'liked' | 'offline' | 'local' | 'playlist';
+      kind: 'all' | 'liked' | 'offline' | 'local' | 'playlist' | 'mix';
       pinned?: boolean;
       tracksSample: Track[];
+      smartMix?: SmartMix;
     }> = [
-      {
-        id: 'all-tracks',
-        title: isRTL ? 'كل الأغاني' : 'All Songs',
-        subtitle: isRTL ? `المكتبة الكاملة • ${tracks.length} أغنية` : `Full Catalog • ${tracks.length} songs`,
-        count: tracks.length,
-        covers: tracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
-        kind: 'all',
-        pinned: true,
-        tracksSample: tracks,
-      },
       {
         id: 'liked',
         title: isRTL ? 'الأغاني المفضلة' : 'Liked Songs',
-        subtitle: isRTL ? `قائمة • ${favorites.length} أغنية` : `Playlist • ${favorites.length} songs`,
+        subtitle: isRTL ? `قائمة تشغيل • ${ownerDisplayName} • ${favorites.length}` : `Playlist • ${ownerDisplayName} • ${favorites.length}`,
         count: favorites.length,
         covers: tracks.filter((t) => favorites.includes(t.id)).slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
         kind: 'liked',
@@ -353,37 +374,63 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
         tracksSample: tracks.filter((t) => favorites.includes(t.id)),
       },
       {
-        id: 'offline',
-        title: isRTL ? 'المحمّلة أوفلاين' : 'Downloaded Offline',
-        subtitle: isRTL ? `محفوظة • ${offlineTracksList.length} أغنية` : `Saved • ${offlineTracksList.length} songs`,
-        count: offlineTracksList.length,
-        covers: offlineTracksList.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
-        kind: 'offline',
+        id: 'all-tracks',
+        title: isRTL ? 'كل الأغاني' : 'All Songs',
+        subtitle: isRTL ? `المكتبة • ${tracks.length} أغنية` : `Library • ${tracks.length} songs`,
+        count: tracks.length,
+        covers: tracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
+        kind: 'all',
         pinned: true,
-        tracksSample: offlineTracksList,
+        tracksSample: tracks,
       },
     ];
 
-    playlists.forEach((pl) => {
+    playlists.forEach((pl, idx) => {
       const plTracks = pl.trackIds
         .map((id) => tracks.find((t) => t.id === id))
         .filter((t): t is Track => Boolean(t));
       list.push({
         id: `playlist:${pl.id}`,
         title: pl.name,
-        subtitle: isRTL ? `قائمة تشغيل • ${pl.trackIds.length} أغنية` : `Playlist • ${pl.trackIds.length} tracks`,
+        subtitle: isRTL ? `قائمة تشغيل • ${ownerDisplayName}` : `Playlist • ${ownerDisplayName}`,
         count: pl.trackIds.length,
         covers: plTracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
         kind: 'playlist',
+        pinned: idx === 0,
         tracksSample: plTracks,
       });
     });
+
+    librarySmartMixes.forEach((mix) => {
+      list.push({
+        id: `mix:${mix.id}`,
+        title: mix.title,
+        subtitle: isRTL ? `قائمة تشغيل • مُعدّة لـ ${ownerDisplayName}` : `Playlist • Made for ${ownerDisplayName}`,
+        count: mix.tracks.length,
+        covers: mix.collageCovers?.length ? mix.collageCovers : mix.tracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
+        kind: 'mix',
+        tracksSample: mix.tracks,
+        smartMix: mix,
+      });
+    });
+
+    if (offlineTracksList.length > 0) {
+      list.push({
+        id: 'offline',
+        title: isRTL ? 'المحمّلة أوفلاين' : 'Downloaded Offline',
+        subtitle: isRTL ? `محفوظة • ${offlineTracksList.length} أغنية` : `Saved • ${offlineTracksList.length} songs`,
+        count: offlineTracksList.length,
+        covers: offlineTracksList.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
+        kind: 'offline',
+        tracksSample: offlineTracksList,
+      });
+    }
 
     if (localTracks.length > 0 && savedFolderName) {
       list.push({
         id: 'local',
         title: savedFolderName,
-        subtitle: isRTL ? `مجلد محلي • ${localTracks.length} أغنية` : `Local Folder • ${localTracks.length} tracks`,
+        subtitle: isRTL ? `مجلد محلي • ${localTracks.length} أغنية` : `Local Folder • ${localTracks.length} songs`,
         count: localTracks.length,
         covers: localTracks.slice(0, 4).map((t) => t.artworkUrl || './logo.svg'),
         kind: 'local',
@@ -392,7 +439,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
     }
 
     return list;
-  }, [tracks, favorites, downloadedTrackIds, localTracks, savedFolderName, playlists, isRTL]);
+  }, [tracks, favorites, downloadedTrackIds, localTracks, savedFolderName, playlists, librarySmartMixes, ownerDisplayName, isRTL]);
 
   const activeFolderInfo = useMemo(() => {
     if (!selectedFolderId) return null;
@@ -519,62 +566,181 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
   }, [tracks, favorites]);
 
   return (
-    <div className="space-y-2.5 sm:space-y-4 pb-4 md:pb-16 w-full select-none overflow-x-hidden pt-1 sm:pt-2">
-      {/* Spotify Your Library Top Bar & Filter Pills */}
-      <div className="space-y-3 pt-1">
-        <div className="flex items-center justify-between gap-3">
-          <div className="hidden sm:flex items-center gap-2.5 min-w-0">
+    <div className="space-y-3 sm:space-y-4 pb-4 md:pb-16 w-full select-none overflow-x-hidden pt-0.5 sm:pt-2">
+      {/* Spotify "Your Library" Filter Pills & Sub-Header Controls (Matches Spotify Mobile) */}
+      {!selectedFolderId && (
+        <div className="space-y-3">
+          {/* Desktop Title Row */}
+          <div className="hidden sm:flex items-center justify-between gap-3">
             <h1 className="text-2xl font-black text-white truncate">
               {isRTL ? 'مكتبتك' : 'Your Library'}
             </h1>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0 sm:ms-auto">
-            {libraryTab === 'folders' && !selectedFolderId && (
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setLibraryViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
-                className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                title={libraryViewMode === 'grid' ? (isRTL ? 'عرض كقائمة' : 'List view') : (isRTL ? 'عرض كشبكة' : 'Grid view')}
-                aria-label="Toggle view"
+                onClick={onOpenImport}
+                className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                title={isRTL ? 'استيراد مجلد من جهازك' : 'Import local folder'}
+                aria-label="Import folder"
               >
-                {libraryViewMode === 'grid' ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+                <FolderOpen className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={onOpenImport}
-              className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-              title={isRTL ? 'استيراد مجلد من جهازك' : 'Import local folder'}
-              aria-label="Import folder"
-            >
-              <FolderOpen className="w-4 h-4" />
-            </button>
-            <motion.button
-              type="button"
-              whileTap={{ scale: 0.92 }}
-              onClick={handleCreatePlaylist}
-              className="h-8 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-              title={isRTL ? 'إنشاء قائمة تشغيل' : 'Create playlist'}
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{isRTL ? 'إنشاء' : 'Create'}</span>
-            </motion.button>
+              <button
+                type="button"
+                onClick={handleCreatePlaylist}
+                className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-white flex items-center justify-center transition-colors cursor-pointer"
+                title={isRTL ? 'إنشاء قائمة تشغيل' : 'Create playlist'}
+                aria-label="Create playlist"
+              >
+                <Plus className="w-5 h-5" />
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {libraryTab === 'playlists' ? (
+          {/* Filter Pills Row: Playlists | Artists | Albums | All Songs | Downloaded */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+            {([
+              { id: 'playlists' as const, label: isRTL ? 'قوائم التشغيل' : 'Playlists' },
+              { id: 'artists' as const, label: isRTL ? 'الفنانون' : 'Artists' },
+              { id: 'albums' as const, label: isRTL ? 'الألبومات' : 'Albums' },
+              { id: 'tracks' as const, label: isRTL ? 'كل الأغاني' : 'All Songs' },
+              ...(savedOfflineCount > 0 ? [{ id: 'downloaded' as const, label: isRTL ? 'المحمّلة' : 'Downloaded' }] : []),
+            ]).map((pill) => {
+              const isActive = libraryTab === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    if (pill.id === 'tracks') {
+                      setSelectedFolderId('all-tracks');
+                      setActiveFilter('all');
+                      return;
+                    }
+                    if (pill.id === 'downloaded') {
+                      setSelectedFolderId('offline');
+                      setActiveFilter('offline');
+                      return;
+                    }
+                    setLibraryTab(isActive ? 'folders' : pill.id);
+                  }}
+                  className={`h-8 px-3.5 rounded-full text-[13px] font-semibold shrink-0 transition-colors cursor-pointer touch-manipulation ${
+                    isActive
+                      ? 'bg-[#1DB954] text-black font-bold'
+                      : 'bg-[#232328] text-white/90 hover:bg-[#2C2C32]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Sub-Header Row: Sort ("Recents") on Start + Search / Create / Grid-List Toggle on End */}
+          {libraryTab === 'folders' && (
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setLibrarySortMode((m) => (m === 'recents' ? 'alpha' : m === 'alpha' ? 'count' : 'recents'));
+                }}
+                className="flex items-center gap-1.5 text-[13px] font-semibold text-white/90 hover:text-white cursor-pointer py-1 touch-manipulation"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5 text-white/80" />
+                <span>
+                  {librarySortMode === 'recents'
+                    ? (isRTL ? 'الأحدث' : 'Recents')
+                    : librarySortMode === 'alpha'
+                    ? (isRTL ? 'أبجدي' : 'Alphabetical')
+                    : (isRTL ? 'الأكثر أغاني' : 'Most tracks')}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setIsLibrarySearchOpen((v) => {
+                      if (v) setSearchQuery('');
+                      return !v;
+                    });
+                  }}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                    isLibrarySearchOpen ? 'text-[#1DB954] bg-white/[0.08]' : 'text-white/80 hover:text-white'
+                  }`}
+                  aria-label="Search library"
+                >
+                  <Search className="w-4.5 h-4.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCreatePlaylist}
+                  className="sm:hidden w-9 h-9 rounded-full flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
+                  aria-label="Create playlist"
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setLibraryViewMode((m) => (m === 'grid' ? 'list' : 'grid'));
+                  }}
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer"
+                  title={libraryViewMode === 'grid' ? (isRTL ? 'عرض كقائمة' : 'List view') : (isRTL ? 'عرض كشبكة' : 'Grid view')}
+                  aria-label="Toggle view"
+                >
+                  {libraryViewMode === 'grid' ? <List className="w-4.5 h-4.5" /> : <LayoutGrid className="w-4.5 h-4.5" />}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Expandable Inline Search Bar (Only shown when user taps Search icon) */}
+          {libraryTab === 'folders' && isLibrarySearchOpen && (
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="w-4 h-4 text-zinc-400 absolute start-3.5 top-2.5 pointer-events-none" />
+              <input
+                id="library-search-input"
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
+                autoFocus
+                placeholder={isRTL ? 'ابحث في قوائمك أو مكتبتك...' : 'Find in Your Library'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{ fontSize: '16px' }}
+                className="w-full h-9 bg-[#232328] focus:bg-[#2A2A30] rounded-lg py-1.5 ps-10 pe-9 text-sm text-white placeholder-zinc-400 focus:outline-none transition-colors [-webkit-appearance:none] [appearance:none] [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute end-3 top-2.5 text-zinc-400 hover:text-white cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {libraryTab === 'playlists' && !selectedFolderId ? (
         <PlaylistsView />
-      ) : libraryTab === 'artists' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 p-1">
+      ) : libraryTab === 'artists' && !selectedFolderId ? (
+        <div className="space-y-1">
           {mobileArtists.map((artist) => (
             <div
               key={artist.name}
               onClick={() => openArtist(artist.name)}
-              className="p-3 rounded-2xl bg-[#181818] border border-white/5 hover:bg-[#222226] active:bg-[#242424] transition-colors cursor-pointer flex flex-col items-center text-center select-none"
+              className="flex items-center gap-3.5 py-2 px-1 rounded-lg hover:bg-white/[0.05] active:bg-white/[0.09] transition-colors cursor-pointer select-none"
             >
-              <div className="w-24 h-24 rounded-full overflow-hidden mb-2.5 bg-[#242424] ring-1 ring-white/10 shadow-md">
+              <div className="w-16 h-16 rounded-full overflow-hidden bg-[#232328] shrink-0">
                 <img
                   src={artist.artworkUrl}
                   alt={artist.name}
@@ -582,24 +748,26 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                   className="w-full h-full object-cover aspect-square"
                 />
               </div>
-              <h4 className="text-xs font-bold text-white truncate w-full" dir="auto">
-                {artist.name}
-              </h4>
-              <p className="text-[10px] text-zinc-400 mt-0.5 truncate w-full">
-                {isRTL ? `فنان • ${artist.trackCount} مسار` : `Artist • ${artist.trackCount} tracks`}
-              </p>
+              <div className="min-w-0 flex-1 text-start">
+                <h4 className="text-[15px] font-semibold text-white truncate" dir="auto">
+                  {artist.name}
+                </h4>
+                <p className="text-[13px] text-[#A7A7A7] mt-0.5 truncate">
+                  {isRTL ? `فنان • ${artist.trackCount} أغنية` : `Artist • ${artist.trackCount} songs`}
+                </p>
+              </div>
             </div>
           ))}
         </div>
-      ) : libraryTab === 'albums' ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 p-1">
+      ) : libraryTab === 'albums' && !selectedFolderId ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
           {mobileAlbums.map((album) => (
             <div
               key={album.name}
               onClick={() => openAlbum(album.name, album.artist)}
-              className="p-3 rounded-2xl bg-[#181818] border border-white/5 hover:bg-[#222226] active:bg-[#242424] transition-colors cursor-pointer flex flex-col select-none"
+              className="p-2.5 rounded-xl bg-[#16161A] hover:bg-[#202026] transition-colors cursor-pointer flex flex-col select-none"
             >
-              <div className="aspect-square w-full rounded-xl overflow-hidden mb-2 bg-[#242424] ring-1 ring-white/10 shadow-md">
+              <div className="aspect-square w-full rounded-md overflow-hidden mb-2 bg-[#242428]">
                 <img
                   src={album.artworkUrl}
                   alt={album.name}
@@ -607,145 +775,149 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                   className="w-full h-full object-cover aspect-square"
                 />
               </div>
-              <h4 className="text-xs font-bold text-white truncate w-full" dir="auto">
+              <h4 className="text-[13px] font-semibold text-white truncate w-full" dir="auto">
                 {album.name}
               </h4>
-              <p className="text-[10px] text-zinc-400 mt-0.5 truncate w-full">
+              <p className="text-[12px] text-[#A7A7A7] mt-0.5 truncate w-full">
                 {album.artist}
               </p>
             </div>
           ))}
         </div>
       ) : libraryTab === 'folders' && !selectedFolderId ? (
-        /* Spotify-Style User Library (Liked Songs + User-Created Playlists + Local Folder if any) */
-        <div data-testid="library-folders-view" className="space-y-4">
-          {/* Compact Search Bar */}
-          <div className="relative w-full sm:max-w-sm">
-            <Search className="w-4 h-4 text-zinc-500 absolute right-3.5 top-2.5" />
-            <input
-              id="library-search-input"
-              type="search"
-              inputMode="search"
-              enterKeyHint="search"
-              placeholder={isRTL ? 'ابحث في قوائمك أو مكتبتك...' : 'Search in Your Library...'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              style={{ fontSize: '16px' }}
-              className="w-full h-9 bg-[#242424]/90 hover:bg-[#2A2A2E] focus:bg-[#2E2E34] border border-white/[0.06] focus:border-white/25 rounded-xl py-1.5 pr-10 pl-10 text-sm text-white placeholder-zinc-500 focus:outline-none transition-colors [-webkit-appearance:none] [appearance:none] [&::-webkit-search-cancel-button]:hidden"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute left-3.5 top-2.5 text-zinc-500 hover:text-white cursor-pointer"
-                aria-label="Clear search"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
+        /* Spotify-Exact Your Library View (Matches User Reference Screenshot #2) */
+        <div data-testid="library-folders-view" className="space-y-3">
           {(() => {
-            const visibleFolders = libraryFolders.filter((folder) => {
-              if (!searchQuery.trim()) return true;
-              const q = searchQuery.toLowerCase().trim();
+            const q = searchQuery.toLowerCase().trim();
+            const filteredFolders = libraryFolders.filter((folder) => {
+              if (!q) return true;
               return folder.title.toLowerCase().includes(q) || folder.subtitle.toLowerCase().includes(q);
             });
 
+            const sortedFolders = [...filteredFolders].sort((a, b) => {
+              if (a.pinned && !b.pinned) return -1;
+              if (!a.pinned && b.pinned) return 1;
+              if (librarySortMode === 'alpha') return a.title.localeCompare(b.title);
+              if (librarySortMode === 'count') return b.count - a.count;
+              return 0;
+            });
+
+            const handleOpenFolder = (folder: (typeof libraryFolders)[number]) => {
+              triggerHaptic('light');
+              if (folder.kind === 'mix' && folder.smartMix) {
+                openSmartMix(folder.smartMix.id);
+                return;
+              }
+              setSelectedFolderId(folder.id);
+              setActiveFilter(folder.kind === 'offline' ? 'offline' : 'all');
+            };
+
             return libraryViewMode === 'list' ? (
-              <div className="space-y-1">
-                {visibleFolders.map((folder) => (
+              <div className="space-y-0.5">
+                {sortedFolders.map((folder) => (
                   <div
                     key={folder.id}
                     data-testid={`library-folder-${folder.id}`}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setSelectedFolderId(folder.id);
-                      setActiveFilter(folder.kind === 'offline' ? 'offline' : 'all');
-                    }}
-                    className="group flex items-center gap-3.5 p-2 rounded-xl hover:bg-white/[0.06] active:bg-white/[0.1] transition-colors cursor-pointer select-none"
+                    onClick={() => handleOpenFolder(folder)}
+                    className="group flex items-center gap-3.5 py-2 px-0.5 rounded-lg hover:bg-white/[0.05] active:bg-white/[0.09] transition-colors cursor-pointer select-none"
                   >
                     {folder.kind === 'liked' ? (
-                      <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] flex items-center justify-center shrink-0 shadow-md">
-                        <Heart className="w-6 h-6 text-white fill-white" />
+                      <div className="w-16 h-16 rounded-[6px] bg-gradient-to-br from-[#450AF5] via-[#674CE6] to-[#B7D8D6] flex items-center justify-center shrink-0">
+                        <Heart className="w-7 h-7 text-white fill-white" />
+                      </div>
+                    ) : folder.kind === 'all' ? (
+                      <div className="w-16 h-16 rounded-[6px] bg-gradient-to-br from-[#0F4D2A] to-[#1DB954] flex items-center justify-center shrink-0">
+                        <Music className="w-7 h-7 text-white" />
                       </div>
                     ) : folder.kind === 'offline' ? (
-                      <div className="w-14 h-14 rounded-lg bg-gradient-to-br from-[#0F5E34] to-[#1DB954]/80 flex items-center justify-center shrink-0 shadow-md">
-                        <Download className="w-6 h-6 text-white" />
+                      <div className="w-16 h-16 rounded-[6px] bg-gradient-to-br from-[#0E4A2B] to-[#169B46] flex items-center justify-center shrink-0">
+                        <Download className="w-7 h-7 text-white" />
                       </div>
                     ) : folder.kind === 'local' && folder.covers.length === 0 ? (
-                      <div className="w-14 h-14 rounded-lg bg-[#242424] flex items-center justify-center shrink-0">
-                        <FolderOpen className="w-6 h-6 text-[#1DB954]" />
+                      <div className="w-16 h-16 rounded-[6px] bg-[#232328] flex items-center justify-center shrink-0">
+                        <FolderOpen className="w-7 h-7 text-[#1DB954]" />
                       </div>
                     ) : folder.covers.length >= 4 ? (
-                      <div className="w-14 h-14 rounded-lg overflow-hidden shrink-0 grid grid-cols-2 grid-rows-2 bg-[#222] shadow">
+                      <div className="w-16 h-16 rounded-[6px] overflow-hidden shrink-0 grid grid-cols-2 grid-rows-2 bg-[#232328]">
                         {folder.covers.slice(0, 4).map((src, idx) => (
                           <img key={idx} src={src} alt="" loading="lazy" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).src = './logo.svg'; }} />
                         ))}
                       </div>
                     ) : folder.covers.length > 0 ? (
-                      <div className="w-14 h-14 rounded-lg overflow-hidden shrink-0 bg-[#222] shadow">
+                      <div className="w-16 h-16 rounded-[6px] overflow-hidden shrink-0 bg-[#232328]">
                         <img src={folder.covers[0]} alt="" loading="lazy" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).src = './logo.svg'; }} />
                       </div>
                     ) : (
-                      <div className="w-14 h-14 rounded-lg bg-[#242424] flex items-center justify-center shrink-0">
-                        <ListMusic className="w-6 h-6 text-zinc-400" />
+                      <div className="w-16 h-16 rounded-[6px] bg-[#232328] flex items-center justify-center shrink-0">
+                        <ListMusic className="w-7 h-7 text-zinc-400" />
                       </div>
                     )}
 
                     <div className="min-w-0 flex-1 text-start">
-                      <h3 className="text-sm font-bold text-white truncate" dir="auto">
+                      <h3 className="text-[15.5px] font-semibold text-white truncate leading-snug" dir="auto">
                         {folder.title}
                       </h3>
-                      <p className="text-xs text-[#A7A7A7] truncate mt-0.5 flex items-center gap-1.5" dir="auto">
-                        {folder.pinned && <Pin className="w-3 h-3 text-[#1DB954] fill-[#1DB954] shrink-0" />}
+                      <p className="text-[13px] text-[#A7A7A7] truncate mt-0.5 flex items-center gap-1.5" dir="auto">
+                        {folder.pinned && <Pin className="w-3.5 h-3.5 text-[#1DB954] fill-[#1DB954] shrink-0 rotate-45" />}
                         <span>{folder.subtitle}</span>
                       </p>
                     </div>
                   </div>
                 ))}
 
-                {/* Clean Create Playlist Tile */}
-                <button
-                  type="button"
-                  onClick={handleCreatePlaylist}
-                  className="w-full flex items-center gap-3.5 p-2 rounded-xl hover:bg-white/[0.06] transition-colors cursor-pointer text-start"
-                >
-                  <div className="w-14 h-14 rounded-lg bg-[#242424] flex items-center justify-center shrink-0 text-zinc-300">
-                    <Plus className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-sm font-bold text-white truncate">
-                      {isRTL ? 'إنشاء قائمة تشغيل جديدة' : 'Create new playlist'}
-                    </h3>
-                    <p className="text-xs text-[#A7A7A7] truncate mt-0.5">
-                      {isRTL ? 'نظم أغانيك المفضلة بطريقتك' : 'Organize your favorite songs'}
-                    </p>
-                  </div>
-                </button>
+                {/* Top Artists right inside Spotify Your Library List */}
+                {mobileArtists
+                  .filter((a) => !q || a.name.toLowerCase().includes(q))
+                  .slice(0, 6)
+                  .map((artist) => (
+                    <div
+                      key={`lib-artist-${artist.name}`}
+                      onClick={() => {
+                        triggerHaptic('light');
+                        openArtist(artist.name);
+                      }}
+                      className="group flex items-center gap-3.5 py-2 px-0.5 rounded-lg hover:bg-white/[0.05] active:bg-white/[0.09] transition-colors cursor-pointer select-none"
+                    >
+                      <div className="w-16 h-16 rounded-full overflow-hidden shrink-0 bg-[#232328]">
+                        <img
+                          src={artist.artworkUrl}
+                          alt={artist.name}
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 text-start">
+                        <h3 className="text-[15.5px] font-semibold text-white truncate leading-snug" dir="auto">
+                          {artist.name}
+                        </h3>
+                        <p className="text-[13px] text-[#A7A7A7] truncate mt-0.5">
+                          {isRTL ? 'فنان' : 'Artist'}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-                {visibleFolders.map((folder) => (
+                {sortedFolders.map((folder) => (
                   <div
                     key={folder.id}
                     data-testid={`library-folder-${folder.id}`}
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setSelectedFolderId(folder.id);
-                      setActiveFilter(folder.kind === 'offline' ? 'offline' : 'all');
-                    }}
-                    className="group p-3 sm:p-3.5 rounded-xl bg-[#181818] hover:bg-[#242424] transition-colors duration-200 cursor-pointer select-none flex flex-col"
+                    onClick={() => handleOpenFolder(folder)}
+                    className="group p-2.5 rounded-xl hover:bg-white/[0.06] transition-colors duration-200 cursor-pointer select-none flex flex-col"
                   >
-                    {/* Square Spotify Cover Artwork + Floating Play FAB */}
-                    <div className="relative aspect-square w-full rounded-lg overflow-hidden bg-[#242424] shadow-[0_8px_24px_rgba(0,0,0,0.45)] mb-3">
+                    <div className="relative aspect-square w-full rounded-[6px] overflow-hidden bg-[#232328] mb-2.5">
                       {folder.kind === 'liked' ? (
-                        <div className="w-full h-full bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] flex items-center justify-center">
-                          <Heart className="w-12 h-12 sm:w-14 sm:h-14 text-white fill-white drop-shadow" />
+                        <div className="w-full h-full bg-gradient-to-br from-[#450AF5] via-[#674CE6] to-[#B7D8D6] flex items-center justify-center">
+                          <Heart className="w-12 h-12 text-white fill-white" />
+                        </div>
+                      ) : folder.kind === 'all' ? (
+                        <div className="w-full h-full bg-gradient-to-br from-[#0F4D2A] to-[#1DB954] flex items-center justify-center">
+                          <Music className="w-12 h-12 text-white" />
                         </div>
                       ) : folder.kind === 'offline' && folder.covers.length === 0 ? (
-                        <div className="w-full h-full bg-gradient-to-br from-[#0F5E34] to-[#1DB954]/80 flex items-center justify-center">
-                          <Download className="w-12 h-12 sm:w-14 sm:h-14 text-white drop-shadow" />
+                        <div className="w-full h-full bg-gradient-to-br from-[#0E4A2B] to-[#169B46] flex items-center justify-center">
+                          <Download className="w-12 h-12 text-white" />
                         </div>
                       ) : folder.covers.length >= 4 ? (
                         <div className="w-full h-full grid grid-cols-2 grid-rows-2">
@@ -756,7 +928,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                       ) : folder.covers.length > 0 ? (
                         <img src={folder.covers[0]} alt={folder.title} loading="lazy" className="w-full h-full object-cover" onError={(e) => { (e.target as HTMLImageElement).src = './logo.svg'; }} />
                       ) : (
-                        <div className="w-full h-full bg-[#242424] flex items-center justify-center">
+                        <div className="w-full h-full bg-[#232328] flex items-center justify-center">
                           {folder.kind === 'local' ? (
                             <FolderOpen className="w-11 h-11 text-[#1DB954]" />
                           ) : (
@@ -773,136 +945,26 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                             triggerHaptic('medium');
                             playTrack(folder.tracksSample[0], folder.tracksSample);
                           }}
-                          className="absolute bottom-2 end-2 w-11 h-11 rounded-full bg-[#1DB954] hover:bg-[#1ED760] hover:scale-105 text-black flex items-center justify-center shadow-[0_8px_20px_rgba(0,0,0,0.65)] opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-200 cursor-pointer"
+                          className="absolute bottom-2 end-2 w-10 h-10 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black flex items-center justify-center shadow-lg opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-[opacity,transform] duration-200 cursor-pointer"
                           aria-label={`Play ${folder.title}`}
                         >
-                          <Play className="w-5 h-5 fill-black translate-x-0.5" />
+                          <Play className="w-4.5 h-4.5 fill-black translate-x-0.5" />
                         </button>
                       )}
                     </div>
 
-                    <h3 className="text-sm font-bold text-white truncate" dir="auto">
+                    <h3 className="text-[14px] font-semibold text-white truncate" dir="auto">
                       {folder.title}
                     </h3>
-                    <p className="text-xs text-[#A7A7A7] truncate mt-1 flex items-center gap-1" dir="auto">
-                      {folder.pinned && <Pin className="w-3 h-3 text-[#1DB954] fill-[#1DB954] shrink-0" />}
+                    <p className="text-[12px] text-[#A7A7A7] truncate mt-0.5 flex items-center gap-1" dir="auto">
+                      {folder.pinned && <Pin className="w-3 h-3 text-[#1DB954] fill-[#1DB954] shrink-0 rotate-45" />}
                       <span>{folder.subtitle}</span>
                     </p>
                   </div>
                 ))}
-
-                {/* Sleek Spotify Create Playlist Card */}
-                <button
-                  type="button"
-                  onClick={handleCreatePlaylist}
-                  className="group p-3 sm:p-3.5 rounded-xl bg-[#181818]/70 hover:bg-[#242424] transition-colors duration-200 cursor-pointer flex flex-col text-start"
-                >
-                  <div className="aspect-square w-full rounded-lg bg-[#242424] group-hover:bg-[#2D2D34] flex items-center justify-center mb-3 transition-colors">
-                    <Plus className="w-10 h-10 text-zinc-400 group-hover:text-white transition-colors" />
-                  </div>
-                  <h3 className="text-sm font-bold text-white truncate">
-                    {isRTL ? 'قائمة تشغيل جديدة' : 'New Playlist'}
-                  </h3>
-                  <p className="text-xs text-[#A7A7A7] truncate mt-1">
-                    {isRTL ? 'أنشئ مجموعتك الخاصة' : 'Create your collection'}
-                  </p>
-                </button>
               </div>
             );
           })()}
-
-          {/* All Songs Smooth Virtualized Section (Full Parity on Mobile & Desktop) */}
-          {tracks.length > 0 && (
-            <div className="space-y-3 pt-4 border-t border-white/[0.06]">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2">
-                  <Music className="w-4.5 h-4.5 text-[#1DB954]" />
-                  <h2 className="text-base sm:text-lg font-black text-white">
-                    {isRTL ? 'كل الأغاني' : 'All Songs'}
-                  </h2>
-                  <span className="text-xs font-mono text-zinc-400 tabular-nums">
-                    ({filtered.length})
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.93 }}
-                    onClick={handlePlayAll}
-                    className="h-8 px-3.5 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-extrabold text-xs flex items-center gap-1.5 shadow-md cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-black text-black" />
-                    <span>{isRTL ? 'تشغيل الكل' : 'Play All'}</span>
-                  </motion.button>
-
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.93 }}
-                    onClick={handleShufflePlay}
-                    className="h-8 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.08] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Shuffle className="w-3.5 h-3.5 text-zinc-300" />
-                    <span>{isRTL ? 'خلط' : 'Shuffle'}</span>
-                  </motion.button>
-
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.93 }}
-                    onClick={() => setActiveFilter(activeFilter === 'offline' ? 'all' : 'offline')}
-                    className={`h-8 px-3 rounded-full text-xs font-bold flex items-center gap-1.5 border cursor-pointer transition-colors ${
-                      activeFilter === 'offline'
-                        ? 'bg-[#1DB954] text-black border-[#1DB954]'
-                        : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 border-white/[0.08]'
-                    }`}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{isRTL ? 'المحمّلة' : 'Offline'}</span>
-                  </motion.button>
-                </div>
-              </div>
-
-              <div className="md:bg-[#121216]/90 md:rounded-[28px] p-0 md:p-5 md:shadow-[0_24px_64px_rgba(0,0,0,0.65)] md:border md:border-white/[0.08]">
-                <div dir={dir} className="w-full max-w-full">
-                  <div className="hidden md:grid grid-cols-[44px_minmax(240px,3fr)_minmax(140px,1.5fr)_auto] items-center gap-4 px-4 py-3 text-xs font-extrabold text-white/55 border-b border-white/[0.08] select-none uppercase tracking-wider">
-                    <span className="text-center font-mono">#</span>
-                    <span>{isRTL ? 'المسار والفنان' : 'Track & Artist'}</span>
-                    <span>{isRTL ? 'الألبوم' : 'Album'}</span>
-                    <span className="text-end font-mono flex items-center justify-end gap-1 pe-2">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{isRTL ? 'المدة' : 'Time'}</span>
-                    </span>
-                  </div>
-
-                  {filtered.length > 0 ? (
-                    isMobileViewport ? (
-                      <div className="block md:hidden space-y-1">
-                        <VirtualizedMobileTrackList
-                          tracks={filtered}
-                          onOpenActionSheet={setActionSheetTrack}
-                        />
-                      </div>
-                    ) : (
-                      <div className="hidden md:block">
-                        <VirtualizedDesktopTrackList
-                          tracks={filtered}
-                          onContextMenu={handleContextMenu}
-                        />
-                      </div>
-                    )
-                  ) : (
-                    <div className="text-center py-10 text-xs text-zinc-400">
-                      {searchQuery
-                        ? `لا توجد مسارات مطابقة لبحثك عن "${searchQuery}".`
-                        : activeFilter === 'offline'
-                        ? (isRTL ? 'لا توجد أغانٍ محفوظة أوفلاين بعد.' : 'No offline tracks saved yet.')
-                        : (isRTL ? 'لا توجد مسارات حالياً.' : 'No tracks available.')}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       ) : (
         <>
@@ -915,12 +977,13 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
                 onClick={() => {
                   triggerHaptic('light');
                   setSelectedFolderId(null);
+                  setLibraryTab('folders');
                   setActiveFilter('all');
                 }}
                 className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1DB954] hover:text-white transition-colors cursor-pointer"
               >
                 {isRTL ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-                <span>{isRTL ? 'العودة للمجلدات' : 'Back to Folders'}</span>
+                <span>{isRTL ? 'العودة لمكتبتك' : 'Your Library'}</span>
               </button>
               <span className="text-xs font-bold text-white truncate" dir="auto">
                 {activeFolderInfo.title} ({filtered.length})
@@ -930,7 +993,7 @@ export const TrackList: React.FC<TrackListProps> = ({ onOpenImport }) => {
 
           {/* 1. Mobile Compact Header */}
           {tracks.length > 0 && (
-            <div className="sm:hidden flex items-center justify-between gap-2.5 p-2 rounded-2xl bg-[#181818] border border-white/[0.08] backdrop-blur-xl">
+            <div className="sm:hidden flex items-center justify-between gap-2.5 p-2 rounded-2xl bg-[#16161A] border border-white/[0.06]">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 {activeFolderInfo?.kind === 'liked' ? (
                   <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#450AF5] via-[#5E3AE8] to-[#8E8EE5] flex items-center justify-center flex-shrink-0 shadow-md">
