@@ -13,8 +13,6 @@ import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -65,8 +63,6 @@ public class AuraMediaService extends Service {
     private static volatile AuraMediaService activeInstance;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private MediaSessionCompat mediaSession;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
     private PowerManager.WakeLock wakeLock;
     private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
     private final LruCache<String, Bitmap> artworkCache = new LruCache<>(24);
@@ -79,8 +75,12 @@ public class AuraMediaService extends Service {
     private long currentDurationMs = 0L;
     private long currentPositionMs = 0L;
     private boolean currentIsPlaying = false;
-    private boolean pausedByTransientFocusLoss = false;
     private boolean noisyReceiverRegistered = false;
+    private boolean isForegroundStarted = false;
+
+    public static boolean isRunning() {
+        return activeInstance != null;
+    }
 
     public static boolean isPlayingNow() {
         AuraMediaService svc = activeInstance;
@@ -92,47 +92,12 @@ public class AuraMediaService extends Service {
         public void onReceive(Context context, Intent intent) {
             if (intent != null && AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
                 if (currentIsPlaying) {
-                    pausedByTransientFocusLoss = false;
                     currentIsPlaying = false;
-                    handleFocusAndWakeLock(false);
+                    handlePlaybackResources(false, false);
                     updateMetadataAndNotification();
                     AuraNativeMediaPlugin.emitMediaAction("pause", null);
                 }
             }
-        }
-    };
-
-    private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
-        switch (focusChange) {
-            case AudioManager.AUDIOFOCUS_LOSS:
-                pausedByTransientFocusLoss = false;
-                if (currentIsPlaying) {
-                    currentIsPlaying = false;
-                    handleFocusAndWakeLock(false);
-                    updateMetadataAndNotification();
-                    AuraNativeMediaPlugin.emitMediaAction("pause", null);
-                }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-                if (currentIsPlaying) {
-                    pausedByTransientFocusLoss = true;
-                    currentIsPlaying = false;
-                    handleFocusAndWakeLock(false);
-                    updateMetadataAndNotification();
-                    AuraNativeMediaPlugin.emitMediaAction("pause", null);
-                }
-                break;
-            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
-                // Smoothly duck WebView audio gain during GPS navigation / notifications
-                AuraNativeMediaPlugin.emitMediaAction("duck", null);
-                break;
-            case AudioManager.AUDIOFOCUS_GAIN:
-                AuraNativeMediaPlugin.emitMediaAction("unduck", null);
-                if (pausedByTransientFocusLoss) {
-                    pausedByTransientFocusLoss = false;
-                    AuraNativeMediaPlugin.emitMediaAction("play", null);
-                }
-                break;
         }
     };
 
@@ -142,8 +107,10 @@ public class AuraMediaService extends Service {
         activeInstance = this;
         createNotificationChannel();
 
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-
+        // NOTE: AudioFocus is intentionally owned exclusively by Android Chromium WebView's
+        // AudioFocusDelegateAndroid for <audio> playback. Requesting a second AUDIOFOCUS_GAIN
+        // inside AuraMediaService causes Android AudioService to evict WebView's focus listener
+        // (and vice versa), immediately pausing playback in the same process.
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG);
@@ -163,9 +130,8 @@ public class AuraMediaService extends Service {
 
             @Override
             public void onPause() {
-                pausedByTransientFocusLoss = false;
                 currentIsPlaying = false;
-                handleFocusAndWakeLock(false);
+                handlePlaybackResources(false, false);
                 updateMetadataAndNotification();
                 AuraNativeMediaPlugin.emitMediaAction("pause", null);
             }
@@ -182,9 +148,8 @@ public class AuraMediaService extends Service {
 
             @Override
             public void onStop() {
-                pausedByTransientFocusLoss = false;
                 currentIsPlaying = false;
-                handleFocusAndWakeLock(false);
+                handlePlaybackResources(false, false);
                 updateMetadataAndNotification();
                 AuraNativeMediaPlugin.emitMediaAction("pause", null);
             }
@@ -212,9 +177,8 @@ public class AuraMediaService extends Service {
                     AuraNativeMediaPlugin.emitMediaAction("play", null);
                     break;
                 case ACTION_CONTROL_PAUSE:
-                    pausedByTransientFocusLoss = false;
                     currentIsPlaying = false;
-                    handleFocusAndWakeLock(false);
+                    handlePlaybackResources(false, false);
                     updateMetadataAndNotification();
                     AuraNativeMediaPlugin.emitMediaAction("pause", null);
                     break;
@@ -225,24 +189,15 @@ public class AuraMediaService extends Service {
                     AuraNativeMediaPlugin.emitMediaAction("previous", null);
                     break;
                 case ACTION_UPDATE_STATE:
-                    currentTitle = nonEmpty(intent.getStringExtra("title"), currentTitle);
-                    currentArtist = nonEmpty(intent.getStringExtra("artist"), currentArtist);
-                    currentAlbum = nonEmpty(intent.getStringExtra("album"), "AURA.WAV");
-                    currentDurationMs = Math.max(0L, (long) (intent.getDoubleExtra("duration", 0.0) * 1000.0));
-                    currentPositionMs = Math.max(0L, (long) (intent.getDoubleExtra("currentTime", 0.0) * 1000.0));
-                    currentIsPlaying = intent.getBooleanExtra("isPlaying", false);
-                    String artUrl = intent.getStringExtra("artworkUrl");
-                    if (artUrl == null) artUrl = "";
-                    boolean artChanged = !artUrl.equals(currentArtworkUrl);
-                    if (artChanged) {
-                        currentArtworkUrl = artUrl;
-                        currentBitmap = artUrl.isEmpty() ? null : artworkCache.get(artUrl);
-                    }
-                    handleFocusAndWakeLock(currentIsPlaying, true);
-                    updateMetadataAndNotification();
-                    if (artChanged && !artUrl.isEmpty() && currentBitmap == null) {
-                        loadArtworkAsync(artUrl);
-                    }
+                    applyStateOnMain(
+                        intent.getStringExtra("title"),
+                        intent.getStringExtra("artist"),
+                        intent.getStringExtra("album"),
+                        intent.getStringExtra("artworkUrl"),
+                        intent.getDoubleExtra("duration", 0.0),
+                        intent.getDoubleExtra("currentTime", 0.0),
+                        intent.getBooleanExtra("isPlaying", false)
+                    );
                     break;
                 case ACTION_UPDATE_POSITION: {
                     boolean wasPlaying = currentIsPlaying;
@@ -253,7 +208,7 @@ public class AuraMediaService extends Service {
                     }
                     currentPositionMs = Math.max(0L, (long) (intent.getDoubleExtra("currentTime", 0.0) * 1000.0));
                     currentIsPlaying = intent.getBooleanExtra("isPlaying", currentIsPlaying);
-                    handleFocusAndWakeLock(currentIsPlaying, !wasPlaying && currentIsPlaying);
+                    handlePlaybackResources(currentIsPlaying, !wasPlaying && currentIsPlaying);
                     if (wasPlaying != currentIsPlaying || Math.abs(currentDurationMs - prevDurationMs) > 1000L) {
                         updateMetadataAndNotification();
                     } else {
@@ -264,6 +219,61 @@ public class AuraMediaService extends Service {
             }
         }
         return START_STICKY;
+    }
+
+    private void applyStateOnMain(
+        String title,
+        String artist,
+        String album,
+        String artworkUrl,
+        double durationSec,
+        double currentTimeSec,
+        boolean isPlaying
+    ) {
+        currentTitle = nonEmpty(title, currentTitle);
+        currentArtist = nonEmpty(artist, currentArtist);
+        currentAlbum = nonEmpty(album, "AURA.WAV");
+        long nextDurationMs = Math.max(0L, (long) (durationSec * 1000.0));
+        if (nextDurationMs > 0L) {
+            currentDurationMs = nextDurationMs;
+        }
+        currentPositionMs = Math.max(0L, (long) (currentTimeSec * 1000.0));
+        currentIsPlaying = isPlaying;
+
+        String artUrl = artworkUrl != null ? artworkUrl : "";
+        boolean artChanged = !artUrl.equals(currentArtworkUrl);
+        if (artChanged) {
+            currentArtworkUrl = artUrl;
+            currentBitmap = artUrl.isEmpty() ? null : artworkCache.get(artUrl);
+        }
+        handlePlaybackResources(currentIsPlaying, true);
+        updateMetadataAndNotification();
+        if (artChanged && !artUrl.isEmpty() && currentBitmap == null) {
+            loadArtworkAsync(artUrl);
+        }
+    }
+
+    public static boolean updateStateInProcess(
+        String title,
+        String artist,
+        String album,
+        String artworkUrl,
+        double durationSec,
+        double currentTimeSec,
+        boolean isPlaying
+    ) {
+        AuraMediaService svc = activeInstance;
+        if (svc == null) return false;
+        svc.mainHandler.post(() -> svc.applyStateOnMain(
+            title,
+            artist,
+            album,
+            artworkUrl,
+            durationSec,
+            currentTimeSec,
+            isPlaying
+        ));
+        return true;
     }
 
     public static boolean updatePositionInProcess(double durationSec, double currentTimeSec, boolean isPlaying) {
@@ -278,7 +288,7 @@ public class AuraMediaService extends Service {
             }
             svc.currentPositionMs = Math.max(0L, (long) (currentTimeSec * 1000.0));
             svc.currentIsPlaying = isPlaying;
-            svc.handleFocusAndWakeLock(isPlaying, !wasPlaying && isPlaying);
+            svc.handlePlaybackResources(isPlaying, !wasPlaying && isPlaying);
             if (wasPlaying != isPlaying || Math.abs(svc.currentDurationMs - prevDurationMs) > 1000L) {
                 svc.updateMetadataAndNotification();
             } else {
@@ -329,41 +339,13 @@ public class AuraMediaService extends Service {
         }
     }
 
-    private void handleFocusAndWakeLock(boolean playing) {
-        handleFocusAndWakeLock(playing, false);
-    }
-
-    private void handleFocusAndWakeLock(boolean playing, boolean refreshOnStartOrTrackChange) {
+    private void handlePlaybackResources(boolean playing, boolean refreshWakeLock) {
         if (playing) {
-            if (refreshOnStartOrTrackChange) {
-                requestAudioFocus();
-            }
             registerNoisyReceiver();
-            acquireOrRefreshWakeLock(refreshOnStartOrTrackChange);
+            acquireOrRefreshWakeLock(refreshWakeLock);
         } else {
             unregisterNoisyReceiver();
             releaseWakeLock();
-        }
-    }
-
-    private void requestAudioFocus() {
-        if (audioManager == null) return;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (audioFocusRequest == null) {
-                AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build();
-                audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(attrs)
-                    .setAcceptsDelayedFocusGain(true)
-                    .setWillPauseWhenDucked(false)
-                    .setOnAudioFocusChangeListener(focusListener)
-                    .build();
-            }
-            audioManager.requestAudioFocus(audioFocusRequest);
-        } else {
-            audioManager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
         }
     }
 
@@ -412,17 +394,19 @@ public class AuraMediaService extends Service {
         int fgType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             : 0;
-        try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType);
-        } catch (Exception fgErr) {
-            // Android 14+ safe fallback if service update triggers during background transition
+        if (!isForegroundStarted) {
             try {
-                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null) {
-                    nm.notify(NOTIFICATION_ID, notification);
-                }
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType);
+                isForegroundStarted = true;
+                return;
             } catch (Exception ignored) {}
         }
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.notify(NOTIFICATION_ID, notification);
+            }
+        } catch (Exception ignored) {}
     }
 
     private Notification buildNotification() {
@@ -587,14 +571,12 @@ public class AuraMediaService extends Service {
             activeInstance = null;
         }
         currentIsPlaying = false;
+        isForegroundStarted = false;
         unregisterNoisyReceiver();
         releaseWakeLock();
         if (mediaSession != null) {
             mediaSession.setActive(false);
             mediaSession.release();
-        }
-        if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-            audioManager.abandonAudioFocusRequest(audioFocusRequest);
         }
         artworkExecutor.shutdownNow();
         super.onDestroy();

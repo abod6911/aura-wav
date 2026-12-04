@@ -20,6 +20,7 @@ import {
 import {
   isDirectNativeAudioMode,
   isIOSDevice,
+  isCapacitorNative,
   canAdjustElementVolume,
   isDevLocalServer,
   setMobileDspEnabled,
@@ -456,7 +457,7 @@ export class DJAudioEngineFacade {
     this.transitionIncomingDeck = null;
     this.hasCrossedMidpoint = false;
 
-    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+    if (!isCapacitorNative() && typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'playing';
     }
 
@@ -806,7 +807,7 @@ export class DJAudioEngineFacade {
 
       this.isAutoMixing = true;
       this.isPreparingTransition = false;
-      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      if (!isCapacitorNative() && typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         navigator.mediaSession.playbackState = 'playing';
       }
       if (this.callbacks.onAutoMixStateChange) {
@@ -821,7 +822,7 @@ export class DJAudioEngineFacade {
         durationSec,
         this.ctx,
         (progress) => {
-          if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+          if (!isCapacitorNative() && typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
             navigator.mediaSession.playbackState = 'playing';
           }
           if (!midpointFired && progress >= 0.5 && this.callbacks.onMidpointReached && incoming.track) {

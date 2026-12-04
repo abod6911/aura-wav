@@ -3,7 +3,6 @@ import { getOfflineArtworkUrl, getSynchronousOfflineArtworkUrl } from '../utils/
 import {
   getNativePlaybackTiming,
   initAndroidMediaBridge,
-  isNativeIOSMedia,
   isNativeMobileMedia,
   stopNativeMediaService,
   syncAndroidMediaMetadata,
@@ -110,9 +109,10 @@ export function initMediaSessionHandlers(callbacks: MediaSessionCallbacks): void
   activeCallbacks = callbacks;
   initAndroidMediaBridge(callbacks);
 
-  // On native iOS Capacitor builds, AuraNativeMediaPlugin.swift owns MPNowPlayingInfoCenter &
-  // MPRemoteCommandCenter exclusively; never bind competing WKWebView navigator.mediaSession handlers.
-  if (isNativeIOSMedia()) {
+  // On native iOS & Android Capacitor builds, AuraNativeMedia owns the OS media session exclusively
+  // (MPNowPlayingInfoCenter on iOS, AuraMediaService MediaSessionCompat on Android); never bind
+  // competing WebView navigator.mediaSession handlers.
+  if (isNativeMobileMedia()) {
     clearWebViewMediaSessionOnNativeIOS();
     return;
   }
@@ -179,13 +179,13 @@ export function updateMediaSession(
   callbacks: MediaSessionCallbacks
 ): void {
   activeCallbacks = callbacks;
-  const nativeIOS = isNativeIOSMedia();
+  const nativeMobile = isNativeMobileMedia();
   const hasWebMediaSession = typeof navigator !== 'undefined' && 'mediaSession' in navigator;
 
   if (!track) {
     activeTrackId = null;
     stopNativeMediaService();
-    if (!nativeIOS && hasWebMediaSession) {
+    if (!nativeMobile && hasWebMediaSession) {
       try {
         navigator.mediaSession.playbackState = 'none';
       } catch {}
@@ -253,9 +253,9 @@ export function updateMediaSession(
     }).catch(() => {});
   }
 
-  // 3. On native iOS Capacitor builds, do NOT write to WKWebView's navigator.mediaSession
-  // so Swift AuraNativeMediaPlugin exclusively owns MPNowPlayingInfoCenter & Dynamic Island.
-  if (nativeIOS) {
+  // 3. On native iOS & Android Capacitor builds, do NOT write to WebView's navigator.mediaSession
+  // so the native plugin exclusively owns Dynamic Island / Lock Screen / Samsung Now Bar.
+  if (nativeMobile) {
     initMediaSessionHandlers(callbacks);
     return;
   }
@@ -332,8 +332,8 @@ export function updateMediaSessionPosition(
 
   syncAndroidMediaPosition(duration, currentTime, playbackRate > 0, force);
 
-  // Native iOS Capacitor uses Swift MPNowPlayingInfoCenter exclusively
-  if (isNativeIOSMedia()) {
+  // Native iOS & Android Capacitor use native MediaSession plugins exclusively
+  if (isNativeMobileMedia()) {
     return;
   }
 

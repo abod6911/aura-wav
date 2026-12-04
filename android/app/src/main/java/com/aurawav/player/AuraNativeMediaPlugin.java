@@ -23,16 +23,36 @@ public class AuraNativeMediaPlugin extends Plugin {
 
     @PluginMethod
     public void updatePlaybackState(PluginCall call) {
+        String title = call.getString("title", "AURA.WAV");
+        String artist = call.getString("artist", "AURA.WAV");
+        String album = call.getString("album", "AURA.WAV");
+        String artworkUrl = call.getString("artworkUrl", "");
+        double duration = call.getDouble("duration", 0.0);
+        double currentTime = call.getDouble("currentTime", 0.0);
+        boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+
+        // Do not launch an idle ForegroundService on cold app startup before the user starts playback
+        if (!isPlaying && !AuraMediaService.isRunning()) {
+            call.resolve();
+            return;
+        }
+
+        // Fast in-process update when service is already running (avoids Android 14+ background startForegroundService restrictions)
+        if (AuraMediaService.updateStateInProcess(title, artist, album, artworkUrl, duration, currentTime, isPlaying)) {
+            call.resolve();
+            return;
+        }
+
         Context ctx = getContext();
         Intent intent = new Intent(ctx, AuraMediaService.class);
         intent.setAction(AuraMediaService.ACTION_UPDATE_STATE);
-        intent.putExtra("title", call.getString("title", "AURA.WAV"));
-        intent.putExtra("artist", call.getString("artist", "AURA.WAV"));
-        intent.putExtra("album", call.getString("album", "AURA.WAV"));
-        intent.putExtra("artworkUrl", call.getString("artworkUrl", ""));
-        intent.putExtra("duration", call.getDouble("duration", 0.0));
-        intent.putExtra("currentTime", call.getDouble("currentTime", 0.0));
-        intent.putExtra("isPlaying", Boolean.TRUE.equals(call.getBoolean("isPlaying", false)));
+        intent.putExtra("title", title);
+        intent.putExtra("artist", artist);
+        intent.putExtra("album", album);
+        intent.putExtra("artworkUrl", artworkUrl);
+        intent.putExtra("duration", duration);
+        intent.putExtra("currentTime", currentTime);
+        intent.putExtra("isPlaying", isPlaying);
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -49,19 +69,7 @@ public class AuraNativeMediaPlugin extends Plugin {
         double duration = call.getDouble("duration", 0.0);
         double currentTime = call.getDouble("currentTime", 0.0);
         boolean isPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
-        if (AuraMediaService.updatePositionInProcess(duration, currentTime, isPlaying)) {
-            call.resolve();
-            return;
-        }
-        Context ctx = getContext();
-        Intent intent = new Intent(ctx, AuraMediaService.class);
-        intent.setAction(AuraMediaService.ACTION_UPDATE_POSITION);
-        intent.putExtra("duration", duration);
-        intent.putExtra("currentTime", currentTime);
-        intent.putExtra("isPlaying", isPlaying);
-        try {
-            ctx.startService(intent);
-        } catch (Exception ignored) {}
+        AuraMediaService.updatePositionInProcess(duration, currentTime, isPlaying);
         call.resolve();
     }
 
