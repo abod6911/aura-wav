@@ -105,8 +105,26 @@ export async function fetchTrackBlob(track: Track, catalogFallback?: Track[]): P
     try {
       const res = await fetch(url, { mode: 'cors' });
       if (res.ok) {
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        // Never cache HTML error pages or JSON responses as audio blobs
+        if (contentType.includes('text/html') || contentType.includes('application/json') || contentType.includes('text/plain')) {
+          continue;
+        }
+        const expectedLength = parseInt(res.headers.get('content-length') || '0', 10);
         const blob = await res.blob();
-        if (blob.size > 0) return blob;
+        if (!blob || blob.size === 0) continue;
+        // Reject truncated downloads where connection dropped mid-stream
+        if (isFinite(expectedLength) && expectedLength > 0 && blob.size < expectedLength * 0.98) {
+          console.warn(`[fetchTrackBlob] Rejecting truncated download for "${track.title}" (${blob.size}/${expectedLength} bytes)`);
+          continue;
+        }
+        // Reject suspiciously tiny payloads for full-length tracks
+        const minExpectedBytes = (track.duration || 0) >= 30 ? 32 * 1024 : 8 * 1024;
+        if (blob.size < minExpectedBytes) {
+          console.warn(`[fetchTrackBlob] Rejecting undersized audio payload for "${track.title}" (${blob.size} bytes)`);
+          continue;
+        }
+        return blob;
       }
     } catch {}
   }

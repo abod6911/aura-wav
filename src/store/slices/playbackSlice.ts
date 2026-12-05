@@ -126,21 +126,23 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
 
     const isLocalHost = isDevLocalServer();
 
-    // 1. Offline / Blob Storage
+    // 1. Offline / Blob Storage (attach raw Blob only; DJAudioEngineFacade creates the single deck-owned ObjectURL)
     if (!playableTrack.file && !playableTrack.blob) {
       try {
         const offlineRec = await offlineStorage.getTrack(playableTrack.id);
         if (offlineRec && offlineRec.audioBlob) {
-          const targetDeck = djAudioEngine.getActiveChannelName ? djAudioEngine.getActiveChannelName() : 'default';
-          const safeDelayMs = Math.max(5000, ((get().automixDuration || 6) + 3) * 1000);
-          const blobUrl = offlineStorage.createTrackBlobUrl(offlineRec.audioBlob, targetDeck, safeDelayMs);
-          playableTrack = {
-            ...playableTrack,
-            blob: offlineRec.audioBlob,
-            audioUrl: blobUrl,
-            isPreview: false,
-            streamSource: 'local-blob',
-          };
+          const minValidBytes = (playableTrack.duration || 0) >= 30 ? 32 * 1024 : 8 * 1024;
+          if (offlineRec.audioBlob.size < minValidBytes && state.isOnline) {
+            // Self-heal truncated/corrupt cached blob automatically
+            await offlineStorage.deleteTrack(playableTrack.id).catch(() => {});
+          } else {
+            playableTrack = {
+              ...playableTrack,
+              blob: offlineRec.audioBlob,
+              isPreview: false,
+              streamSource: 'local-blob',
+            };
+          }
         } else {
           let blob = await getAudioFileFromStorage(playableTrack.id);
           if (!blob && playableTrack.trackNumber) {
@@ -150,7 +152,6 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
             playableTrack = {
               ...playableTrack,
               blob,
-              audioUrl: djAudioEngine.createManagedAudioUrl(blob),
               isPreview: false,
               streamSource: 'local-blob',
             };
@@ -802,17 +803,46 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
       return;
     }
 
-    const isDirectLocal = !!current.file || !!current.blob || state.downloadedTrackIds.includes(current.id);
-    if (isDirectLocal) {
-      await state.handleTrackPlaybackError(current, new Error('Local audio file read error'));
-      return;
-    }
-
     const activeAudio = djAudioEngine.getActiveAudio();
     const lastKnownTime =
       typeof lastPos === 'number' && lastPos > 0
         ? lastPos
         : activeAudio?.currentTime || state.currentTime || 0;
+
+    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+    // If a cached/auto-cached Dexie blob cut off prematurely (not a user-imported local File),
+    // evict the corrupted cache entry and seamlessly recover from the live HTTPS stream at lastKnownTime!
+    const isCachedBlob = !current.file && (Boolean(current.blob) || state.downloadedTrackIds.includes(current.id) || Boolean(activeAudio?.src?.startsWith('blob:')));
+    if (isCachedBlob && isOnline) {
+      try {
+        await offlineStorage.deleteTrack(current.id);
+        set((s) => ({
+          downloadedTrackIds: s.downloadedTrackIds.filter((id) => id !== current.id),
+        }));
+      } catch {}
+      clearResolvedStreamCache(current);
+      const healedTrack: Track = {
+        ...current,
+        blob: undefined,
+        audioUrl: current.audioUrl?.startsWith('blob:') ? undefined : current.audioUrl,
+      };
+      try {
+        await get().playTrack(healedTrack, undefined, { mode: 'resume' });
+        if (lastKnownTime > 0) {
+          get().seek(lastKnownTime);
+        }
+        return;
+      } catch (err) {
+        console.warn('[SelfHeal] Live stream recovery after corrupt blob failed:', err);
+      }
+    }
+
+    const isDirectLocal = !!current.file;
+    if (isDirectLocal) {
+      await state.handleTrackPlaybackError(current, new Error('Local audio file read error'), storeRuntime.activePlayRequestId, false);
+      return;
+    }
 
     if (storeRuntime.networkRetryTimeout) {
       clearTimeout(storeRuntime.networkRetryTimeout);
@@ -823,8 +853,6 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
       storeRuntime.activeOnlineResumeHandler = null;
     }
 
-    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-
     if (!isOnline) {
       state.addToast('انقطع الاتصال — سيستأنف التشغيل تلقائياً عند عودة الشبكة', undefined, 'info');
       set({ playbackState: 'buffering' });
@@ -834,7 +862,7 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
         storeRuntime.networkRetryAttempts = 0;
         get().addToast('تمت استعادة الاتصال — جاري استئناف التشغيل...', undefined, 'success');
         try {
-          await get().playTrack(current);
+          await get().playTrack(current, undefined, { mode: 'resume' });
           if (lastKnownTime > 0) {
             get().seek(lastKnownTime);
           }
@@ -867,7 +895,7 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
       storeRuntime.networkRetryTimeout = setTimeout(async () => {
         storeRuntime.networkRetryTimeout = null;
         try {
-          await get().playTrack(current);
+          await get().playTrack(current, undefined, { mode: 'resume' });
           if (lastKnownTime > 0) {
             get().seek(lastKnownTime);
           }
@@ -877,7 +905,8 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
       }, delay);
     } else {
       storeRuntime.networkRetryAttempts = 0;
-      await state.handleTrackPlaybackError(current, new Error('Network retries exhausted'));
+      // Never silently skip to a different song when a stream fails mid-playback; pause cleanly so user stays in control
+      await state.handleTrackPlaybackError(current, new Error('Network retries exhausted'), storeRuntime.activePlayRequestId, false);
     }
   },
 

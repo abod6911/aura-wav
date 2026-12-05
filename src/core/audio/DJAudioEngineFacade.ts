@@ -7,7 +7,11 @@ import { LoudnessNormalizer } from './dsp/LoudnessNormalizer';
 import { createAudioTimerWorker, AudioTimerController } from './workers/audioTimer.worker';
 import { AutoMixStyle, DeckChannelName, ReverbSpace } from './types';
 import { getAudioFileFromStorage } from '../../services/storageManager';
-import { getTrack as getOfflineTrack, createTrackBlobUrl } from '../../utils/offlineStorage';
+import {
+  getTrack as getOfflineTrack,
+  createTrackBlobUrl,
+  registerBlobUrlInUseGuard,
+} from '../../utils/offlineStorage';
 import { resolvePlayableStream } from '../../services/streamingEngine';
 import { SpatialReverbEngine, SpatialMode } from './dsp/SpatialReverbEngine';
 import { VocalAttenuator } from './dsp/VocalAttenuator';
@@ -147,6 +151,16 @@ export class DJAudioEngineFacade {
     this.setupTimerLoop();
     this.setupVisibilityAndResumeHandlers();
     this.setupDeviceChangeHandler();
+
+    // Prevent offlineStorage delayed revocation timers from EVER revoking a blob: URL
+    // that is still actively loaded or playing on either deck.
+    registerBlobUrlInUseGuard(
+      (url) =>
+        url === this.channelA.objectUrl ||
+        url === this.channelA.audio.src ||
+        url === this.channelB.objectUrl ||
+        url === this.channelB.audio.src
+    );
   }
 
   
@@ -170,9 +184,11 @@ export class DJAudioEngineFacade {
 
   public purgeUnusedObjectUrls(): void {
     const activeUrlA = this.channelA.objectUrl;
+    const activeSrcA = this.channelA.audio.src;
     const activeUrlB = this.channelB.objectUrl;
+    const activeSrcB = this.channelB.audio.src;
     for (const url of this.managedAudioObjectUrls) {
-      if (url !== activeUrlA && url !== activeUrlB) {
+      if (url !== activeUrlA && url !== activeSrcA && url !== activeUrlB && url !== activeSrcB) {
         try {
           URL.revokeObjectURL(url);
         } catch {}
@@ -500,7 +516,7 @@ export class DJAudioEngineFacade {
     this.applyAndHydratePreampGain(track, active);
 
     try {
-      const audioUrl = await this.resolveTrackUrl(track);
+      const audioUrl = await this.resolveTrackUrl(track, active.name);
       if (switchSeq !== this.trackSwitchSeq) return true;
       active.loadTrackUrl(track, audioUrl, audioUrl.startsWith('blob:'));
       active.setVolume(this.masterGain ? 1.0 : this.masterVolume);
@@ -670,7 +686,7 @@ export class DJAudioEngineFacade {
 
     try {
       if (!incoming.track || incoming.track.id !== targetTrack.id || !incoming.audio.src) {
-        const audioUrl = await this.resolveTrackUrl(targetTrack);
+        const audioUrl = await this.resolveTrackUrl(targetTrack, incoming.name);
         incoming.loadTrackUrl(targetTrack, audioUrl, audioUrl.startsWith('blob:'));
       }
 
@@ -801,7 +817,7 @@ export class DJAudioEngineFacade {
       this.applyAndHydratePreampGain(targetTrack, incoming);
 
       if (!incoming.track || incoming.track.id !== targetTrack.id || !incoming.audio.src) {
-        const audioUrl = await this.resolveTrackUrl(targetTrack);
+        const audioUrl = await this.resolveTrackUrl(targetTrack, incoming.name);
         incoming.loadTrackUrl(targetTrack, audioUrl, audioUrl.startsWith('blob:'));
       }
 
@@ -873,7 +889,7 @@ export class DJAudioEngineFacade {
         if (!isDirectNativeAudioMode() || this.automixEnabled) {
           const idleDeck = this.getInactiveDeck();
           if (idleDeck.track?.id === track.id && idleDeck.audio.src) return;
-          const url = this.createManagedAudioUrl(localBlob);
+          const url = this.createManagedAudioUrl(localBlob, idleDeck.name);
           idleDeck.audio.preload = 'auto';
           idleDeck.loadTrackUrl(track, url, true);
           if (!isDirectNativeAudioMode()) {
@@ -902,7 +918,7 @@ export class DJAudioEngineFacade {
     }
 
     try {
-      const url = await this.resolveTrackUrl(track);
+      const url = await this.resolveTrackUrl(track, idleDeck.name);
       if (url && !this.isAutoMixing && !this.isPreparingTransition) {
         idleDeck.audio.preload = 'auto';
         idleDeck.loadTrackUrl(track, url, url.startsWith('blob:'));
@@ -1283,6 +1299,9 @@ export class DJAudioEngineFacade {
   private setupAudioListeners(channel: DeckChannel): void {
     let stallTimer: ReturnType<typeof setTimeout> | null = null;
     let stalledAtTime = -1;
+    let prematureRecoveryTrackId: string | null = null;
+    let prematureRecoveryCount = 0;
+    let lastRecoveryAtTime = -1;
     const clearStallTimer = () => {
       if (stallTimer) {
         clearTimeout(stallTimer);
@@ -1296,7 +1315,11 @@ export class DJAudioEngineFacade {
       const src = channel.audio.src || '';
       const isSilentBridge = !channel.track || !src || src.startsWith('data:audio/wav');
       const isStaleSrc = Boolean(channel.lastLoadedSrc && src && src !== channel.lastLoadedSrc);
+      const cur = channel.getCurrentTime();
+      const mediaDur = channel.audio.duration;
+      const knownDur = channel.track?.duration || 0;
       const dur = channel.getDuration();
+
       if (
         this.activeChannelName === channel.name &&
         !this.isAutoMixing &&
@@ -1306,6 +1329,36 @@ export class DJAudioEngineFacade {
         isFinite(dur) &&
         dur > 0
       ) {
+        // Guard against premature mid-song 'ended' events caused by early HTTP EOF,
+        // range chunk drops, or a truncated cached blob. Recover the SAME track instead of skipping!
+        const trackId = channel.track?.id || null;
+        if (prematureRecoveryTrackId !== trackId) {
+          prematureRecoveryTrackId = trackId;
+          prematureRecoveryCount = 0;
+          lastRecoveryAtTime = -1;
+        }
+
+        const endedBeforeMediaDuration =
+          isFinite(mediaDur) && mediaDur >= 25 && cur < mediaDur - 6;
+        const endedBeforeKnownDuration =
+          !channel.track?.isPreview &&
+          knownDur >= 45 &&
+          cur > 0.25 &&
+          cur < knownDur * 0.78 &&
+          cur < knownDur - 12;
+
+        if ((endedBeforeMediaDuration || endedBeforeKnownDuration) && prematureRecoveryCount < 2) {
+          prematureRecoveryCount += 1;
+          lastRecoveryAtTime = cur;
+          console.warn(
+            `[DJAudioEngine] Premature 'ended' at ${cur.toFixed(1)}s (mediaDur=${isFinite(mediaDur) ? mediaDur.toFixed(1) : 'NaN'}s, knownDur=${knownDur}s) for "${channel.track?.title}". Recovering same track (${prematureRecoveryCount}/2) instead of skipping.`
+          );
+          if (this.callbacks.onNetworkStalled) {
+            this.callbacks.onNetworkStalled(channel.track, cur);
+            return;
+          }
+        }
+
         // Synchronously hold iOS CoreAudio session open before async nextTrack resolution
         if (isIOSDevice()) {
           this.startIosKeepAlive();
@@ -1390,6 +1443,15 @@ export class DJAudioEngineFacade {
     // Native timeupdate & loadedmetadata ensure background progress, MediaSession position,
     // and next-track preloading keep firing even when JS timers are throttled by the OS.
     channel.audio.addEventListener('timeupdate', () => {
+      // Reset premature-end recovery counter once playback moves cleanly past the recovery point
+      if (
+        prematureRecoveryCount > 0 &&
+        lastRecoveryAtTime >= 0 &&
+        channel.getCurrentTime() > lastRecoveryAtTime + 15
+      ) {
+        prematureRecoveryCount = 0;
+        lastRecoveryAtTime = -1;
+      }
       // If playback clock is advancing, clear any false-positive HTTP range stall timer immediately
       if (stallTimer && stalledAtTime >= 0 && Math.abs(channel.getCurrentTime() - stalledAtTime) > 0.25) {
         clearStallTimer();
@@ -1611,20 +1673,20 @@ export class DJAudioEngineFacade {
     }
   }
 
-  private async resolveTrackUrl(track: Track): Promise<string> {
+  private async resolveTrackUrl(track: Track, deck: 'A' | 'B' | 'default' = 'default'): Promise<string> {
     // 1. Direct in-memory Blob
-    if (track.blob) return this.createManagedAudioUrl(track.blob);
+    if (track.blob) return this.createManagedAudioUrl(track.blob, deck);
 
     // 2. Stored offline Blob from AuraWaveOfflineDB / OPFS / Dexie (always prefer live local copy over stale blob URLs!)
     try {
       const offlineRecord = await getOfflineTrack(track.id);
       if (offlineRecord && offlineRecord.audioBlob && offlineRecord.audioBlob.size > 0) {
-        return this.createManagedAudioUrl(offlineRecord.audioBlob);
+        return this.createManagedAudioUrl(offlineRecord.audioBlob, deck);
       }
       if (track.trackNumber) {
         const catRecord = await getOfflineTrack(`track_catalog_${track.trackNumber}`);
         if (catRecord && catRecord.audioBlob && catRecord.audioBlob.size > 0) {
-          return this.createManagedAudioUrl(catRecord.audioBlob);
+          return this.createManagedAudioUrl(catRecord.audioBlob, deck);
         }
       }
     } catch {}
@@ -1635,7 +1697,7 @@ export class DJAudioEngineFacade {
         storedBlob = await getAudioFileFromStorage(`track_catalog_${track.trackNumber}`);
       }
       if (storedBlob) {
-        return this.createManagedAudioUrl(storedBlob);
+        return this.createManagedAudioUrl(storedBlob, deck);
       }
     } catch {}
 

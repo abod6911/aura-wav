@@ -22,6 +22,25 @@ const deckBlobUrls: Record<'A' | 'B' | 'default', string | null> = {
 const allActiveBlobUrls = new Set<string>();
 const deckRevocationTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
+// Live guard registered by DJAudioEngineFacade so a timed revocation can NEVER
+// revoke a blob: URL that is still actively loaded/playing on Deck A or Deck B.
+let blobUrlInUseGuard: ((url: string) => boolean) | null = null;
+
+export function registerBlobUrlInUseGuard(guard: ((url: string) => boolean) | null): void {
+  blobUrlInUseGuard = guard;
+}
+
+function isBlobUrlCurrentlyInUse(url: string): boolean {
+  if (!url) return false;
+  if (url === deckBlobUrls.A || url === deckBlobUrls.B) return true;
+  if (blobUrlInUseGuard) {
+    try {
+      if (blobUrlInUseGuard(url)) return true;
+    } catch {}
+  }
+  return false;
+}
+
 // Memory cache for offline artwork ObjectURLs to prevent memory leaks and redundant DB reads
 const artworkBlobUrls = new Map<string, string>();
 
@@ -314,11 +333,14 @@ export function createTrackBlobUrl(
     }
 
     const timer = setTimeout(() => {
+      deckRevocationTimers.delete(oldUrl);
+      if (isBlobUrlCurrentlyInUse(oldUrl)) {
+        return;
+      }
       try {
         URL.revokeObjectURL(oldUrl);
         allActiveBlobUrls.delete(oldUrl);
       } catch {}
-      deckRevocationTimers.delete(oldUrl);
     }, Math.max(5000, revokeDelayMs));
 
     deckRevocationTimers.set(oldUrl, timer);
@@ -347,6 +369,7 @@ export function revokeDeckBlobUrl(deck: 'A' | 'B' | 'default', delayMs: number =
   if (url) {
     deckBlobUrls[deck] = null;
     setTimeout(() => {
+      if (isBlobUrlCurrentlyInUse(url)) return;
       try {
         URL.revokeObjectURL(url);
         allActiveBlobUrls.delete(url);
@@ -362,10 +385,12 @@ export function revokeDeckBlobUrl(deck: 'A' | 'B' | 'default', delayMs: number =
 export function revokeActiveBlobUrl(immediate: boolean = false): void {
   if (immediate) {
     if (activeBlobUrl) {
-      try {
-        URL.revokeObjectURL(activeBlobUrl);
-        allActiveBlobUrls.delete(activeBlobUrl);
-      } catch {}
+      if (!isBlobUrlCurrentlyInUse(activeBlobUrl)) {
+        try {
+          URL.revokeObjectURL(activeBlobUrl);
+          allActiveBlobUrls.delete(activeBlobUrl);
+        } catch {}
+      }
       activeBlobUrl = null;
     }
     return;
@@ -374,7 +399,7 @@ export function revokeActiveBlobUrl(immediate: boolean = false): void {
   const candidate = activeBlobUrl;
   if (candidate) {
     setTimeout(() => {
-      if (candidate !== deckBlobUrls.A && candidate !== deckBlobUrls.B) {
+      if (!isBlobUrlCurrentlyInUse(candidate)) {
         try {
           URL.revokeObjectURL(candidate);
           allActiveBlobUrls.delete(candidate);
