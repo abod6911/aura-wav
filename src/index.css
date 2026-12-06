@@ -1,4 +1,4 @@
-﻿@tailwind base;
+@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
@@ -1082,6 +1082,24 @@ button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active
 .ios-liquid-btn:hover {
   background: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.11);
+}
+
+/* Pointer-driven spring controls own their transform — no CSS easing, no :active squash */
+.spring-control,
+.ios-liquid-btn.spring-control {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+  will-change: transform;
+}
+
+.spring-control:active,
+.ios-liquid-btn.spring-control:active,
+button.spring-control:not(:disabled):active {
+  transform: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
 }
 
 .ios-liquid-btn:active {
