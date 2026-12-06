@@ -23,15 +23,16 @@ const DT = 1 / 60;
 // Slower, Apple-like constants (damping ratio ζ = C / 2√K).
 const PRESS_DOWN_K = 380;
 const PRESS_DOWN_C = 34; // ζ ≈ 0.87 — squash in, no bounce
-const PRESS_UP_K = 300;
-const PRESS_UP_C = 15.6; // ζ ≈ 0.45 — one soft overshoot past rest
-const DRAG_K = 400;
-const DRAG_C = 10.4; // ζ ≈ 0.26 — long, wobbling return (2–3 visible bounces)
+const PRESS_UP_K = 260;
+const PRESS_UP_C = 13; // ζ ≈ 0.40 — soft overshoot past rest
+const DRAG_K = 200;
+const DRAG_C = 5.6; // ζ ≈ 0.20 — long, visible wobble on release
 const PUSH_K = 260;
 const PUSH_C = 14; // ζ ≈ 0.43 — neighbour push and back
 const PULL = 72; // px of drag before resistance halves the follow
-const STRETCH = 0.48; // fraction of the button's size it can stretch by
+const STRETCH = 0.52; // fraction of the button's size it can stretch by
 const MAX_STRETCH = 1.4;
+const THROW = 0.1; // how much pointer velocity is carried into the release
 
 const clamp = (v: number, min: number, max: number) => (v < min ? min : v > max ? max : v);
 
@@ -209,8 +210,8 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
     held.current = false;
     pressTarget.current = 0;
     // carry the throw so a flick returns harder than a slow pull
-    values.current.vDragX = pointerVelocity.current.x * 0.16;
-    values.current.vDragY = pointerVelocity.current.y * 0.16;
+    values.current.vDragX = pointerVelocity.current.x * THROW;
+    values.current.vDragY = pointerVelocity.current.y * THROW;
     kick();
   }, [kick]);
 
