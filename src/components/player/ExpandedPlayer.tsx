@@ -4,6 +4,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
 import { TimelineSlider } from './TimelineSlider';
+import { useSpringPress } from './useSpringPress';
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
 import { getTrackLyrics } from '../../services/lyricsService';
@@ -569,6 +570,81 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
 });
 EmbeddedQueueView.displayName = 'EmbeddedQueueView';
 
+// =========================================================================
+// SPRING CONTROL BUTTON — live physics for the mobile transport row
+// =========================================================================
+interface SpringControlProps {
+  controlId: string;
+  testId: string;
+  ariaLabel: string;
+  className: string;
+  pressScale?: number;
+  pressOffset?: number;
+  /** Neighbour push offset in px (springs without touching the held state). */
+  offset: number;
+  onPressChange: (id: string | null) => void;
+  onActivate: () => void;
+  children: React.ReactNode;
+}
+
+const SpringControl: React.FC<SpringControlProps> = memo(
+  ({ controlId, testId, ariaLabel, className, pressScale, pressOffset, offset, onPressChange, onActivate, children }) => {
+    const { ref, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, setOffset } = useSpringPress({
+      pressScale,
+      pressOffset,
+    });
+    // A wiggled button should spring back, not fire — Spotify-style drag tolerance.
+    const pressOriginX = useRef(0);
+    const dragged = useRef(false);
+
+    useEffect(() => {
+      setOffset(offset);
+    }, [offset, setOffset]);
+
+    return (
+      <button
+        ref={ref}
+        type="button"
+        data-testid={testId}
+        aria-label={ariaLabel}
+        className={`spring-control ${className}`}
+        style={{ touchAction: 'none' }}
+        onPointerDown={(e) => {
+          pressOriginX.current = e.clientX;
+          dragged.current = false;
+          onPressChange(controlId);
+          onPointerDown(e);
+        }}
+        onPointerMove={(e) => {
+          if (Math.abs(e.clientX - pressOriginX.current) > 6) dragged.current = true;
+          onPointerMove(e);
+        }}
+        onPointerUp={() => {
+          onPressChange(null);
+          onPointerUp();
+        }}
+        onPointerCancel={() => {
+          onPressChange(null);
+          onPointerCancel();
+        }}
+        onPointerLeave={() => {
+          onPressChange(null);
+          onPointerUp();
+        }}
+        onClick={() => {
+          if (dragged.current) {
+            dragged.current = false;
+            return;
+          }
+          onActivate();
+        }}
+      >
+        {children}
+      </button>
+    );
+  },
+);
+SpringControl.displayName = 'SpringControl';
 
 // =========================================================================
 // MAIN EXPANDED PLAYER SHEET COMPONENT
@@ -621,6 +697,13 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const [activeCenterView, setActiveCenterView] = useState<'artwork' | 'lyrics' | 'queue'>('artwork');
   const [desktopContextTab, setDesktopContextTab] = useState<'lyrics' | 'queue'>('lyrics');
   const [isActionSheetOpen, setActionSheetOpen] = useState(false);
+  // Spring transport row: which control is held, and the neighbour it pushes.
+  const [pressedControl, setPressedControl] = useState<string | null>(null);
+  const controlOffset = (id: string) => {
+    if (pressedControl === 'next') return id === 'repeat' ? 10 : 0;
+    if (pressedControl === 'prev') return id === 'shuffle' ? -10 : 0;
+    return 0;
+  };
   const theme = useTrackTheme(currentTrack);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sheetDragControls = useDragControls();
@@ -1576,12 +1659,14 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 dir="ltr"
                 style={{ touchAction: 'manipulation' }}
               >
-                <motion.button
-                  type="button"
-                  data-testid="expanded-shuffle-btn"
-                  whileTap={{ scale: 0.86 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  onClick={() => {
+                <SpringControl
+                  controlId="shuffle"
+                  testId="expanded-shuffle-btn"
+                  ariaLabel="Shuffle"
+                  pressScale={0.86}
+                  offset={controlOffset('shuffle')}
+                  onPressChange={setPressedControl}
+                  onActivate={() => {
                     triggerHaptic('light');
                     toggleShuffle();
                   }}
@@ -1590,66 +1675,72 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       ? '!border-[#1DB954]/45 text-[#1DB954]'
                       : 'text-zinc-300 hover:text-white'
                   }`}
-                  aria-label="Shuffle"
                 >
                   <Shuffle className="w-4.5 h-4.5" />
                   {shuffle && <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1DB954]" />}
-                </motion.button>
+                </SpringControl>
 
-                <motion.button
-                  type="button"
-                  data-testid="expanded-prev-btn"
-                  whileTap={{ scale: 0.86 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  onClick={() => {
+                <SpringControl
+                  controlId="prev"
+                  testId="expanded-prev-btn"
+                  ariaLabel="Previous track"
+                  pressScale={0.86}
+                  pressOffset={-6}
+                  offset={0}
+                  onPressChange={setPressedControl}
+                  onActivate={() => {
                     triggerHaptic('light');
                     previousTrack();
                   }}
                   className="ios-liquid-btn w-12 h-12 min-w-[48px] min-h-[48px] rounded-full flex items-center justify-center text-white cursor-pointer"
-                  aria-label="Previous track"
                 >
                   <SkipBack className="w-5 h-5 fill-white text-white" />
-                </motion.button>
+                </SpringControl>
 
                 {/* Mobile Master Play / Pause Liquid Porcelain Disc */}
-                <motion.button
-                  type="button"
-                  data-testid="expanded-play-pause-btn"
-                  whileTap={{ scale: 0.9 }}
-                  transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-                  onClick={() => {
+                <SpringControl
+                  controlId="play"
+                  testId="expanded-play-pause-btn"
+                  ariaLabel={isPlaying ? 'Pause' : 'Play'}
+                  pressScale={0.9}
+                  offset={0}
+                  onPressChange={setPressedControl}
+                  onActivate={() => {
                     triggerHaptic('medium');
                     togglePlayPause();
                   }}
                   className={`w-[68px] h-[68px] min-w-[68px] min-h-[68px] rounded-full hi-fi-play-button text-black flex items-center justify-center cursor-pointer select-none shrink-0 shadow-[0_14px_34px_rgba(0,0,0,0.62),inset_0_1.5px_1px_rgba(255,255,255,0.9)] ${
                     playbackState === 'buffering' && !isPlaying ? 'ring-4 ring-white/25' : ''
                   }`}
-                  aria-label={isPlaying ? 'Pause' : 'Play'}
                 >
                   {renderPlayPauseIcon('w-6.5 h-6.5', 'w-6.5 h-6.5')}
-                </motion.button>
+                </SpringControl>
 
-                <motion.button
-                  type="button"
-                  data-testid="expanded-next-btn"
-                  whileTap={{ scale: 0.86 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  onClick={() => {
+                <SpringControl
+                  controlId="next"
+                  testId="expanded-next-btn"
+                  ariaLabel="Next track"
+                  pressScale={0.86}
+                  pressOffset={6}
+                  offset={0}
+                  onPressChange={setPressedControl}
+                  onActivate={() => {
                     triggerHaptic('light');
                     nextTrack({ forceImmediate: true });
                   }}
                   className="ios-liquid-btn w-12 h-12 min-w-[48px] min-h-[48px] rounded-full flex items-center justify-center text-white cursor-pointer"
-                  aria-label="Next track"
                 >
                   <SkipForward className="w-5 h-5 fill-white text-white" />
-                </motion.button>
+                </SpringControl>
 
-                <motion.button
-                  type="button"
-                  data-testid="expanded-repeat-btn"
-                  whileTap={{ scale: 0.86 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  onClick={() => {
+                <SpringControl
+                  controlId="repeat"
+                  testId="expanded-repeat-btn"
+                  ariaLabel="Repeat"
+                  pressScale={0.86}
+                  offset={controlOffset('repeat')}
+                  onPressChange={setPressedControl}
+                  onActivate={() => {
                     triggerHaptic('light');
                     cycleRepeat();
                   }}
@@ -1658,11 +1749,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       ? '!border-[#1DB954]/45 text-[#1DB954]'
                       : 'text-zinc-300 hover:text-white'
                   }`}
-                  aria-label="Repeat"
                 >
                   {repeatMode === 'one' ? <Repeat1 className="w-4.5 h-4.5" /> : <Repeat className="w-4.5 h-4.5" />}
                   {repeatMode !== 'off' && <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1DB954]" />}
-                </motion.button>
+                </SpringControl>
               </div>
 
               {/* Lyrics shortcut — centered directly beneath the play button */}
