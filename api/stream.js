@@ -234,14 +234,96 @@ function cleanQueryString(q) {
     .trim();
 }
 
-async function resolveTrackCandidate(track, clientId) {
-  const transcodings = track?.media?.transcodings || [];
-  const progressive =
-    transcodings.find((t) => t.format?.protocol === 'progressive') ||
-    transcodings.find((t) => t.format?.mime_type?.includes('mpeg'));
+function isFullPlayableSoundCloudTrack(track) {
+  if (!track || typeof track !== 'object') return false;
+  const policy = String(track.policy || '').toUpperCase();
+  if (policy === 'SNIP' || policy === 'BLOCK') return false;
+  const durationMs = Number(track.duration || 0);
+  if (durationMs <= 50000) return false;
+  const transcodings = track.media?.transcodings || [];
+  return transcodings.some(
+    (t) => t?.url && !t.snipped && !String(t.url).includes('/preview/')
+  );
+}
 
-  if (!progressive?.url) return null;
-  const checkTranscoding = validateStreamUrl(progressive.url, 'soundcloud');
+const PENALTY_TERMS = [
+  '8d',
+  'slowed',
+  'reverb',
+  'nightcore',
+  'sped up',
+  'karaoke',
+  'instrumental',
+  'cover',
+  'mashup',
+  'tutorial',
+  'ringtone',
+  'live',
+  'remix',
+];
+
+function scoreSoundCloudCandidate(track, query) {
+  const cleanQ = cleanQueryString(query).toLowerCase();
+  const qTokens = cleanQ.split(/\s+/).filter((w) => w.length >= 2);
+  const title = cleanQueryString(track.title || '').toLowerCase();
+  const user = cleanQueryString(track.user?.username || '').toLowerCase();
+  const combined = `${title} ${user}`;
+
+  let score = 0;
+  for (const tok of qTokens) {
+    if (title.includes(tok)) score += 3;
+    else if (user.includes(tok)) score += 2;
+  }
+
+  // Penalize covers / 8D / slowed / remixes unless explicitly requested
+  for (const pen of PENALTY_TERMS) {
+    if (combined.includes(pen) && !cleanQ.includes(pen)) {
+      score -= 4;
+    }
+  }
+
+  // Prefer progressive non-snipped over HLS when otherwise equal
+  const transcodings = (track.media?.transcodings || []).filter(
+    (t) => t?.url && !t.snipped && !String(t.url).includes('/preview/')
+  );
+  if (transcodings.some((t) => t.format?.protocol === 'progressive')) {
+    score += 2;
+  }
+
+  // Prefer normal song lengths (1.5 to 9 minutes)
+  const durSec = Math.round((track.duration || 0) / 1000);
+  if (durSec >= 90 && durSec <= 540) score += 2;
+
+  return score;
+}
+
+async function resolveTrackCandidate(track, clientId) {
+  if (!isFullPlayableSoundCloudTrack(track)) return null;
+
+  const transcodings = (track?.media?.transcodings || []).filter(
+    (t) => t?.url && !t.snipped && !String(t.url).includes('/preview/')
+  );
+
+  // Order of preference:
+  // 1. Progressive MP3/AAC (direct <audio> playback everywhere)
+  // 2. HLS AAC 160k (audio/mp4 — CORS '*' supported via hls.js & native Safari)
+  // 3. HLS MP3 / MPEG
+  const selected =
+    transcodings.find((t) => t.format?.protocol === 'progressive') ||
+    transcodings.find(
+      (t) =>
+        t.format?.protocol === 'hls' &&
+        String(t.format?.mime_type || '').includes('audio/mp4')
+    ) ||
+    transcodings.find(
+      (t) =>
+        t.format?.protocol === 'hls' &&
+        String(t.format?.mime_type || '').includes('mpeg')
+    ) ||
+    transcodings.find((t) => t.format?.protocol === 'hls');
+
+  if (!selected?.url) return null;
+  const checkTranscoding = validateStreamUrl(selected.url, 'soundcloud');
   if (!checkTranscoding.valid) return null;
 
   const streamRes = await fetchWithTimeout(
@@ -253,6 +335,10 @@ async function resolveTrackCandidate(track, clientId) {
     return { unauthorized: true };
   }
   if (streamRes.data?.url) {
+    const isHls =
+      selected.format?.protocol === 'hls' ||
+      /\.m3u8(\?|$)/i.test(streamRes.data.url) ||
+      String(streamRes.data.url).includes('media-streaming.soundcloud.cloud');
     return {
       stream: {
         url: streamRes.data.url,
@@ -260,6 +346,7 @@ async function resolveTrackCandidate(track, clientId) {
         title: track.title,
         source: 'soundcloud-cdn',
         isPreview: false,
+        isHls,
       },
     };
   }
@@ -274,7 +361,7 @@ async function resolveViaSoundCloud({ query, targetUrl }, isRetry = false) {
 
   const endpoint = targetUrl
     ? `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(targetUrl)}&client_id=${encodeURIComponent(clientId)}`
-    : `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(cleanQueryString(query))}&client_id=${encodeURIComponent(clientId)}&limit=8`;
+    : `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(cleanQueryString(query))}&client_id=${encodeURIComponent(clientId)}&limit=20`;
 
   const res = await fetchWithTimeout(endpoint, 'application/json', UPSTREAM_TIMEOUT_MS);
 
@@ -296,8 +383,11 @@ async function resolveViaSoundCloud({ query, targetUrl }, isRetry = false) {
     return { stream: null, unavailable: false };
   }
 
-  const fullTracks = collection.filter((t) => (t.duration || 0) > 60000);
-  const candidates = fullTracks.length > 0 ? fullTracks : collection;
+  // Strictly reject SoundCloud Go+ 30-second SNIP previews — ONLY accept full non-snipped tracks
+  const candidates = collection
+    .filter(isFullPlayableSoundCloudTrack)
+    .sort((a, b) => scoreSoundCloudCandidate(b, query || '') - scoreSoundCloudCandidate(a, query || ''))
+    .slice(0, 8);
 
   for (const track of candidates) {
     const resolved = await resolveTrackCandidate(track, clientId);
@@ -525,6 +615,7 @@ export default async function handler(req, res) {
       title: resolved.title,
       source: resolved.source,
       isPreview: Boolean(resolved.isPreview),
+      isHls: Boolean(resolved.isHls),
       expiresAt: Date.now() + CACHE_TTL_MS,
     });
 

@@ -144,7 +144,7 @@ export async function searchWorldwideMusic(query: string): Promise<SearchResults
           );
           const streamAudioUrl = hasValidCatalogAudio
             ? resolvedAudio
-            : (apiStreamEndpoint || item.previewUrl || '');
+            : (apiStreamEndpoint || '');
 
           onlineSongs.push({
             id: matchedLocal ? matchedLocal.id : (matchedCatalogItem ? `track_catalog_${matchedCatalogItem.number}` : `online-${item.trackId || Math.random().toString(36).substring(2, 9)}`),
@@ -221,8 +221,9 @@ class BoundedMap<K, V> extends Map<K, V> {
 export interface ResolvedStreamInfo {
   url: string;
   duration?: number;
-  source: 'local-blob' | 'local-server' | 'soundcloud-cdn' | 'archive-org' | 'itunes-preview' | 'external';
+  source: 'local-blob' | 'local-server' | 'soundcloud-cdn' | 'archive-org' | 'itunes-preview' | 'external' | 'yt-dlp';
   isPreview: boolean;
+  isHls?: boolean;
 }
 
 const resolvedStreamCache = new BoundedMap<string, ResolvedStreamInfo>();
@@ -268,10 +269,13 @@ export function buildStreamApiUrl(
       : typeof window !== 'undefined'
       ? window.location.hostname
       : '';
-  const isStaticGhPagesHost = hostname.toLowerCase().endsWith('.github.io');
+  const lowerHost = hostname.toLowerCase();
+  const isStaticGhPagesHost = lowerHost.endsWith('.github.io');
   const isLocal = opts.isLocalHost !== undefined ? opts.isLocalHost : isDevLocalServer();
+  const hasServerlessApiRoute =
+    isLocal || (Boolean(lowerHost) && !isStaticGhPagesHost && lowerHost !== 'file');
 
-  if (!configuredBase && (!isLocal || isStaticGhPagesHost)) {
+  if (!configuredBase && !hasServerlessApiRoute) {
     return null;
   }
 
@@ -337,9 +341,11 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     }
   }
 
-  // 3. Check if track matches cloud/local catalog item (skip primary external URL if circuit is open)
+  // 3. Check if track matches cloud/local catalog item (skip if catalog copy is a 30s preview so we resolve full audio!)
   const catItem = resolveCatalogTrackItem(track.fileName, track.title, track.artist, track.trackNumber);
-  if (catItem && catItem.audioUrl) {
+  const catDuration = catItem?.durationSecs || 0;
+  const isCatalogShortPreview = catDuration > 0 && catDuration <= 35;
+  if (catItem && catItem.audioUrl && !isCatalogShortPreview) {
     if (isPrimaryAllowed && catItem.audioUrl.startsWith('http')) {
       const info: ResolvedStreamInfo = {
         url: catItem.audioUrl,
@@ -362,7 +368,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     }
   }
 
-  // 4. Direct HTTP/HTTPS audio URL that is already a full external stream
+  // 4. Direct HTTP/HTTPS audio URL that is already a full external stream (skip if track is a 30s preview)
   const isItunesPreview = !!(
     (track.audioUrl && (
       track.audioUrl.includes('mzstatic.com') ||
@@ -371,12 +377,14 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     )) ||
     track.isPreview
   );
+  const isKnownShortTrack = typeof track.duration === 'number' && track.duration > 0 && track.duration <= 35;
 
   if (
     isPrimaryAllowed &&
     track.audioUrl &&
     track.audioUrl.startsWith('http') &&
     !isItunesPreview &&
+    !isKnownShortTrack &&
     !track.audioUrl.includes('/api/stream')
   ) {
     const info: ResolvedStreamInfo = {
@@ -384,6 +392,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
       duration: track.duration,
       source: 'external',
       isPreview: false,
+      isHls: Boolean(track.isHls),
     };
     return info;
   }
@@ -406,12 +415,12 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
   const fullStreamQuery = `${cleanArtist} ${cleanTitle}`.trim();
   const previewParam = track.previewUrl || (isItunesPreview ? track.audioUrl : '') || '';
 
-  // 5A. Query backend /api/stream if localhost dev server or custom VITE_STREAM_API_BASE is set (never on bare static github.io)
+  // 5A. Query backend /api/stream on localhost, Vercel, or custom VITE_STREAM_API_BASE (never on bare static github.io)
   const jsonStreamUrl = buildStreamApiUrl(fullStreamQuery, previewParam, { formatJson: true });
   if (jsonStreamUrl) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5500);
+      const timer = setTimeout(() => controller.abort(), 9500);
       const res = await fetch(jsonStreamUrl, { signal: controller.signal });
       clearTimeout(timer);
 
@@ -420,16 +429,22 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
         if (ct.includes('application/json')) {
           const data = await res.json();
           if (data.success && data.url) {
+            const isHls =
+              Boolean(data.isHls) ||
+              /\.m3u8(\?|$)/i.test(data.url) ||
+              String(data.url).includes('media-streaming.soundcloud.cloud');
             const info: ResolvedStreamInfo = {
               url: data.url,
               duration: data.duration || track.duration,
               source: (data.source as any) || (data.isPreview ? 'itunes-preview' : 'soundcloud-cdn'),
               isPreview: !!data.isPreview,
+              isHls,
             };
-            if (info.duration && info.duration > 30) {
+            if (info.duration && info.duration > 35) {
               track.duration = info.duration;
             }
             track.isPreview = info.isPreview;
+            track.isHls = info.isHls;
             resolvedStreamCache.set(cacheKey, info);
             return info;
           }
@@ -506,7 +521,16 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     }
   } catch {}
 
-  // 6. Official iTunes AAC preview fallback (never emit broken /api/stream on static GitHub Pages)
+  // 6. If track had a short/preview fallback URL (e.g. 30s catalog file or iTunes preview), return it only as last resort
+  if (isKnownShortTrack && track.audioUrl && track.audioUrl.startsWith('http')) {
+    return {
+      url: track.audioUrl,
+      duration: track.duration,
+      source: 'external',
+      isPreview: true,
+    };
+  }
+
   if (previewParam) {
     const previewInfo: ResolvedStreamInfo = {
       url: previewParam,

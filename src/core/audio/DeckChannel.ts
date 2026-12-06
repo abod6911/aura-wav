@@ -47,6 +47,11 @@ export class DeckChannel {
   private loopRollTimer: any = null;
   private isVinylBraking = false;
 
+  // Lazy HLS.js instance for full-length SoundCloud AAC HLS streams
+  private hlsInstance: any = null;
+  private hlsReadyPromise: Promise<void> | null = null;
+  private hlsLoadSeq = 0;
+
   constructor(name: DeckChannelName) {
     this.name = name;
     this.audio = this.createConfiguredAudioElement();
@@ -83,6 +88,7 @@ export class DeckChannel {
    */
   public detachAudioGraph(): HTMLAudioElement {
     const wasTrack = this.track;
+    this.destroyHls();
     try {
       this.audio.pause();
       this.audio.src = '';
@@ -225,10 +231,32 @@ export class DeckChannel {
     }
   }
 
+  private destroyHls(): void {
+    this.hlsLoadSeq += 1;
+    this.hlsReadyPromise = null;
+    if (this.hlsInstance) {
+      try {
+        this.hlsInstance.destroy();
+      } catch {}
+      this.hlsInstance = null;
+    }
+  }
+
+  private isHlsStreamUrl(url: string, track: Track | null): boolean {
+    if (!url || url.startsWith('blob:') || url.startsWith('data:')) return false;
+    if (track?.isHls) return true;
+    return (
+      /\.m3u8(\?|$)/i.test(url) ||
+      url.includes('media-streaming.soundcloud.cloud') ||
+      url.includes('cf-hls-media.sndcdn.com')
+    );
+  }
+
   /**
-   * Load track audio URL into deck HTMLAudioElement
+   * Load track audio URL into deck HTMLAudioElement (with automatic HLS.js support for SoundCloud full streams)
    */
   public loadTrackUrl(track: Track, url: string, isObjectUrl = false): void {
+    this.destroyHls();
     this.revokeCurrentUrl();
     this.track = track;
     this.objectUrl = isObjectUrl ? url : null;
@@ -252,6 +280,88 @@ export class DeckChannel {
       safeUrl = normalizeStreamUrl(url);
     }
     this.lastLoadedSrc = safeUrl;
+
+    if (this.isHlsStreamUrl(safeUrl, track)) {
+      const canPlayNativeHls = Boolean(
+        typeof this.audio.canPlayType === 'function' &&
+        (this.audio.canPlayType('application/vnd.apple.mpegurl') ||
+          this.audio.canPlayType('audio/mpegurl'))
+      );
+      if (canPlayNativeHls) {
+        this.audio.src = safeUrl;
+        this.audio.load();
+        return;
+      }
+
+      const loadSeq = this.hlsLoadSeq;
+      this.hlsReadyPromise = import('hls.js')
+        .then(({ default: Hls }) => {
+          if (loadSeq !== this.hlsLoadSeq) return;
+          if (!Hls || !Hls.isSupported()) {
+            this.audio.src = safeUrl;
+            this.audio.load();
+            return;
+          }
+          return new Promise<void>((resolve, reject) => {
+            if (loadSeq !== this.hlsLoadSeq) {
+              resolve();
+              return;
+            }
+            const hls = new Hls({
+              enableWorker: true,
+              lowLatencyMode: false,
+              maxBufferLength: 30,
+              backBufferLength: 30,
+            });
+            this.hlsInstance = hls;
+
+            let settled = false;
+            const settleOk = () => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timeoutId);
+                resolve();
+              }
+            };
+            const settleErr = (err: Error) => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timeoutId);
+                reject(err);
+              }
+            };
+            const timeoutId = setTimeout(settleOk, 4500);
+
+            hls.on(Hls.Events.MANIFEST_PARSED, () => settleOk());
+            hls.on(Hls.Events.ERROR, (_event: any, data: any) => {
+              if (data?.fatal) {
+                if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                  hls.startLoad();
+                } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                  hls.recoverMediaError();
+                } else {
+                  settleErr(new Error(`HLS fatal error: ${data.details || data.type}`));
+                }
+              }
+            });
+
+            hls.attachMedia(this.audio);
+            hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+              if (loadSeq === this.hlsLoadSeq) {
+                hls.loadSource(safeUrl);
+              }
+            });
+          });
+        })
+        .catch((err) => {
+          if (loadSeq === this.hlsLoadSeq) {
+            console.warn(`[DeckChannel ${this.name}] HLS.js load failed:`, err);
+            throw err;
+          }
+        });
+      return;
+    }
+
     this.audio.src = safeUrl;
     this.audio.load();
   }
@@ -459,6 +569,10 @@ export class DeckChannel {
       return;
     }
 
+    if (this.hlsReadyPromise) {
+      await this.hlsReadyPromise;
+    }
+
     try {
       await this.audio.play();
     } catch (err: any) {
@@ -470,10 +584,10 @@ export class DeckChannel {
         throw err;
       }
 
-      // Smart CORS / Redirect Fallback:
+      // Smart CORS / Redirect Fallback (skip for active HLS.js MediaSource streams):
       // If crossOrigin was set and playback threw an error (CORS policy failure or redirect without CORS),
       // strip crossOrigin, reload and retry playback directly.
-      if (this.audio.crossOrigin) {
+      if (!this.hlsInstance && this.audio.crossOrigin) {
         console.warn(`[DeckChannel ${this.name}] Play failed with crossOrigin, falling back to direct stream without CORS:`, err);
         this.audio.removeAttribute('crossOrigin');
         const curSrc = this.lastLoadedSrc || this.audio.src;
@@ -488,14 +602,6 @@ export class DeckChannel {
         }
       }
 
-      if (this.track?.previewUrl && this.audio.src !== this.track.previewUrl) {
-        console.warn(`[DeckChannel ${this.name}] Primary stream error, falling back to direct stream:`, this.track.previewUrl);
-        this.audio.removeAttribute('crossOrigin');
-        this.lastLoadedSrc = this.track.previewUrl;
-        this.audio.src = this.track.previewUrl;
-        await this.audio.play();
-        return;
-      }
       throw err;
     }
   }
@@ -611,6 +717,7 @@ export class DeckChannel {
    */
   public dispose(): void {
     this.stop();
+    this.destroyHls();
     this.revokeCurrentUrl();
     this.disposeNodes();
     this.audio.src = '';

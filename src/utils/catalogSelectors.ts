@@ -295,62 +295,97 @@ export function getAlbumDetails(tracks: Track[], albumName: string, artistHint?:
 }
 
 /**
+ * Reusable genre matcher shared by Search Browse cards and GenreView so counts always match 1:1.
+ */
+export function trackMatchesGenreQuery(t: Track, genreName: string): boolean {
+  const cleanGenre = genreName.trim().toLowerCase();
+  if (!cleanGenre) return false;
+  const g = (t.genre || '').toLowerCase();
+  const cat = (t.category || '').toLowerCase();
+  const text = `${g} ${cat}`;
+
+  if (cleanGenre === 'arabic hip-hop' || cleanGenre === 'راب عربي') {
+    return /arabic hip|arabic rap|راب عربي/.test(text);
+  }
+  if (cleanGenre === 'khaleeji' || cleanGenre === 'خليجي') {
+    return /khaleeji|خليجي/.test(text);
+  }
+  if (cleanGenre === 'tarab' || cleanGenre === 'طرب' || cleanGenre === 'classic tarab') {
+    return /tarab|طرب|classic arabic/.test(text);
+  }
+  if (cleanGenre === 'r&b' || cleanGenre === 'r&b & soul' || cleanGenre === 'soul') {
+    return /r&b|soul/.test(text);
+  }
+  if (cleanGenre === 'chill' || cleanGenre === 'chill & melodic') {
+    return /chill|melodic|acoustic|lofi|ambient|jazz|dream pop|indie/.test(text);
+  }
+  if (cleanGenre === 'edm' || cleanGenre === 'edm & dance') {
+    return /edm|dance|electronic|club|house|techno/.test(text);
+  }
+  if (cleanGenre === 'rock' || cleanGenre === 'rock & alternative') {
+    return /rock|alternative|metal|indie rock/.test(text);
+  }
+  if (cleanGenre === 'rap' || cleanGenre === 'hip-hop' || cleanGenre === 'hip-hop & trap') {
+    return (/hip|rap|trap|urban/.test(text)) && !/arabic hip/.test(text);
+  }
+  if (cleanGenre === 'pop' || cleanGenre === 'global pop') {
+    return /pop|global hits/.test(text) && !/arabic pop/.test(text);
+  }
+  if (
+    cleanGenre === 'arabic' ||
+    cleanGenre === 'عربي' ||
+    cleanGenre === 'موسيقى عربية' ||
+    cleanGenre === 'أغاني عربية' ||
+    cleanGenre === 'arabic hits'
+  ) {
+    return (
+      /arabic|عربي|khaleeji|طرب|tarab|shaabi|egyptian|levant/.test(text) ||
+      /[\u0600-\u06FF]/.test(`${t.title || ''} ${t.artist || ''} ${t.album || ''}`)
+    );
+  }
+  if (cleanGenre === 'latin') {
+    return /latin|afro|reggaeton|world/.test(text);
+  }
+  if (cleanGenre === 'liked songs') {
+    return text.includes('liked songs');
+  }
+  if (cleanGenre === 'hits' || cleanGenre === 'world') {
+    return g.length > 0;
+  }
+  return text.includes(cleanGenre) || Boolean(g && cleanGenre.includes(g));
+}
+
+/**
  * Returns genre details with tracks, prominent artists, and albums.
  */
 export function getGenreDetails(tracks: Track[], genreName: string): GenreDetails {
   ensureCache(tracks);
-  const cleanGenre = genreName.trim().toLowerCase();
-
-  const matchesGenre = (t: Track): boolean => {
-    const g = (t.genre || '').toLowerCase();
-    const cat = (t.category || '').toLowerCase();
-    const text = `${g} ${cat}`;
-    if (text.includes(cleanGenre)) return true;
-    if (cleanGenre === 'chill') {
-      return /r&b|soul|chill|tarab|acoustic|lofi|ambient|jazz|indie/.test(text);
-    }
-    if (cleanGenre === 'hits' || cleanGenre === 'world') {
-      return g.length > 0;
-    }
-    if (cleanGenre === 'rap' || cleanGenre === 'hip-hop') {
-      return /hip|rap|trap/.test(text);
-    }
-    if (
-      cleanGenre === 'arabic' ||
-      cleanGenre === 'عربي' ||
-      cleanGenre === 'موسيقى عربية' ||
-      cleanGenre === 'أغاني عربية' ||
-      cleanGenre === 'عمرو دياب'
-    ) {
-      return (
-        /arabic|عربي|khaleeji|طرب|tarab|shaabi|egyptian|levant/.test(text) ||
-        /[\u0600-\u06FF]/.test(`${t.title || ''} ${t.artist || ''} ${t.album || ''}`)
-      );
-    }
-    if (cleanGenre === 'tarab' || cleanGenre === 'طرب') {
-      return /tarab|طرب|classic arabic/.test(text);
-    }
-    if (cleanGenre === 'latin') {
-      return /latin|afro|reggaeton|world/.test(text);
-    }
-    return Boolean(g && cleanGenre.includes(g));
-  };
+  const matchesGenre = (t: Track): boolean => trackMatchesGenreQuery(t, genreName);
 
   const genreTracks = tracks.filter(matchesGenre);
 
   const totalDuration = genreTracks.reduce((acc, t) => acc + (t.duration || 0), 0);
 
-  // Prominent artists in this genre
+  // Prominent artists in this genre (sorted by number of tracks WITHIN this genre!)
   const allArtists = cachedArtists || [];
   const artistsInGenre = allArtists
-    .filter((a) => a.tracks.some(matchesGenre))
-    .slice(0, 10);
+    .map((a) => ({ artist: a, genreCount: a.tracks.filter(matchesGenre).length }))
+    .filter((entry) => entry.genreCount > 0)
+    .sort((a, b) => b.genreCount - a.genreCount)
+    .slice(0, 12)
+    .map((entry) => ({
+      ...entry.artist,
+      trackCount: entry.genreCount,
+    }));
 
-  // Prominent albums in this genre
+  // Prominent albums in this genre (sorted by number of tracks WITHIN this genre!)
   const allAlbums = cachedAlbums || [];
   const albumsInGenre = allAlbums
-    .filter((a) => a.tracks.some(matchesGenre))
-    .slice(0, 10);
+    .map((al) => ({ album: al, genreCount: al.tracks.filter(matchesGenre).length }))
+    .filter((entry) => entry.genreCount > 0)
+    .sort((a, b) => b.genreCount - a.genreCount)
+    .slice(0, 10)
+    .map((entry) => entry.album);
 
   return {
     name: genreName,

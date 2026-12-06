@@ -36,6 +36,7 @@ export interface Track {
   lufs?: number; // Integrated loudness (e.g. -14.0)
   gain?: number; // ReplayGain track gain in dB (e.g. -2.5)
   isPreview?: boolean;
+  isHls?: boolean;
   streamSource?: string;
   unavailable?: boolean;
   isCorrupted?: boolean;

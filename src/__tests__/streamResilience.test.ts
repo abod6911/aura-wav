@@ -20,6 +20,7 @@ import {
   buildSourceCircuitKey,
   computeRetryBackoffMs,
 } from '../services/streamResilience';
+import { buildStreamApiUrl } from '../services/streamingEngine';
 
 function createMockRes() {
   let statusCode = 0;
@@ -200,5 +201,101 @@ describe('Phase 4: api/stream.js Security & Client Stream Resilience', () => {
     } finally {
       URL.createObjectURL = originalCreateObjectUrl;
     }
+  });
+
+  it('rejects SoundCloud 30s SNIP previews and resolves full-length non-snipped HLS tracks instead', async () => {
+    process.env.SOUNDCLOUD_CLIENT_ID = 'test_client_id_1234567890123456';
+    globalThis.fetch = vi.fn(async (input: any) => {
+      const url = String(input);
+      if (url.includes('/search/tracks')) {
+        return {
+          status: 200,
+          url,
+          json: async () => ({
+            collection: [
+              {
+                title: 'Taki Taki',
+                duration: 30000,
+                full_duration: 213000,
+                policy: 'SNIP',
+                user: { username: 'DJ Snake' },
+                media: {
+                  transcodings: [
+                    {
+                      url: 'https://api-v2.soundcloud.com/media/soundcloud:tracks:1/preview/progressive',
+                      snipped: true,
+                      format: { protocol: 'progressive', mime_type: 'audio/mpeg' },
+                    },
+                  ],
+                },
+              },
+              {
+                title: 'DJ Snake - Taki Taki Full Audio',
+                duration: 213000,
+                full_duration: 213000,
+                policy: 'ALLOW',
+                user: { username: 'DJ Snake Official' },
+                media: {
+                  transcodings: [
+                    {
+                      url: 'https://api-v2.soundcloud.com/media/soundcloud:tracks:2/stream/hls',
+                      snipped: false,
+                      format: { protocol: 'hls', mime_type: 'audio/mp4; codecs="mp4a.40.2"' },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        };
+      }
+      if (url.includes('/media/soundcloud:tracks:2/stream/hls')) {
+        return {
+          status: 200,
+          url,
+          json: async () => ({
+            url: 'https://playback.media-streaming.soundcloud.cloud/abc/aac_160k/playlist.m3u8',
+          }),
+        };
+      }
+      return { status: 404, url, json: async () => ({}) };
+    }) as any;
+
+    const res = createMockRes();
+    await streamHandler(
+      {
+        method: 'GET',
+        headers: { host: 'aura-wav.vercel.app' },
+        url: '/api/stream?query=DJ+Snake+Taki+Taki&format=json',
+      } as any,
+      res as any
+    );
+
+    const out = res.getResult();
+    expect(out.statusCode).toBe(200);
+    expect(out.json.success).toBe(true);
+    expect(out.json.isPreview).toBe(false);
+    expect(out.json.isHls).toBe(true);
+    expect(out.json.duration).toBe(213);
+    expect(out.json.url).toContain('playback.media-streaming.soundcloud.cloud');
+  });
+
+  it('enables /api/stream on Vercel hosts while still skipping bare static github.io hosts', () => {
+    const vercelUrl = buildStreamApiUrl('Amr Diab Tamally Maak', '', {
+      apiBase: '',
+      isLocalHost: false,
+      hostname: 'aura-wav.vercel.app',
+      formatJson: true,
+    });
+    expect(vercelUrl).toContain('/api/stream?');
+    expect(vercelUrl).toContain('format=json');
+
+    const ghUrl = buildStreamApiUrl('Amr Diab Tamally Maak', '', {
+      apiBase: '',
+      isLocalHost: false,
+      hostname: 'abod6911.github.io',
+      formatJson: true,
+    });
+    expect(ghUrl).toBeNull();
   });
 });

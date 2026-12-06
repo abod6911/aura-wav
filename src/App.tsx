@@ -610,7 +610,7 @@ export function App() {
         }
       } else if (e.key === '/') {
         e.preventDefault();
-        document.getElementById('library-search-input')?.focus();
+        (document.getElementById('main-search-input') || document.getElementById('library-search-input'))?.focus();
       } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         state.setShortcutsOpen(!state.isShortcutsOpen);

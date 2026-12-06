@@ -211,21 +211,27 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
       }
     }
 
-    // 4. Resolve playable stream via SoundCloud -> Archive.org -> iTunes Preview
+    // 4. Resolve full-length playable stream (also auto-upgrades any 30s preview or short <=35s track!)
     let isPreviewNoticeNeeded = false;
-    if (
-      !playableTrack.file &&
-      !playableTrack.blob &&
-      (!playableTrack.audioUrl || playableTrack.audioUrl.startsWith('/api/stream'))
-    ) {
+    const needsFullStreamResolution =
+      !playableTrack.audioUrl ||
+      playableTrack.audioUrl.startsWith('/api/stream') ||
+      playableTrack.audioUrl.includes('/api/stream?') ||
+      playableTrack.audioUrl.includes('mzstatic.com') ||
+      playableTrack.audioUrl.includes('/AudioPreview') ||
+      Boolean(playableTrack.isPreview) ||
+      (typeof playableTrack.duration === 'number' && playableTrack.duration > 0 && playableTrack.duration <= 35);
+
+    if (!playableTrack.file && !playableTrack.blob && needsFullStreamResolution) {
       try {
         const streamInfo = await resolvePlayableStreamInfo(playableTrack);
         if (streamInfo && streamInfo.url) {
           playableTrack = {
             ...playableTrack,
             audioUrl: streamInfo.url,
-            duration: streamInfo.duration && streamInfo.duration > 30 ? streamInfo.duration : playableTrack.duration,
+            duration: streamInfo.duration && streamInfo.duration > 35 ? streamInfo.duration : playableTrack.duration,
             isPreview: streamInfo.isPreview,
+            isHls: Boolean(streamInfo.isHls),
             streamSource: streamInfo.source,
           };
           if (streamInfo.isPreview) {
@@ -423,7 +429,13 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
             syncPartyService.broadcastHostEvent('track');
           }
 
-          if (get().isOnline && get().isAutoCacheEnabled && !get().downloadedTrackIds.includes(playableTrack.id)) {
+          if (
+            get().isOnline &&
+            get().isAutoCacheEnabled &&
+            !playableTrack.isHls &&
+            !playableTrack.isPreview &&
+            !get().downloadedTrackIds.includes(playableTrack.id)
+          ) {
             const trackToCache = { ...playableTrack };
             setTimeout(async () => {
               if (get().currentTrack?.id !== trackToCache.id || !get().isPlaying) return;

@@ -124,22 +124,34 @@ function findExistingLocalSong(query: string): string | null {
 
     if (tokens.length === 0) return null;
 
-    // 1. Check exact match
+    // 1. Check exact match (skip truncated 30s preview files < 650KB)
     for (const file of files) {
       if (file.endsWith('.part') || file.endsWith('.ytdl')) continue;
       const cleanF = file.toLowerCase().replace(/[^\w\s\u0600-\u06FF]/gi, ' ');
       if (cleanF.includes(cleanQ)) {
-        return path.join(SONGS_DIR, file);
+        const fullPath = path.join(SONGS_DIR, file);
+        try {
+          if (fs.statSync(fullPath).size < 650_000) continue;
+        } catch {
+          continue;
+        }
+        return fullPath;
       }
     }
 
-    // 2. Check if all query tokens match filename
+    // 2. Check if all query tokens match filename (skip truncated 30s preview files < 650KB)
     for (const file of files) {
       if (file.endsWith('.part') || file.endsWith('.ytdl')) continue;
       const cleanF = file.toLowerCase().replace(/[^\w\s\u0600-\u06FF]/gi, ' ');
       const allTokensMatch = tokens.every(t => cleanF.includes(t));
       if (allTokensMatch) {
-        return path.join(SONGS_DIR, file);
+        const fullPath = path.join(SONGS_DIR, file);
+        try {
+          if (fs.statSync(fullPath).size < 650_000) continue;
+        } catch {
+          continue;
+        }
+        return fullPath;
       }
     }
   } catch (err) {
@@ -167,6 +179,8 @@ function resolveStreamUrlViaYtDlp(query: string): Promise<string> {
       '140/ba[ext=m4a]/ba[ext=mp3]/ba/b',
       '--no-playlist',
       '--no-warnings',
+      '--match-filter',
+      'duration > 55 & duration < 720',
       '--extractor-args',
       'youtube:player_client=android,web',
       '-g',
@@ -392,37 +406,42 @@ function proxyRemoteAudio(
   }
 }
 
-// Dynamic SoundCloud client ID holder
-let scClientId = 'pmagYZKQF6mRtNmtRzPkXSQJ76jYHLN8';
-let scClientIdExpiry = Date.now() + 24 * 3600 * 1000;
+// Dynamic SoundCloud client ID holder (always fetched live on first use)
+let scClientId = '';
+let scClientIdExpiry = 0;
 
-async function getWorkingSoundCloudClientId(): Promise<string> {
-  if (scClientId && scClientIdExpiry > Date.now()) return scClientId;
+async function getWorkingSoundCloudClientId(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && scClientId && scClientIdExpiry > Date.now()) return scClientId;
   try {
     const pageRes = await fetch('https://soundcloud.com', {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
       },
+      signal: AbortSignal.timeout(8000),
     });
     const html = await pageRes.text();
     const scriptUrls = [...html.matchAll(/src="(https:\/\/[^"]+\.js)"/g)].map(m => m[1]);
     for (const s of scriptUrls.slice(-6).reverse()) {
-      const sRes = await fetch(s);
+      const sRes = await fetch(s, { signal: AbortSignal.timeout(5000) });
       const jsText = await sRes.text();
-      const m = jsText.match(/client_id[:=]"([a-zA-Z0-9]{32})"/);
+      const m = jsText.match(/client_id[:=]"([a-zA-Z0-9]{24,48})"/);
       if (m) {
         scClientId = m[1];
-        scClientIdExpiry = Date.now() + 12 * 3600 * 1000;
+        scClientIdExpiry = Date.now() + 6 * 3600 * 1000;
         return scClientId;
       }
     }
   } catch {}
-  return scClientId || 'pmagYZKQF6mRtNmtRzPkXSQJ76jYHLN8';
+  return scClientId;
 }
 
-async function resolveViaSoundCloud(query: string): Promise<{ url: string; duration: number; title: string } | null> {
+async function resolveViaSoundCloud(
+  query: string,
+  isRetry = false
+): Promise<{ url: string; duration: number; title: string; isHls: boolean } | null> {
   try {
-    const clientId = await getWorkingSoundCloudClientId();
+    const clientId = await getWorkingSoundCloudClientId(isRetry);
+    if (!clientId) return null;
     const cleanQ = query
       .replace(/[([][^\])]*[)\]]/g, ' ')
       .replace(/ft\.?|feat\.?|remix|official|video|lyrics/gi, ' ')
@@ -430,33 +449,77 @@ async function resolveViaSoundCloud(query: string): Promise<{ url: string; durat
       .replace(/\s+/g, ' ')
       .trim();
 
-    const searchUrl = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(cleanQ)}&client_id=${clientId}&limit=10`;
+    const searchUrl = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(cleanQ)}&client_id=${clientId}&limit=20`;
     const res = await fetch(searchUrl, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         'Accept-Language': 'ar,en-US;q=0.9,en;q=0.8',
       },
+      signal: AbortSignal.timeout(8000),
     });
+    if ((res.status === 401 || res.status === 403) && !isRetry) {
+      return resolveViaSoundCloud(query, true);
+    }
     if (!res.ok) return null;
     const data: any = await res.json();
     if (!data || !data.collection || data.collection.length === 0) return null;
 
-    const fullTracks = data.collection.filter((t: any) => t.duration > 60000);
-    const candidates = fullTracks.length > 0 ? fullTracks : data.collection;
+    // Strictly reject Go+ SNIP / BLOCK / 30s preview tracks
+    const fullTracks = data.collection.filter((t: any) => {
+      const policy = String(t?.policy || '').toUpperCase();
+      if (policy === 'SNIP' || policy === 'BLOCK') return false;
+      if (Number(t?.duration || 0) <= 50000) return false;
+      const trans = t?.media?.transcodings || [];
+      return trans.some((tr: any) => tr?.url && !tr.snipped && !String(tr.url).includes('/preview/'));
+    });
 
-    for (const track of candidates) {
-      const trans = track.media?.transcodings || [];
-      const progressive = trans.find((t: any) => t.format?.protocol === 'progressive') ||
-                          trans.find((t: any) => t.format?.mime_type?.includes('mpeg'));
-      if (progressive && progressive.url) {
-        const streamRes = await fetch(`${progressive.url}?client_id=${clientId}`);
+    const penaltyTerms = ['8d', 'slowed', 'reverb', 'nightcore', 'sped up', 'karaoke', 'instrumental', 'cover', 'mashup', 'remix'];
+    const lowerQ = cleanQ.toLowerCase();
+    const qTokens = lowerQ.split(/\s+/).filter((w) => w.length >= 2);
+
+    const ranked = fullTracks
+      .map((t: any) => {
+        const title = String(t.title || '').toLowerCase();
+        const user = String(t.user?.username || '').toLowerCase();
+        const combined = `${title} ${user}`;
+        let score = 0;
+        for (const tok of qTokens) {
+          if (title.includes(tok)) score += 3;
+          else if (user.includes(tok)) score += 2;
+        }
+        for (const pen of penaltyTerms) {
+          if (combined.includes(pen) && !lowerQ.includes(pen)) score -= 4;
+        }
+        return { track: t, score };
+      })
+      .sort((a: any, b: any) => b.score - a.score);
+
+    // Only use SoundCloud immediately when we have a solid non-remix/non-cover match;
+    // otherwise let yt-dlp below fetch the exact official full audio track!
+    for (const { track, score } of ranked.slice(0, 6)) {
+      if (score < 2) continue;
+      const trans = (track.media?.transcodings || []).filter(
+        (tr: any) => tr?.url && !tr.snipped && !String(tr.url).includes('/preview/')
+      );
+      const selected =
+        trans.find((t: any) => t.format?.protocol === 'progressive') ||
+        trans.find((t: any) => t.format?.protocol === 'hls' && String(t.format?.mime_type || '').includes('audio/mp4')) ||
+        trans.find((t: any) => t.format?.protocol === 'hls');
+
+      if (selected && selected.url) {
+        const streamRes = await fetch(`${selected.url}?client_id=${clientId}`);
         if (streamRes.ok) {
           const sData: any = await streamRes.json();
           if (sData && sData.url) {
+            const isHls =
+              selected.format?.protocol === 'hls' ||
+              /\.m3u8(\?|$)/i.test(sData.url) ||
+              String(sData.url).includes('media-streaming.soundcloud.cloud');
             return {
               url: sData.url,
               duration: Math.round(track.duration / 1000),
               title: track.title,
+              isHls,
             };
           }
         }
@@ -541,23 +604,35 @@ export async function handleStreamRequest(req: IncomingMessage, res: ServerRespo
     }
   }
 
-  // 3. Fast SoundCloud Cloudflare CDN resolution (300ms response, full track length)
+  // 3. Fast SoundCloud full-track CDN resolution (never 30s Go+ snips)
   if (effectiveQuery) {
     const scResult = await resolveViaSoundCloud(effectiveQuery);
     if (scResult && scResult.url) {
       if (format === 'json') {
         res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: true, url: scResult.url, duration: scResult.duration, title: scResult.title, source: 'soundcloud-cdn' }));
+        res.end(
+          JSON.stringify({
+            success: true,
+            url: scResult.url,
+            duration: scResult.duration,
+            title: scResult.title,
+            source: 'soundcloud-cdn',
+            isPreview: false,
+            isHls: scResult.isHls,
+          })
+        );
         return;
       }
-      // Redirect directly to high-speed Cloudflare CDN
-      res.writeHead(307, {
-        Location: scResult.url,
-        'Access-Control-Allow-Origin': '*',
-        'Cache-Control': 'public, max-age=3600',
-      });
-      res.end();
-      return;
+      // For direct <audio src="/api/stream"> requests, only redirect if progressive (not m3u8)
+      if (!scResult.isHls) {
+        res.writeHead(307, {
+          Location: scResult.url,
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=3600',
+        });
+        res.end();
+        return;
+      }
     }
   }
 
