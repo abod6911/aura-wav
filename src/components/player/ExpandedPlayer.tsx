@@ -594,7 +594,7 @@ const SpringControl: React.FC<SpringControlProps> = memo(
       pressOffset,
     });
     // A wiggled button should spring back, not fire — Spotify-style drag tolerance.
-    const pressOriginX = useRef(0);
+    const pressOrigin = useRef({ x: 0, y: 0 });
     const dragged = useRef(false);
 
     useEffect(() => {
@@ -610,13 +610,15 @@ const SpringControl: React.FC<SpringControlProps> = memo(
         className={`spring-control ${className}`}
         style={{ touchAction: 'none' }}
         onPointerDown={(e) => {
-          pressOriginX.current = e.clientX;
+          pressOrigin.current = { x: e.clientX, y: e.clientY };
           dragged.current = false;
           onPressChange(controlId);
           onPointerDown(e);
         }}
         onPointerMove={(e) => {
-          if (Math.abs(e.clientX - pressOriginX.current) > 6) dragged.current = true;
+          if (Math.hypot(e.clientX - pressOrigin.current.x, e.clientY - pressOrigin.current.y) > 6) {
+            dragged.current = true;
+          }
           onPointerMove(e);
         }}
         onPointerUp={() => {
