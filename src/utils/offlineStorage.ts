@@ -101,11 +101,22 @@ export async function getTrack(id: string): Promise<OfflineTrackRecord | null> {
     if (!audioRec || !audioRec.blob || audioRec.blob.size === 0) return null;
 
     const artworkRec = await dexieDB.artworkBlobs.get(id);
+    const resolvedMime =
+      audioRec.mimeType && audioRec.mimeType.startsWith('audio/')
+        ? audioRec.mimeType
+        : audioRec.blob.type && audioRec.blob.type.startsWith('audio/')
+        ? audioRec.blob.type
+        : 'audio/mpeg';
+    const safeAudioBlob =
+      audioRec.blob.type && audioRec.blob.type.startsWith('audio/')
+        ? audioRec.blob
+        : new Blob([audioRec.blob], { type: resolvedMime });
+
     return {
       id,
-      audioBlob: audioRec.blob,
+      audioBlob: safeAudioBlob,
       coverBlob: artworkRec ? artworkRec.blob : null,
-      mimeType: audioRec.mimeType || audioRec.blob.type || 'audio/mpeg',
+      mimeType: resolvedMime,
       sizeBytes: audioRec.sizeBytes || audioRec.blob.size,
       savedAt: audioRec.savedAt || Date.now(),
       isManualDownload: !!audioRec.isManualDownload,
@@ -323,7 +334,12 @@ export function createTrackBlobUrl(
   deck: 'A' | 'B' | 'default' = 'default',
   revokeDelayMs: number = 15000
 ): string {
-  const url = URL.createObjectURL(blob);
+  // iOS Safari WebKit rejects blob: URLs with empty or non-audio MIME types (e.g. from OPFS getFile())
+  const typedBlob =
+    blob && (!blob.type || !blob.type.startsWith('audio/'))
+      ? new Blob([blob], { type: 'audio/mpeg' })
+      : blob;
+  const url = URL.createObjectURL(typedBlob);
 
   const oldUrl = deckBlobUrls[deck];
   if (oldUrl && oldUrl !== url) {

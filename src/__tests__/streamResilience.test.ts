@@ -20,7 +20,8 @@ import {
   buildSourceCircuitKey,
   computeRetryBackoffMs,
 } from '../services/streamResilience';
-import { buildStreamApiUrl } from '../services/streamingEngine';
+import { buildStreamApiUrl, resolvePlayableStreamInfo } from '../services/streamingEngine';
+import { createTrackBlobUrl } from '../utils/offlineStorage';
 
 function createMockRes() {
   let statusCode = 0;
@@ -297,5 +298,69 @@ describe('Phase 4: api/stream.js Security & Client Stream Resilience', () => {
       formatJson: true,
     });
     expect(ghUrl).toBeNull();
+  });
+
+  it('normalizes empty-MIME OPFS/IndexedDB blobs to audio/mpeg for iOS Safari and advances past excluded failing URLs', async () => {
+    const createdBlobs: Blob[] = [];
+    const origCreate = URL.createObjectURL;
+    URL.createObjectURL = vi.fn((b: any) => {
+      createdBlobs.push(b);
+      return 'blob:typed-audio';
+    });
+    try {
+      const untypedBlob = new Blob(['fake-mp3-bytes']);
+      expect(untypedBlob.type).toBe('');
+      const url = createTrackBlobUrl(untypedBlob, 'A', 5000);
+      expect(url).toBe('blob:typed-audio');
+      expect(createdBlobs[0]?.type).toBe('audio/mpeg');
+    } finally {
+      URL.createObjectURL = origCreate;
+    }
+
+    globalThis.fetch = vi.fn(async (input: any) => {
+      const u = String(input);
+      if (u.includes('discoveryprovider.audius.co')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{ id: 'wY0Eb', title: "01 - Lustra - Scotty Doesn't Know", duration: 177, is_streamable: true }],
+          }),
+        };
+      }
+      if (u.includes('archive.org')) {
+        return { ok: true, json: async () => ({ response: { docs: [] } }) };
+      }
+      if (u.includes('itunes.apple.com')) {
+        return {
+          ok: true,
+          json: async () => ({
+            results: [{ previewUrl: 'https://audio-ssl.itunes.apple.com/scotty.m4a' }],
+          }),
+        };
+      }
+      return { ok: false, json: async () => ({}) };
+    }) as any;
+
+    const track: Track = {
+      id: 'online-scotty',
+      title: "Scotty Doesn't Know",
+      artist: 'Lustra',
+      album: 'Left for Dead',
+      duration: 175,
+      source: 'online',
+      dateAdded: 1,
+    };
+
+    // First attempt gets full Audius stream
+    const first = await resolvePlayableStreamInfo(track, { skipOfflineCache: true });
+    expect(first?.url).toContain('discoveryprovider.audius.co/v1/tracks/wY0Eb/stream');
+    expect(first?.isPreview).toBe(false);
+
+    // If Audius fails on device, excluding it advances cleanly to live iTunes fallback instead of looping
+    const second = await resolvePlayableStreamInfo(track, {
+      skipOfflineCache: true,
+      excludeUrls: first?.url ? [first.url] : [],
+    });
+    expect(second?.url).toBe('https://audio-ssl.itunes.apple.com/scotty.m4a');
   });
 });

@@ -5,8 +5,8 @@ import { getDB } from '../../lib/metadata';
 import { fetchLyricsOnline } from '../../services/lyricsParser';
 import { fetchOnlineArtwork } from '../../lib/metadata';
 import { resolveCatalogTrackItem } from '../../data/tracksCatalog';
-import { getAudioFileFromStorage } from '../../services/storageManager';
-import { resolvePlayableStream, resolvePlayableStreamInfo, clearResolvedStreamCache } from '../../services/streamingEngine';
+import { getAudioFileFromStorage, deleteAudioFileFromStorage } from '../../services/storageManager';
+import { resolvePlayableStreamInfo, clearResolvedStreamCache } from '../../services/streamingEngine';
 import { isDevLocalServer } from '../../core/audio/deviceAudioPolicy';
 import { triggerHaptic } from '../../utils/haptics';
 import * as offlineStorage from '../../utils/offlineStorage';
@@ -337,84 +337,69 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
           return;
         }
         if (!success) {
-          if (playableTrack.previewUrl) {
-            const fallbackTrack = { ...playableTrack, audioUrl: playableTrack.previewUrl, isPreview: true };
-            const fallbackSuccess = await djAudioEngine.playTrack(fallbackTrack);
-            if (fallbackSuccess) {
-              set({ isPlaying: true, playbackState: 'playing', currentTrack: fallbackTrack });
-              get().addToast(
-                '⚠️ جاري تشغيل عينة رسمية (30 ثانية) — اسحب ملف الأغنية للاستماع للنسخة الكاملة',
-                undefined,
-                'warning'
-              );
-              resolvePlayableStream({ ...playableTrack, audioUrl: undefined }).then((fullUrl) => {
-                if (
-                  fullUrl &&
-                  fullUrl !== fallbackTrack.audioUrl &&
-                  !fullUrl.includes('mzstatic.com') &&
-                  !fullUrl.includes('AudioPreview')
-                ) {
-                  const activeDeck = djAudioEngine.getActiveDeck();
-                  if (activeDeck.track?.id === fallbackTrack.id) {
-                    const curTime = activeDeck.getCurrentTime();
-                    activeDeck.audio.src = fullUrl;
-                    activeDeck.audio.currentTime = curTime;
-                    activeDeck.audio.play().catch(() => {});
-                  }
-                }
-              });
-              return;
-            }
-          }
+          const failedUrls: string[] = [];
+          if (playableTrack.audioUrl) failedUrls.push(playableTrack.audioUrl);
 
-          if (playableTrack.audioUrl && playableTrack.audioUrl.includes('preview=')) {
-            try {
-              const urlObj = new URL(playableTrack.audioUrl, window.location.origin);
-              const prevUrl = urlObj.searchParams.get('preview');
-              if (prevUrl) {
-                const fallbackTrack = { ...playableTrack, audioUrl: prevUrl, isPreview: true };
-                const fallbackSuccess = await djAudioEngine.playTrack(fallbackTrack);
-                if (fallbackSuccess) {
-                  set({ isPlaying: true, playbackState: 'playing', currentTrack: fallbackTrack });
-                  get().addToast(
-                    '⚠️ جاري تشغيل عينة رسمية (30 ثانية) — اسحب ملف الأغنية للاستماع للنسخة الكاملة',
-                    undefined,
-                    'warning'
-                  );
-                  resolvePlayableStream({ ...playableTrack, audioUrl: undefined }).then((fullUrl) => {
-                    if (
-                      fullUrl &&
-                      fullUrl !== fallbackTrack.audioUrl &&
-                      !fullUrl.includes('mzstatic.com') &&
-                      !fullUrl.includes('AudioPreview')
-                    ) {
-                      const activeDeck = djAudioEngine.getActiveDeck();
-                      if (activeDeck.track?.id === fallbackTrack.id) {
-                        const curTime = activeDeck.getCurrentTime();
-                        activeDeck.audio.src = fullUrl;
-                        activeDeck.audio.currentTime = curTime;
-                        activeDeck.audio.play().catch(() => {});
-                      }
-                    }
-                  });
-                  return;
-                }
-              }
-            } catch {}
+          // Self-heal broken/unplayable cached offline blobs (e.g. corrupt IndexedDB/OPFS blob on iOS Safari)
+          const wasCachedBlob = Boolean(playableTrack.blob || playableTrack.streamSource === 'local-blob');
+          if (wasCachedBlob && get().isOnline) {
+            console.warn(`[Audio Engine] Cached offline blob failed for "${playableTrack.title}" — evicting and recovering via live stream.`);
+            await offlineStorage.deleteTrack(playableTrack.id).catch(() => {});
+            await deleteAudioFileFromStorage(playableTrack.id).catch(() => {});
+            set((s) => ({
+              downloadedTrackIds: s.downloadedTrackIds.filter((id) => id !== playableTrack.id),
+            }));
           }
 
           clearResolvedStreamCache(playableTrack);
-          const fallbackUrl = await resolvePlayableStream({ ...playableTrack, audioUrl: undefined });
-          if (currentRequestId !== storeRuntime.activePlayRequestId) return;
-          if (fallbackUrl && fallbackUrl !== playableTrack.audioUrl) {
-            playableTrack = { ...playableTrack, audioUrl: fallbackUrl };
-            const retrySuccess = await djAudioEngine.playTrack(playableTrack);
+          const cleanRetryTrack: Track = {
+            ...playableTrack,
+            blob: undefined,
+            file: undefined,
+            audioUrl: wasCachedBlob && track.audioUrl?.startsWith('http') ? track.audioUrl : undefined,
+          };
+
+          // Try up to 2 distinct fallback stream sources (skipping already-failed URLs & broken offline cache)
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const fallbackInfo = await resolvePlayableStreamInfo(cleanRetryTrack, {
+              excludeUrls: failedUrls,
+              skipOfflineCache: true,
+            });
+            if (currentRequestId !== storeRuntime.activePlayRequestId) return;
+            if (!fallbackInfo?.url) break;
+
+            failedUrls.push(fallbackInfo.url);
+            const retryTrack: Track = {
+              ...cleanRetryTrack,
+              audioUrl: fallbackInfo.url,
+              duration:
+                fallbackInfo.duration && fallbackInfo.duration > 35
+                  ? fallbackInfo.duration
+                  : cleanRetryTrack.duration,
+              isPreview: fallbackInfo.isPreview,
+              isHls: Boolean(fallbackInfo.isHls),
+              streamSource: fallbackInfo.source,
+            };
+            const retrySuccess = await djAudioEngine.playTrack(retryTrack);
             if (currentRequestId !== storeRuntime.activePlayRequestId) return;
             if (retrySuccess) {
-              set({ isPlaying: true, playbackState: 'playing', currentTrack: playableTrack });
+              set({
+                isPlaying: true,
+                playbackState: 'playing',
+                currentTrack: retryTrack,
+                consecutivePlaybackErrors: 0,
+              });
+              if (retryTrack.isPreview) {
+                get().addToast(
+                  '⚠️ جاري تشغيل عينة رسمية (30 ثانية) لعدم توفر البث الكامل حالياً',
+                  undefined,
+                  'warning'
+                );
+              }
               return;
             }
           }
+
           set({ isPlaying: false, playbackState: 'error' });
           await get().handleTrackPlaybackError(
             playableTrack,
@@ -477,18 +462,35 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
       .catch(async (err) => {
         cancelWatchdog();
         if (currentRequestId !== storeRuntime.activePlayRequestId) return;
-        console.warn('Play track notice, trying direct stream fallback:', err);
-        if (playableTrack.previewUrl) {
-          const fallbackTrack = { ...playableTrack, audioUrl: playableTrack.previewUrl, isPreview: true };
+        console.warn('Play track notice, trying self-healing fallback:', err);
+        const wasCachedBlob = Boolean(playableTrack.blob || playableTrack.streamSource === 'local-blob');
+        if (wasCachedBlob && get().isOnline) {
+          await offlineStorage.deleteTrack(playableTrack.id).catch(() => {});
+          await deleteAudioFileFromStorage(playableTrack.id).catch(() => {});
+          set((s) => ({
+            downloadedTrackIds: s.downloadedTrackIds.filter((id) => id !== playableTrack.id),
+          }));
+        }
+        clearResolvedStreamCache(playableTrack);
+        const fallbackInfo = await resolvePlayableStreamInfo(
+          { ...playableTrack, blob: undefined, file: undefined, audioUrl: undefined },
+          { excludeUrls: playableTrack.audioUrl ? [playableTrack.audioUrl] : [], skipOfflineCache: true }
+        );
+        if (currentRequestId !== storeRuntime.activePlayRequestId) return;
+        if (fallbackInfo?.url) {
+          const fallbackTrack: Track = {
+            ...playableTrack,
+            blob: undefined,
+            file: undefined,
+            audioUrl: fallbackInfo.url,
+            isPreview: fallbackInfo.isPreview,
+            isHls: Boolean(fallbackInfo.isHls),
+            streamSource: fallbackInfo.source,
+          };
           const fallbackSuccess = await djAudioEngine.playTrack(fallbackTrack);
           if (currentRequestId !== storeRuntime.activePlayRequestId) return;
           if (fallbackSuccess) {
             set({ isPlaying: true, playbackState: 'playing', currentTrack: fallbackTrack });
-            get().addToast(
-              '⚠️ جاري تشغيل عينة رسمية (30 ثانية) — اسحب ملف الأغنية للاستماع للنسخة الكاملة',
-              undefined,
-              'warning'
-            );
             return;
           }
         }

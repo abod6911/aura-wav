@@ -293,25 +293,39 @@ export function buildStreamApiUrl(
   return `${prefix}/api/stream?${params.toString()}`;
 }
 
+export interface ResolveStreamOptions {
+  excludeUrls?: string[];
+  skipOfflineCache?: boolean;
+}
+
 /**
  * Resolves full playable stream info for any track according to the playback chain:
- * 1. Local file (blob / OPFS)
- * 2. SoundCloud CDN
- * 3. Archive.org
- * 4. iTunes Official 30s Preview
+ * 1. Local file (blob / OPFS) — unless skipOfflineCache is set after a broken cached blob failed
+ * 2. Local /songs/ or 3,172 HuggingFace cloud catalog
+ * 3. Backend /api/stream (SoundCloud full AAC HLS / progressive / yt-dlp)
+ * 4. Browser-direct Audius full-track stream
+ * 5. Browser-direct Archive.org title-matched full MP3
+ * 6. Official iTunes AAC stream fallback (direct previewUrl or live iTunes lookup)
  */
-export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedStreamInfo | null> {
+export async function resolvePlayableStreamInfo(
+  track: Track,
+  opts: ResolveStreamOptions = {}
+): Promise<ResolvedStreamInfo | null> {
   if (!track) return null;
+  const excluded = new Set((opts.excludeUrls || []).filter(Boolean));
+  const isExcluded = (u?: string | null) => Boolean(u && excluded.has(u));
 
   // 1. Offline-First Priority: in-memory Blob/File OR verified Dexie audioBlobs cache
-  const offlineFirst = await resolveOfflineFirstTrackSource(track);
-  if (offlineFirst.tier === 'dexie-offline' && offlineFirst.url) {
-    return {
-      url: offlineFirst.url,
-      duration: track.duration,
-      source: 'local-blob',
-      isPreview: false,
-    };
+  if (!opts.skipOfflineCache) {
+    const offlineFirst = await resolveOfflineFirstTrackSource(track);
+    if (offlineFirst.tier === 'dexie-offline' && offlineFirst.url && !isExcluded(offlineFirst.url)) {
+      return {
+        url: offlineFirst.url,
+        duration: track.duration,
+        source: 'local-blob',
+        isPreview: false,
+      };
+    }
   }
 
   const primaryKey = buildSourceCircuitKey(track.id, 'primary');
@@ -319,7 +333,10 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
 
   const cacheKey = `${track.title}:::${track.artist || ''}`.toLowerCase().trim();
   if (isPrimaryAllowed && resolvedStreamCache.has(cacheKey)) {
-    return resolvedStreamCache.get(cacheKey)!;
+    const cached = resolvedStreamCache.get(cacheKey)!;
+    if (!isExcluded(cached.url)) {
+      return cached;
+    }
   }
 
   const isLocalHost = isDevLocalServer();
@@ -345,7 +362,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
   const catItem = resolveCatalogTrackItem(track.fileName, track.title, track.artist, track.trackNumber);
   const catDuration = catItem?.durationSecs || 0;
   const isCatalogShortPreview = catDuration > 0 && catDuration <= 35;
-  if (catItem && catItem.audioUrl && !isCatalogShortPreview) {
+  if (catItem && catItem.audioUrl && !isCatalogShortPreview && !isExcluded(catItem.audioUrl)) {
     if (isPrimaryAllowed && catItem.audioUrl.startsWith('http')) {
       const info: ResolvedStreamInfo = {
         url: catItem.audioUrl,
@@ -383,6 +400,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     isPrimaryAllowed &&
     track.audioUrl &&
     track.audioUrl.startsWith('http') &&
+    !isExcluded(track.audioUrl) &&
     !isItunesPreview &&
     !isKnownShortTrack &&
     !track.audioUrl.includes('/api/stream')
@@ -428,7 +446,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
         const ct = res.headers.get('content-type') || '';
         if (ct.includes('application/json')) {
           const data = await res.json();
-          if (data.success && data.url) {
+          if (data.success && data.url && !isExcluded(data.url)) {
             const isHls =
               Boolean(data.isHls) ||
               /\.m3u8(\?|$)/i.test(data.url) ||
@@ -455,11 +473,11 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     }
   }
 
-  // 5B. Browser-direct full-track fallback (CORS-safe, works on GitHub Pages with no backend!)
-  // Try Audius Open Network first, then Archive.org public audio
+  // 5B. Browser-direct full-track fallback (CORS-safe, works on GitHub Pages & Android APK with no backend!)
+  // Try Audius Open Network first, then title-matched Archive.org public audio
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const timer = setTimeout(() => ctrl.abort(), 5500);
     const audRes = await fetch(
       `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(fullStreamQuery)}&app_name=AURA_WAV`,
       { signal: ctrl.signal }
@@ -472,7 +490,15 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
       const match = tracksList.find((item: any) => {
         const itTitle = cleanStr(item?.title || '');
         const itDur = Number(item?.duration || 0);
-        return item?.is_streamable !== false && itDur > 60 && (itTitle.includes(normTitle) || normTitle.includes(itTitle));
+        const candidateUrl = item?.id
+          ? `https://discoveryprovider.audius.co/v1/tracks/${item.id}/stream?app_name=AURA_WAV`
+          : '';
+        return (
+          item?.is_streamable !== false &&
+          itDur > 55 &&
+          !isExcluded(candidateUrl) &&
+          (itTitle.includes(normTitle) || normTitle.includes(itTitle))
+        );
       });
       if (match?.id) {
         const info: ResolvedStreamInfo = {
@@ -490,25 +516,38 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
 
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const timer = setTimeout(() => ctrl.abort(), 4500);
     const arcRes = await fetch(
-      `https://archive.org/advancedsearch.php?q=${encodeURIComponent(`${fullStreamQuery} mediatype:audio`)}&fl[]=identifier,title&rows=2&page=1&output=json`,
+      `https://archive.org/advancedsearch.php?q=${encodeURIComponent(`${fullStreamQuery} mediatype:audio`)}&fl[]=identifier,title&rows=3&page=1&output=json`,
       { signal: ctrl.signal }
     );
     clearTimeout(timer);
     if (arcRes.ok) {
       const arcJson = await arcRes.json();
       const docs = arcJson?.response?.docs || [];
+      const normTitle = cleanStr(cleanTitle);
+      const titleTokens = normTitle.split(/\s+/).filter((w) => w.length >= 3);
       for (const doc of docs) {
         if (!doc?.identifier) continue;
         const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`);
         if (!metaRes.ok) continue;
         const metaJson = await metaRes.json();
         const files = metaJson?.result || [];
-        const mp3 = files.find((f: any) => typeof f?.name === 'string' && f.name.toLowerCase().endsWith('.mp3') && Number(f.size || 0) > 500000);
+        const docNormTitle = cleanStr(doc.title || '');
+        const mp3 = files.find((f: any) => {
+          if (typeof f?.name !== 'string' || !f.name.toLowerCase().endsWith('.mp3')) return false;
+          const sz = Number(f.size || 0);
+          if (sz < 650000 || sz > 25 * 1024 * 1024) return false; // reject tiny previews & 1-hour podcasts
+          const fNorm = cleanStr(f.name);
+          const candidateText = `${docNormTitle} ${fNorm}`;
+          if (normTitle.length >= 3 && candidateText.includes(normTitle)) return true;
+          return titleTokens.length >= 2 && titleTokens.every((tok) => candidateText.includes(tok));
+        });
         if (mp3?.name) {
+          const arcUrl = `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3.name)}`;
+          if (isExcluded(arcUrl)) continue;
           const info: ResolvedStreamInfo = {
-            url: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3.name)}`,
+            url: arcUrl,
             duration: Math.round(parseFloat(mp3.length || '210')),
             source: 'archive-org',
             isPreview: false,
@@ -521,8 +560,8 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     }
   } catch {}
 
-  // 6. If track had a short/preview fallback URL (e.g. 30s catalog file or iTunes preview), return it only as last resort
-  if (isKnownShortTrack && track.audioUrl && track.audioUrl.startsWith('http')) {
+  // 6. If track had a short/preview fallback URL (or live iTunes lookup when previewUrl was not stored), return it as last resort
+  if (isKnownShortTrack && track.audioUrl && track.audioUrl.startsWith('http') && !isExcluded(track.audioUrl)) {
     return {
       url: track.audioUrl,
       duration: track.duration,
@@ -531,7 +570,7 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     };
   }
 
-  if (previewParam) {
+  if (previewParam && !isExcluded(previewParam)) {
     const previewInfo: ResolvedStreamInfo = {
       url: previewParam,
       duration: 30,
@@ -541,6 +580,35 @@ export async function resolvePlayableStreamInfo(track: Track): Promise<ResolvedS
     track.isPreview = true;
     resolvedStreamCache.set(cacheKey, previewInfo);
     return previewInfo;
+  }
+
+  // 6B. Live CORS-safe iTunes lookup so saved online songs without previewUrl never dead-end
+  if (fullStreamQuery) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      const itRes = await fetch(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(fullStreamQuery)}&entity=song&limit=3`,
+        { signal: ctrl.signal }
+      );
+      clearTimeout(timer);
+      if (itRes.ok) {
+        const itJson = await itRes.json();
+        const hit = (itJson?.results || []).find((r: any) => r?.previewUrl && !isExcluded(r.previewUrl));
+        if (hit?.previewUrl) {
+          const previewInfo: ResolvedStreamInfo = {
+            url: hit.previewUrl,
+            duration: 30,
+            source: 'itunes-preview',
+            isPreview: true,
+          };
+          track.previewUrl = hit.previewUrl;
+          track.isPreview = true;
+          resolvedStreamCache.set(cacheKey, previewInfo);
+          return previewInfo;
+        }
+      }
+    } catch {}
   }
 
   const directFallbackUrl = buildStreamApiUrl(fullStreamQuery, '');
