@@ -5,6 +5,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { useTranslation } from '../../i18n/useTranslation';
 import { APPLE_EASE_SHEET } from '../../utils/motion';
 import { Lock, Mail, User, Loader2, Trash2, Plus, ChevronRight } from 'lucide-react';
+import { BrandLogo } from '../common/BrandLogo';
 
 interface AuthScreenProps {
   onSuccess: (user: AuthUser) => void;
@@ -150,21 +151,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
         transition={{ duration: 0.3, ease: APPLE_EASE_SHEET }}
         className="pt-4 sm:pt-8 flex flex-col items-center text-center"
       >
-        <svg
-          width="42"
-          height="42"
-          viewBox="0 0 44 44"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-          className="mb-3"
-        >
-          <rect x="6" y="17" width="4" height="10" rx="2" fill="rgba(255,255,255,0.45)" />
-          <rect x="13" y="11" width="4" height="22" rx="2" fill="rgba(255,255,255,0.8)" />
-          <rect x="20" y="6" width="4" height="32" rx="2" fill="#FFFFFF" />
-          <rect x="27" y="12" width="4" height="20" rx="2" fill="#1DB954" />
-          <rect x="34" y="18" width="4" height="8" rx="2" fill="rgba(29,185,84,0.7)" />
-        </svg>
+        <BrandLogo size={56} className="mb-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.6)]" />
 
         <h1 className="text-[24px] font-extrabold text-white tracking-tight">
           <bdi dir="ltr">

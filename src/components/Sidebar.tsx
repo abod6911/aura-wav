@@ -14,10 +14,10 @@ import {
   Sliders,
   FolderOpen,
   Settings,
-  Radio,
   Pin,
 } from 'lucide-react';
-import { getAllArtists, getAllAlbums } from '../utils/catalogSelectors';
+import { getAllArtists, getAllAlbums, mergeLibraryAndCatalogTracks } from '../utils/catalogSelectors';
+import { BrandLogo } from './common/BrandLogo';
 
 const SIDEBAR_STORAGE_KEY = 'aura_sidebar_width';
 const SIDEBAR_COLLAPSED_WIDTH = 78;
@@ -50,7 +50,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
   const navigateTo = usePlayerStore((state) => state.navigateTo);
   const rawTracks = usePlayerStore((state) => state.tracks);
   const catalogTracks = usePlayerStore((state) => state.catalogTracks);
-  const tracks = useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
+  const tracks = useMemo(
+    () => mergeLibraryAndCatalogTracks(rawTracks, catalogTracks),
+    [rawTracks, catalogTracks]
+  );
   const favorites = usePlayerStore((state) => state.favorites);
   const playlists = usePlayerStore((state) => state.playlists);
   const createPlaylist = usePlayerStore((state) => state.createPlaylist);
@@ -205,12 +208,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
       <div className={`bg-[#121212] rounded-xl flex flex-col gap-1 shrink-0 ${isCollapsed ? 'p-2 items-center' : 'p-3.5'}`}>
         {/* Brand Block */}
         <div className={`pt-1 pb-2.5 flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2 gap-2.5'}`}>
-          <div className="w-7 h-7 rounded-lg bg-[#1DB954] flex items-center justify-center text-black font-black shrink-0 shadow-sm">
-            <Radio className="w-4 h-4 text-black stroke-[2.5]" />
-          </div>
+          <BrandLogo size={30} />
           {!isCollapsed && (
             <span className="text-[15px] font-bold tracking-tight text-white truncate" dir="ltr">
-              AURA<span className="text-[#1DB954]">.WAV</span>
+              AURA<span className="text-[#1DB954]">.</span>WAV
             </span>
           )}
         </div>

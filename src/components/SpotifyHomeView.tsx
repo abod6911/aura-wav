@@ -17,7 +17,7 @@ import {
   generateRediscoverMix,
   SmartMix,
 } from '../utils/mixEngine';
-import { getAllArtists } from '../utils/catalogSelectors';
+import { getAllArtists, mergeLibraryAndCatalogTracks } from '../utils/catalogSelectors';
 
 interface SpotifyHomeViewProps {
   onOpenImport?: () => void;
@@ -50,7 +50,7 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
   const [actionSheetTrack, setActionSheetTrack] = useState<Track | null>(null);
 
   const sourcePool = useMemo(() => {
-    return tracks.length > 0 ? tracks : (catalogTracks.length > 0 ? catalogTracks : []);
+    return mergeLibraryAndCatalogTracks(tracks, catalogTracks);
   }, [tracks, catalogTracks]);
 
   // 1. Generate Personalized Aura Flow + Daily Smart Mixes
@@ -198,19 +198,12 @@ export const SpotifyHomeView: React.FC<SpotifyHomeViewProps> = () => {
                   triggerHaptic('light');
                   setHomeFilter(pill.id as HomeFilter);
                 }}
-                className={`relative px-4 h-9 rounded-full text-[12.5px] font-semibold shrink-0 transition-colors cursor-pointer flex items-center justify-center touch-manipulation ${
+                className={`relative px-4 h-9 rounded-full text-[12.5px] shrink-0 transition-colors cursor-pointer flex items-center justify-center touch-manipulation ${
                   isActive
-                    ? 'text-white'
-                    : 'ios-liquid-btn text-zinc-300 hover:text-white'
+                    ? 'bg-white text-black font-bold'
+                    : 'bg-[#1D1D22] text-zinc-300 hover:bg-[#27272E] hover:text-white font-semibold'
                 }`}
               >
-                {isActive && (
-                  <motion.span
-                    layoutId="home-filter-pill"
-                    transition={LUXURY_SPRING}
-                    className="absolute inset-0 rounded-full ios-liquid-tab-indicator"
-                  />
-                )}
                 <span className="relative z-10">{pill.label}</span>
               </motion.button>
             );

@@ -23,7 +23,12 @@ import {
   Palette,
   Disc3,
   Camera,
+  Car,
+  Moon,
+  Radio,
+  ListMusic,
 } from 'lucide-react';
+import { BrandLogo } from './common/BrandLogo';
 import { motion, AnimatePresence, useDragControls, useMotionValue, useTransform } from 'framer-motion';
 import { AppleSwitch } from './common/AppleSwitch';
 import { isMobileDevice, isCapacitorNative, isMobileDspEnabled } from '../core/audio/deviceAudioPolicy';
@@ -144,6 +149,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const automixEnabled = usePlayerStore((state) => state.automixEnabled);
   const automixDuration = usePlayerStore((state) => state.automixDuration);
   const setAutoMix = usePlayerStore((state) => state.setAutoMix);
+  const setCarModeOpen = usePlayerStore((state) => state.setCarModeOpen);
+  const setSleepTimerOpen = usePlayerStore((state) => state.setSleepTimerOpen);
+  const setSyncPartyOpen = usePlayerStore((state) => state.setSyncPartyOpen);
+  const setQueueOpen = usePlayerStore((state) => state.setQueueOpen);
+  const sleepTimerSetting = usePlayerStore((state) => state.sleepTimerSetting);
   const reactiveVisualsEnabled = usePlayerStore((state) => state.reactiveVisualsEnabled);
   const setReactiveVisualsEnabled = usePlayerStore((state) => state.setReactiveVisualsEnabled);
 
@@ -851,6 +861,68 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                     </div>
                   </section>
 
+                  {/* ── 3B. NATIVE MODES & LISTENING TOOLS (Full Parity on Mobile & Desktop) ── */}
+                  <section className="space-y-2">
+                    <h3 className="text-sm font-bold text-white px-1">
+                      {isRTL ? 'أوضاع الاستماع والأدوات' : 'Modes & Listening Tools'}
+                    </h3>
+                    <div className="rounded-2xl bg-[#181818] border border-white/[0.06] overflow-hidden divide-y divide-white/[0.05]">
+                      <SettingRow
+                        icon={<Car className="w-4 h-4 text-[#1DB954]" />}
+                        title={isRTL ? 'وضع السيارة (CarPlay)' : 'CarPlay / Driving Mode'}
+                        subtitle={isRTL ? 'واجهة كبيرة ومبسطة للتحكم الآمن أثناء القيادة' : 'Large minimal controls for driving'}
+                        onClick={() => {
+                          onClose();
+                          setCarModeOpen(true);
+                        }}
+                        isRTL={isRTL}
+                        showChevron
+                      />
+
+                      <SettingRow
+                        icon={<Moon className="w-4 h-4 text-indigo-400" />}
+                        title={isRTL ? 'مؤقت النوم' : 'Sleep Timer'}
+                        subtitle={
+                          sleepTimerSetting
+                            ? sleepTimerSetting === 'end_of_track'
+                              ? isRTL ? 'مفعّل: نهاية الأغنية الحالية' : 'Active: End of track'
+                              : isRTL ? `مفعّل: ${sleepTimerSetting} دقيقة` : `Active: ${sleepTimerSetting} min`
+                            : isRTL ? 'إيقاف التشغيل تلقائياً بعد وقت محدد' : 'Auto-pause after a set time'
+                        }
+                        onClick={() => {
+                          onClose();
+                          setSleepTimerOpen(true);
+                        }}
+                        isRTL={isRTL}
+                        showChevron
+                      />
+
+                      <SettingRow
+                        icon={<Radio className="w-4 h-4 text-[#1DB954]" />}
+                        title={isRTL ? 'جلسة استماع جماعية (Aura Jam)' : 'Sync Party (Aura Jam)'}
+                        subtitle={isRTL ? 'استمع مع أصدقائك بنفس اللحظة عبر رمز الجلسة' : 'Listen together in real time'}
+                        onClick={() => {
+                          onClose();
+                          setSyncPartyOpen(true);
+                        }}
+                        isRTL={isRTL}
+                        showChevron
+                      />
+
+                      <SettingRow
+                        icon={<ListMusic className="w-4 h-4 text-zinc-300" />}
+                        title={isRTL ? 'قائمة الانتظار (Queue)' : 'Play Queue'}
+                        subtitle={isRTL ? 'إدارة وترتيب الأغاني القادمة' : 'Manage upcoming tracks'}
+                        onClick={() => {
+                          onClose();
+                          setQueueOpen(true);
+                        }}
+                        isRTL={isRTL}
+                        showChevron
+                      />
+                    </div>
+                  </section>
+
                   {/* ── 4. LIBRARY & STORAGE ── */}
                   <section className="space-y-2">
                     <h3 className="text-sm font-bold text-white px-1">
@@ -974,6 +1046,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                     <p className="text-[11px] font-semibold text-zinc-500">
                       {t.versionLabel} • AURA.WAV
                     </p>
+                  </div>
+                  {/* Brand Footer */}
+                  <div className="pt-2 pb-1 flex items-center justify-center gap-2 text-zinc-500 text-xs">
+                    <BrandLogo size={20} />
+                    <span dir="ltr" className="font-semibold tracking-wider text-zinc-400">
+                      AURA<span className="text-[#1DB954]">.</span>WAV
+                    </span>
                   </div>
                 </motion.div>
               )}

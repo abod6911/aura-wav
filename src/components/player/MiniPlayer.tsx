@@ -258,14 +258,14 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
 
   return (
     <motion.div
-      initial={{ y: 36, opacity: 0, scale: 0.96 }}
-      animate={{ y: 0, opacity: 1, scale: 1 }}
-      exit={{ y: 36, opacity: 0, scale: 0.96 }}
+      initial={{ y: 24, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      exit={{ y: 24, opacity: 0 }}
       transition={APPLE_SPRING_FAST}
       style={{
-        bottom: 'calc(var(--nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 20px)',
+        bottom: 'calc(var(--nav-height, 58px) + env(safe-area-inset-bottom, 0px) + 8px)',
       }}
-      className="fixed inset-x-3.5 z-40 flex justify-center pointer-events-none select-none will-change-transform"
+      className="fixed inset-x-2.5 z-40 flex justify-center pointer-events-none select-none will-change-transform"
     >
     <motion.div
       onTouchStart={handleTouchStart}
@@ -277,10 +277,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         x: dragX,
         y: dragY,
         scale: dragScale,
-        backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(18, 18, 24, 0.72) 100%)`,
+        backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(20, 20, 25, 0.96) 100%)`,
         touchAction: 'pan-y',
       }}
-      className="ios-liquid-glass w-full max-w-[420px] h-[64px] rounded-[24px] px-2.5 flex items-center gap-2.5 overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-500 will-change-transform"
+      className="ios-liquid-glass w-full max-w-[480px] h-[60px] rounded-[14px] px-2.5 flex items-center gap-2.5 overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-300 will-change-transform"
       dir={dir}
       onClick={() => {
         if (didSwipeRef.current) {
@@ -290,8 +290,8 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         handleExpand();
       }}
     >
-      {/* 1. Artwork (44x44 continuous squircle — calm cross-dissolve on track change) */}
-      <div className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[14px] overflow-hidden shrink-0 bg-black/60 border border-white/15 shadow-[0_6px_16px_rgba(0,0,0,0.45)] aspect-square">
+      {/* 1. Artwork (44x44 crisp rounded square) */}
+      <div className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square">
         <motion.img
           key={currentTrack.id}
           src={getOptimizedCoverUrl(currentTrack.coverUrl || currentTrack.artworkUrl, 'thumb')}
@@ -354,8 +354,8 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
             triggerHaptic('medium');
             togglePlayPause();
           }}
-          className={`ios-liquid-btn w-10 h-10 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-white cursor-pointer touch-manipulation ${
-            playbackState === 'buffering' ? 'ring-2 ring-white/30' : ''
+          className={`w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-white active:bg-white/10 transition-colors cursor-pointer touch-manipulation ${
+            playbackState === 'buffering' ? 'ring-1 ring-white/30' : ''
           }`}
           aria-label={isPlaying ? t.pause : t.play}
         >
@@ -369,11 +369,11 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
               className="flex items-center justify-center"
             >
               {isPlaying ? (
-                <Pause className="w-4 h-4 fill-white text-white" />
+                <Pause className="w-[19px] h-[19px] fill-white text-white" />
               ) : playbackState === 'buffering' ? (
                 <div className="w-4 h-4 rounded-full border-2 border-white/25 border-t-white animate-spin" />
               ) : (
-                <Play className="w-4 h-4 fill-white text-white translate-x-0.5" />
+                <Play className="w-[19px] h-[19px] fill-white text-white translate-x-0.5" />
               )}
             </motion.span>
           </AnimatePresence>
@@ -389,10 +389,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
             triggerHaptic('light');
             nextTrack({ forceImmediate: true });
           }}
-          className="ios-liquid-btn w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-white/90 cursor-pointer touch-manipulation"
+          className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center text-white/85 active:bg-white/10 transition-colors cursor-pointer touch-manipulation"
           aria-label={t.next}
         >
-          <SkipForward className="w-4 h-4 fill-current" />
+          <SkipForward className="w-[17px] h-[17px] fill-current" />
         </motion.button>
       </div>
 

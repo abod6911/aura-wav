@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { BrandLogo } from './common/BrandLogo';
 
 interface WelcomeSplashProps {
   onComplete?: () => void;
@@ -82,22 +83,7 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
             transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
             className="flex flex-col items-center gap-4"
           >
-            <div className="w-[74px] h-[74px] rounded-[20px] bg-[#141418] border border-white/[0.1] flex items-center justify-center">
-              <svg
-                width="38"
-                height="38"
-                viewBox="0 0 44 44"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-              >
-                <rect x="6" y="17" width="4" height="10" rx="2" fill="rgba(255,255,255,0.45)" />
-                <rect x="13" y="11" width="4" height="22" rx="2" fill="rgba(255,255,255,0.78)" />
-                <rect x="20" y="6" width="4" height="32" rx="2" fill="#FFFFFF" />
-                <rect x="27" y="12" width="4" height="20" rx="2" fill="#1DB954" />
-                <rect x="34" y="18" width="4" height="8" rx="2" fill="rgba(29,185,84,0.65)" />
-              </svg>
-            </div>
+            <BrandLogo size={76} className="shadow-[0_16px_40px_rgba(0,0,0,0.75)]" />
             <span
               dir="ltr"
               className="text-[16px] font-bold tracking-[0.2em] text-white/90"
