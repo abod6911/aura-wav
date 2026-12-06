@@ -569,96 +569,6 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
 });
 EmbeddedQueueView.displayName = 'EmbeddedQueueView';
 
-// =========================================================================
-// MOBILE LYRICS PREVIEW CARD (MOUNTED BELOW CONTROLS ON MOBILE SCROLL)
-// =========================================================================
-interface LyricsPreviewCardProps {
-  track: Track;
-  cardTint: string;
-  onExpand: () => void;
-}
-
-const LyricsPreviewCard: React.FC<LyricsPreviewCardProps> = memo(({ track, cardTint, onExpand }) => {
-  const { isRTL } = useTranslation();
-  const [activeIdx, setActiveIdx] = useState(-1);
-  const synced = track.syncedLyrics && track.syncedLyrics.length > 0 ? track.syncedLyrics : null;
-  const plain = track.lyrics || null;
-
-  useEffect(() => {
-    if (!synced) return;
-    return usePlayerStore.subscribe((state) => {
-      const idx = getActiveLyricIndex(synced, state.currentTime);
-      setActiveIdx((prev) => (prev !== idx ? idx : prev));
-    });
-  }, [synced]);
-
-  const displayLines: { text: string; isActive: boolean }[] = useMemo(() => {
-    if (synced && synced.length > 0) {
-      if (activeIdx < 0) {
-        return synced.slice(0, 3).map((l, i) => ({ text: l.text, isActive: i === 0 }));
-      }
-      return [
-        { text: synced[activeIdx]?.text || '', isActive: true },
-        ...(synced[activeIdx + 1] ? [{ text: synced[activeIdx + 1].text, isActive: false }] : []),
-        ...(synced[activeIdx + 2] ? [{ text: synced[activeIdx + 2].text, isActive: false }] : []),
-      ];
-    } else if (plain) {
-      const rawLines = plain.split('\n').filter((l) => l.trim().length > 0);
-      return rawLines.slice(0, 3).map((line, idx) => ({ text: line, isActive: idx === 0 }));
-    }
-    return [];
-  }, [synced, plain, activeIdx]);
-
-  return (
-    <div
-      onClick={onExpand}
-      style={{ backgroundColor: cardTint }}
-      className="w-full max-w-md mx-auto rounded-2xl p-5 shadow-2xl border border-white/15 cursor-pointer transition-colors duration-500 select-none group"
-    >
-      <div className="flex items-center justify-between mb-3">
-        <span className="text-xs font-bold text-white uppercase tracking-wider">
-          {isRTL ? 'كلمات الأغنية' : 'Lyrics'}
-        </span>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onExpand();
-          }}
-          className="px-3.5 py-1 rounded-full bg-black/45 hover:bg-black/65 border border-white/15 text-white text-xs font-semibold backdrop-blur-md transition-colors cursor-pointer"
-        >
-          {isRTL ? 'توسيع' : 'Expand'}
-        </button>
-      </div>
-
-      {displayLines.length > 0 ? (
-        <div className="space-y-2 text-start">
-          {displayLines.map((line, i) => (
-            <p
-              key={i}
-              dir="auto"
-              className={`text-base sm:text-lg font-bold leading-relaxed transition-opacity duration-200 ${
-                line.isActive ? 'text-white' : 'text-white/65'
-              }`}
-            >
-              {line.text}
-            </p>
-          ))}
-        </div>
-      ) : (
-        <div className="py-2 text-start">
-          <p className="text-sm font-semibold text-white/90">
-            {isRTL ? 'استمتع باللحن والموسيقى' : 'Enjoying the music'}
-          </p>
-          <span className="text-xs text-white/60 mt-1 block">
-            {isRTL ? 'لا تتوفر كلمات مكتوبة لهذا المسار' : 'No lyrics available for this track'}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-});
-LyricsPreviewCard.displayName = 'LyricsPreviewCard';
 
 // =========================================================================
 // MAIN EXPANDED PLAYER SHEET COMPONENT
@@ -1426,10 +1336,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             onPointerUp={handleMobileStagePointerEnd}
             onPointerCancel={handleMobileStagePointerEnd}
             style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
-            className="flex-1 w-full min-h-0 overflow-y-auto no-scrollbar overscroll-contain"
+            className="flex-1 w-full min-h-0 overflow-hidden overscroll-contain"
           >
-            {/* First Viewport: Artwork + Controls Fit 100% Cleanly on Any Phone */}
-            <div className="min-h-full flex flex-col justify-between gap-2 pb-2">
+            {/* Single-screen stage: artwork + controls always fit, never scroll */}
+            <div className="h-full flex flex-col justify-between gap-2">
               {/* Mobile Center Stage */}
               <div className="flex-1 min-h-[136px] flex items-center justify-center py-1 overflow-hidden">
                 <AnimatePresence mode="wait" initial={false}>
@@ -1754,18 +1664,29 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   {repeatMode !== 'off' && <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1DB954]" />}
                 </motion.button>
               </div>
-            </div>
-            </div>
 
-            {activeCenterView === 'artwork' && (
-              <div className="pt-4 pb-6 w-full shrink-0">
-                <LyricsPreviewCard
-                  track={currentTrack}
-                  cardTint={theme.cardTint}
-                  onExpand={() => setActiveCenterView('lyrics')}
-                />
+              {/* Lyrics shortcut — centered directly beneath the play button */}
+              <div className="w-full flex items-center justify-center" dir="ltr">
+                <motion.button
+                  type="button"
+                  data-testid="expanded-lyrics-btn"
+                  whileTap={{ scale: 0.94 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setActiveCenterView('lyrics');
+                  }}
+                  className={`ios-liquid-btn flex items-center gap-1.5 h-8 px-3 rounded-full text-[11px] font-semibold cursor-pointer ${
+                    activeCenterView === 'lyrics' ? 'text-[#1DB954]' : 'text-zinc-300 hover:text-white'
+                  }`}
+                  aria-label={isRTL ? 'كلمات الأغنية' : 'Lyrics'}
+                >
+                  <Mic2 className="w-3.5 h-3.5" />
+                  <span>{isRTL ? 'الكلمات' : 'Lyrics'}</span>
+                </motion.button>
               </div>
-            )}
+            </div>
+            </div>
           </div>
         </div>
       )}
