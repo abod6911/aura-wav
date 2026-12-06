@@ -9,7 +9,7 @@ import {
   SearchResultsCategorized,
 } from '../services/streamingEngine';
 import { buildVibeQueue } from '../utils/mixEngine';
-import { trackMatchesGenreQuery } from '../utils/catalogSelectors';
+import { trackMatchesGenreQuery, mergeLibraryAndCatalogTracks } from '../utils/catalogSelectors';
 import { SPOTIFY_GENRES } from '../utils/genreMeta';
 import { formatTime } from '../utils/formatters';
 import { triggerHaptic } from '../utils/haptics';
@@ -92,7 +92,10 @@ export const InfiniteSearchView: React.FC = () => {
 
   const rawTracks = usePlayerStore((state) => state.tracks);
   const catalogTracks = usePlayerStore((state) => state.catalogTracks);
-  const tracks = useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
+  const tracks = useMemo(
+    () => mergeLibraryAndCatalogTracks(rawTracks, catalogTracks),
+    [rawTracks, catalogTracks]
+  );
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const playbackState = usePlayerStore((state) => state.playbackState);
@@ -263,8 +266,17 @@ export const InfiniteSearchView: React.FC = () => {
       if (!cover && matched[0]) {
         cover = matched[0].artworkUrl || matched[0].coverUrl || './logo.svg';
       }
-      if (!cover && tracks[0]) {
-        cover = tracks[0].artworkUrl || tracks[0].coverUrl || './logo.svg';
+      if (!cover) {
+        const distinctFallback = tracks.find((trk) => {
+          const art = trk.artworkUrl || trk.coverUrl || '';
+          return art && !art.endsWith('logo.svg') && !usedCovers.has(art);
+        });
+        if (distinctFallback) {
+          cover = distinctFallback.artworkUrl || distinctFallback.coverUrl || './logo.svg';
+          usedCovers.add(cover);
+        } else if (tracks[0]) {
+          cover = tracks[0].artworkUrl || tracks[0].coverUrl || './logo.svg';
+        }
       }
       return {
         ...genre,

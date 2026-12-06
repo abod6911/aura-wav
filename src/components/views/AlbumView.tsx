@@ -4,7 +4,7 @@ import { Play, Pause, Shuffle, ChevronRight, ChevronLeft, Disc3, Heart, MoreHori
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { fisherYatesShuffle } from '../../utils/shuffle';
 import { useTranslation } from '../../i18n/useTranslation';
-import { getAlbumDetails } from '../../utils/catalogSelectors';
+import { getAlbumDetails, mergeLibraryAndCatalogTracks } from '../../utils/catalogSelectors';
 import { formatTime, isArabicText } from '../../utils/formatters';
 import { useTrackTheme } from '../../utils/colorExtractor';
 import { MobileTrackRow } from '../common/MobileTrackRow';
@@ -16,7 +16,10 @@ export const AlbumView: React.FC = () => {
   const { isRTL } = useTranslation();
   const rawTracks = usePlayerStore((state) => state.tracks);
   const catalogTracks = usePlayerStore((state) => state.catalogTracks);
-  const tracks = useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
+  const tracks = useMemo(
+    () => mergeLibraryAndCatalogTracks(rawTracks, catalogTracks),
+    [rawTracks, catalogTracks]
+  );
   const selectedAlbumName = usePlayerStore((state) => state.selectedAlbumName);
   const selectedArtistName = usePlayerStore((state) => state.selectedArtistName);
   const currentTrack = usePlayerStore((state) => state.currentTrack);

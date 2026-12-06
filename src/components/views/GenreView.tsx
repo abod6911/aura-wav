@@ -18,7 +18,7 @@ import {
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { fisherYatesShuffle } from '../../utils/shuffle';
 import { useTranslation } from '../../i18n/useTranslation';
-import { getGenreDetails } from '../../utils/catalogSelectors';
+import { getGenreDetails, mergeLibraryAndCatalogTracks } from '../../utils/catalogSelectors';
 import { findGenreMeta } from '../../utils/genreMeta';
 import { formatTime } from '../../utils/formatters';
 import { triggerHaptic } from '../../utils/haptics';
@@ -48,7 +48,10 @@ export const GenreView: React.FC = () => {
   const { isRTL, dir } = useTranslation();
   const rawTracks = usePlayerStore((state) => state.tracks);
   const catalogTracks = usePlayerStore((state) => state.catalogTracks);
-  const tracks = useMemo(() => (rawTracks.length > 0 ? rawTracks : catalogTracks), [rawTracks, catalogTracks]);
+  const tracks = useMemo(
+    () => mergeLibraryAndCatalogTracks(rawTracks, catalogTracks),
+    [rawTracks, catalogTracks]
+  );
   const selectedGenreName = usePlayerStore((state) => state.selectedGenreName);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -197,8 +200,8 @@ export const GenreView: React.FC = () => {
         />
 
         <div className="relative z-10 px-5 sm:px-7 md:px-8 pt-6 sm:pt-10 pb-6">
-          {/* Mobile Back Button */}
-          <div className="flex items-center justify-between mb-5 md:hidden">
+          {/* Tablet-only Back Button (Header.tsx already renders mobile back button below sm) */}
+          <div className="hidden sm:flex md:hidden items-center justify-between mb-5">
             <button
               type="button"
               onClick={goBack}

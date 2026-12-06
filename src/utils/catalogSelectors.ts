@@ -41,6 +41,46 @@ export interface GenreDetails {
 }
 
 /**
+ * Merges user-cached/imported `tracks` with the full `catalogTracks` pool so that:
+ * - Devices with a partial or stale IndexedDB track list NEVER hide the 3,172 cloud catalog tracks
+ * - Missing `genre` / `category` / `coverUrl` / upgraded `duration` on cached tracks are enriched from catalog
+ * - Any user-imported local tracks (with File/Blob) not in the catalog are preserved
+ */
+export function mergeLibraryAndCatalogTracks(
+  libraryTracks: Track[],
+  catalogTracks: Track[]
+): Track[] {
+  if (!libraryTracks || libraryTracks.length === 0) return catalogTracks || [];
+  if (!catalogTracks || catalogTracks.length === 0) return libraryTracks;
+
+  const byId = new Map<string, Track>();
+  for (let i = 0; i < catalogTracks.length; i++) {
+    byId.set(catalogTracks[i].id, catalogTracks[i]);
+  }
+
+  for (let i = 0; i < libraryTracks.length; i++) {
+    const local = libraryTracks[i];
+    const cat = byId.get(local.id);
+    if (cat) {
+      byId.set(local.id, {
+        ...cat,
+        ...local,
+        genre: cat.genre || local.genre,
+        category: cat.category || local.category,
+        artworkUrl: local.artworkUrl && !local.artworkUrl.endsWith('logo.svg') ? local.artworkUrl : cat.artworkUrl,
+        coverUrl: local.coverUrl && !local.coverUrl.endsWith('logo.svg') ? local.coverUrl : cat.coverUrl,
+        duration: cat.duration > 35 ? cat.duration : local.duration,
+        audioUrl: cat.audioUrl || local.audioUrl,
+      });
+    } else {
+      byId.set(local.id, local);
+    }
+  }
+
+  return Array.from(byId.values());
+}
+
+/**
  * Smart Multi-Artist Parser
  * Splits strings like "Flo Rida, Kesha", "Naughty Boy, Sam Smith",
  * "Major Lazer & DJ Snake feat. MØ" into clean individual artist names.

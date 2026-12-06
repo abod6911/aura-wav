@@ -19,6 +19,7 @@ import { isCloudConfigured } from '../lib/supabase';
 import { triggerHaptic } from '../utils/haptics';
 import { authService } from '../services/authService';
 import { toggleNativeFullscreen, isFullscreenActive, onFullscreenChange } from '../utils/fullscreen';
+import { findGenreMeta } from '../utils/genreMeta';
 
 interface HeaderProps {
   onOpenImport: () => void;
@@ -61,6 +62,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
   const setSpotlightOpen = usePlayerStore((state) => state.setSpotlightOpen);
   const setCloudUploaderOpen = usePlayerStore((state) => state.setCloudUploaderOpen);
   const activeTab = usePlayerStore((state) => state.activeTab);
+  const selectedGenreName = usePlayerStore((state) => state.selectedGenreName);
+  const selectedArtistName = usePlayerStore((state) => state.selectedArtistName);
+  const selectedAlbumName = usePlayerStore((state) => state.selectedAlbumName);
 
   const getPageTitle = () => {
     switch (activeTab) {
@@ -74,6 +78,17 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
         return t.favorites;
       case 'playlists':
         return isRTL ? 'قوائم التشغيل' : 'Playlists';
+      case 'genre': {
+        const meta = findGenreMeta(selectedGenreName || '');
+        if (meta) return isRTL ? meta.arName : meta.enName;
+        return selectedGenreName || (isRTL ? 'تصنيف' : 'Genre');
+      }
+      case 'artist':
+        return selectedArtistName || (isRTL ? 'فنان' : 'Artist');
+      case 'album':
+        return selectedAlbumName || (isRTL ? 'ألبوم' : 'Album');
+      case 'smart_mix':
+        return isRTL ? 'ميكس ذكي' : 'Smart Mix';
       default:
         return isRTL ? 'الرئيسية' : 'Home';
     }

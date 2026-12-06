@@ -279,10 +279,19 @@ export const createLibrarySlice: StoreSlice<LibrarySliceState> = (set, get) => (
               title: catItem.title,
               artist: catItem.artists,
               album: catItem.album,
+              genre: catItem.genre || track.genre,
+              category: catItem.category || track.category,
               artworkUrl: catItem.coverUrl,
+              coverUrl: catItem.coverUrl,
               audioUrl: catItem.audioUrl,
               fileName: track.fileName || catItem.fileName,
-              duration: track.duration > 0 ? track.duration : 180,
+              duration:
+                catItem.durationSecs && catItem.durationSecs > 35
+                  ? catItem.durationSecs
+                  : track.duration > 0
+                  ? track.duration
+                  : 180,
+              isPreview: false,
             });
           } else {
             if (track.blob || track.file) {
@@ -356,19 +365,31 @@ export const createLibrarySlice: StoreSlice<LibrarySliceState> = (set, get) => (
             if (num && num >= 1 && num <= TRACKS_CATALOG.length) {
               const catItem = TRACKS_CATALOG[num - 1];
               if (catItem) {
+                const upgradedDuration =
+                  catItem.durationSecs && catItem.durationSecs > 35
+                    ? catItem.durationSecs
+                    : tr.duration;
                 const updated: Track = {
                   ...tr,
                   title: catItem.title,
                   artist: catItem.artists,
                   album: catItem.album,
+                  genre: catItem.genre || tr.genre,
+                  category: catItem.category || tr.category,
                   artworkUrl: catItem.coverUrl,
+                  coverUrl: catItem.coverUrl,
                   audioUrl: catItem.audioUrl,
                   fileName: catItem.fileName,
+                  duration: upgradedDuration,
+                  isPreview: false,
                 };
                 if (
                   updated.title !== tr.title ||
                   updated.artworkUrl !== tr.artworkUrl ||
-                  updated.audioUrl !== tr.audioUrl
+                  updated.audioUrl !== tr.audioUrl ||
+                  updated.genre !== tr.genre ||
+                  updated.category !== tr.category ||
+                  updated.duration !== tr.duration
                 ) {
                   try {
                     await db.put('tracks', updated);

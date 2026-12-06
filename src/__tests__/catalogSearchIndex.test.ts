@@ -5,6 +5,11 @@ import {
   normalizeSearchText,
   type CatalogItem,
 } from '../data/tracksCatalog';
+import {
+  mergeLibraryAndCatalogTracks,
+  getGenreDetails,
+} from '../utils/catalogSelectors';
+import type { Track } from '../types';
 
 const SAMPLE_ITEMS: CatalogItem[] = [
   {
@@ -104,5 +109,58 @@ describe('Pre-Indexed Bilingual Catalog Search', () => {
     const results = searchIndexedCatalog('Superman', index);
     expect(results[0]?.number).toBe(116);
     expect(results.map((r) => r.number)).toEqual([116, 999]);
+  });
+
+  it('merges stale mobile IndexedDB tracks with full catalogTracks without losing genres, covers, or full durations', () => {
+    const staleCachedTracks: Track[] = [
+      {
+        id: 'track_catalog_1',
+        title: 'Starships',
+        artist: 'Nicki Minaj',
+        album: 'Pink Friday',
+        duration: 30,
+        artworkUrl: './covers/1.jpg',
+        source: 'local',
+        dateAdded: 1,
+      },
+    ];
+    const fullCatalog: Track[] = [
+      {
+        id: 'track_catalog_1',
+        title: 'Starships',
+        artist: 'Nicki Minaj',
+        album: 'Pink Friday',
+        genre: 'Pop',
+        category: 'Global Hits',
+        duration: 211,
+        artworkUrl: './covers/1.jpg',
+        coverUrl: './covers/1.jpg',
+        source: 'online',
+        dateAdded: 2,
+      },
+      {
+        id: 'track_catalog_2065',
+        title: 'Tamally Maak',
+        artist: 'Amr Diab',
+        album: 'Tamally Maak',
+        genre: 'Arabic Hits',
+        category: 'Arabic Pop',
+        duration: 271,
+        artworkUrl: './covers/2065.jpg',
+        coverUrl: './covers/2065.jpg',
+        source: 'online',
+        dateAdded: 2,
+      },
+    ];
+
+    const merged = mergeLibraryAndCatalogTracks(staleCachedTracks, fullCatalog);
+    expect(merged).toHaveLength(2);
+    const starships = merged.find((t) => t.id === 'track_catalog_1');
+    expect(starships?.genre).toBe('Pop');
+    expect(starships?.duration).toBe(211);
+
+    const arabic = getGenreDetails(merged, 'Arabic');
+    expect(arabic.tracks).toHaveLength(1);
+    expect(arabic.tracks[0].title).toBe('Tamally Maak');
   });
 });
