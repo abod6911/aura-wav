@@ -63,7 +63,7 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
   const pushOffset = useRef(0);
   const pressOrigin = useRef({ x: 0, y: 0 });
 
-  const paint = () => {
+  const paint = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const { press, dragX, dragY, pushX } = values.current;
@@ -87,7 +87,7 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
     const ty = anchorY;
 
     el.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
-  };
+  }, [pressOffset, pressScale]);
 
   const step = useCallback(() => {
     raf.current = null;
@@ -135,7 +135,7 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
 
     paint();
     if (moving) raf.current = requestAnimationFrame(step);
-  }, []);
+  }, [paint]);
 
   const kick = useCallback(() => {
     if (raf.current === null) raf.current = requestAnimationFrame(step);
