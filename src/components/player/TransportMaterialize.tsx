@@ -1,13 +1,13 @@
-﻿import React, { useLayoutEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 
 interface TransportMaterializeProps {
   children: React.ReactNode;
-  /** Which child the blobs pour out of â€” the play button. */
+  /** Which child the blobs pour out of ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â the play button. */
   originIndex?: number;
   rowClassName?: string;
   rowProps?: React.HTMLAttributes<HTMLDivElement>;
-  /** Seconds to wait before pouring â€” the sheet lands around 0.3s. */
+  /** Seconds to wait before pouring ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â the sheet lands around 0.3s. */
   startDelay?: number;
   enabled?: boolean;
 }
@@ -38,6 +38,8 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
   enabled = true,
 }) => {
   const rowRef = useRef<HTMLDivElement | null>(null);
+  const gooLayerRef = useRef<HTMLDivElement | null>(null);
+  const blobEls = useRef<(HTMLDivElement | null)[]>([]);
   const [layout, setLayout] = useState<BlobLayout[] | null>(null);
   const [gooVisible, setGooVisible] = useState(enabled);
 
@@ -73,6 +75,33 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
     return () => window.clearTimeout(timer);
   }, [enabled, originIndex, startDelay]);
 
+  // Blobs read the buttons' live rects every frame, so the liquid can never
+  // drift out of sync with the controls it is wrapped around.
+  useEffect(() => {
+    if (!gooVisible || !layout) return;
+    let raf = 0;
+    const tick = () => {
+      const row = rowRef.current;
+      const layer = gooLayerRef.current;
+      if (row && layer) {
+        const base = layer.getBoundingClientRect();
+        const kids = Array.from(row.children) as HTMLElement[];
+        kids.forEach((kid, i) => {
+          const blob = blobEls.current[i];
+          if (!blob) return;
+          const r = kid.getBoundingClientRect();
+          blob.style.left = `${r.left - base.left}px`;
+          blob.style.top = `${r.top - base.top}px`;
+          blob.style.width = `${r.width}px`;
+          blob.style.height = `${r.height}px`;
+        });
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [gooVisible, layout]);
+
   const kids = React.Children.toArray(children);
 
   return (
@@ -94,9 +123,10 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
 
       {gooVisible && layout && (
         <motion.div
+          ref={gooLayerRef}
           className="pointer-events-none absolute inset-0 z-0"
           initial={{ opacity: 0 }}
-          animate={{ opacity: [0, 0.55, 0.55, 0] }}
+          animate={{ opacity: [0, 0.5, 0.5, 0] }}
           transition={{ duration: 1, times: [0, 0.14, 0.62, 1], delay: startDelay, ease: 'easeInOut' }}
           style={{
             filter: 'url(#aura-transport-goo)',
@@ -105,11 +135,11 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
           aria-hidden
         >
           {layout.map((b, i) => (
-            <motion.div
+            <div
               key={i}
-              initial={{ x: b.fromX, y: b.fromY, scale: 0.5 }}
-              animate={{ x: 0, y: 0, scale: 1 }}
-              transition={{ ...POUR_SPRING, delay: startDelay + b.delay }}
+              ref={(el) => {
+                blobEls.current[i] = el;
+              }}
               style={{
                 position: 'absolute',
                 left: b.left,
@@ -136,7 +166,7 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
                   x: { ...POUR_SPRING, delay: startDelay + layout[i].delay },
                   y: { ...POUR_SPRING, delay: startDelay + layout[i].delay },
                   scale: { ...POUR_SPRING, delay: startDelay + layout[i].delay },
-                  opacity: { delay: startDelay + 0.16 + layout[i].delay, duration: 0.28, ease: 'easeOut' },
+                  opacity: { delay: startDelay + 0.08 + layout[i].delay, duration: 0.24, ease: 'easeOut' },
                 }}
               >
                 {child}
