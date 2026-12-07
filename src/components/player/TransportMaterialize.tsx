@@ -3,16 +3,16 @@ import { motion } from 'framer-motion';
 
 interface TransportMaterializeProps {
   children: React.ReactNode;
-  /** Which child the blobs pour out of ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â the play button. */
+  /** Which child the blobs pour out of â€” the play button. */
   originIndex?: number;
   rowClassName?: string;
   rowProps?: React.HTMLAttributes<HTMLDivElement>;
-  /** Seconds to wait before pouring ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â the sheet lands around 0.4s. */
+  /** Seconds to wait before pouring â€” the sheet lands around 0.3s. */
   startDelay?: number;
   enabled?: boolean;
 }
 
-interface Blob {
+interface BlobLayout {
   left: number;
   top: number;
   size: number;
@@ -21,12 +21,13 @@ interface Blob {
   delay: number;
 }
 
-
+// Slow, slightly under-damped so the necks stay visible while it splits.
+const POUR_SPRING = { type: 'spring' as const, stiffness: 110, damping: 11, mass: 1 };
 
 /**
  * Transport buttons pour out of the play button as one liquid mass and split
- * into their own controls. The metaball pass is a single CSS goo filter
- * (blur + contrast) over five circles, so it costs one GPU layer for ~1s.
+ * into their own controls. The real buttons ride on top of the blob shapes and
+ * fade in once they are moving, so there is no static hand-off.
  */
 export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
   children,
@@ -37,7 +38,7 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
   enabled = true,
 }) => {
   const rowRef = useRef<HTMLDivElement | null>(null);
-  const [blobs, setBlobs] = useState<Blob[] | null>(null);
+  const [layout, setLayout] = useState<BlobLayout[] | null>(null);
   const [gooVisible, setGooVisible] = useState(enabled);
 
   useLayoutEffect(() => {
@@ -46,12 +47,13 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
     if (!row) return;
     const kids = Array.from(row.children) as HTMLElement[];
     if (kids.length === 0) return;
+
     const rowRect = row.getBoundingClientRect();
     const origin = kids[Math.min(originIndex, kids.length - 1)].getBoundingClientRect();
     const originX = origin.left + origin.width / 2 - rowRect.left;
     const originY = origin.top + origin.height / 2 - rowRect.top;
 
-    setBlobs(
+    setLayout(
       kids.map((kid, i) => {
         const r = kid.getBoundingClientRect();
         const left = r.left - rowRect.left;
@@ -67,9 +69,11 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
       }),
     );
 
-    const timer = window.setTimeout(() => setGooVisible(false), startDelay * 1000 + 850);
+    const timer = window.setTimeout(() => setGooVisible(false), startDelay * 1000 + 1000);
     return () => window.clearTimeout(timer);
   }, [enabled, originIndex, startDelay]);
+
+  const kids = React.Children.toArray(children);
 
   return (
     <div className="relative w-full">
@@ -88,30 +92,24 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
         </defs>
       </svg>
 
-      {gooVisible && blobs && (
+      {gooVisible && layout && (
         <motion.div
           className="pointer-events-none absolute inset-0 z-0"
           initial={{ opacity: 0 }}
-          animate={{ opacity: [0, 0.72, 0.72, 0] }}
-          transition={{ duration: 0.85, times: [0, 0.16, 0.58, 1], delay: startDelay, ease: 'easeInOut' }}
+          animate={{ opacity: [0, 0.55, 0.55, 0] }}
+          transition={{ duration: 1, times: [0, 0.14, 0.62, 1], delay: startDelay, ease: 'easeInOut' }}
           style={{
             filter: 'url(#aura-transport-goo)',
             willChange: 'opacity',
           }}
           aria-hidden
         >
-          {blobs.map((b, i) => (
+          {layout.map((b, i) => (
             <motion.div
               key={i}
               initial={{ x: b.fromX, y: b.fromY, scale: 0.5 }}
               animate={{ x: 0, y: 0, scale: 1 }}
-              transition={{
-                type: 'spring',
-                stiffness: 150,
-                damping: 15,
-                mass: 1,
-                delay: startDelay + b.delay,
-              }}
+              transition={{ ...POUR_SPRING, delay: startDelay + b.delay }}
               style={{
                 position: 'absolute',
                 left: b.left,
@@ -126,16 +124,26 @@ export const TransportMaterialize: React.FC<TransportMaterializeProps> = ({
         </motion.div>
       )}
 
-      <motion.div
-        className="relative z-10"
-        initial={enabled ? { opacity: 0 } : false}
-        animate={{ opacity: 1 }}
-        transition={{ delay: enabled ? startDelay + 0.42 : 0, duration: 0.24, ease: 'easeOut' }}
-      >
-        <div ref={rowRef} className={rowClassName} {...rowProps}>
-          {children}
-        </div>
-      </motion.div>
+      <div ref={rowRef} className={`relative z-10 ${rowClassName}`} {...rowProps}>
+        {layout
+          ? kids.map((child, i) => (
+              <motion.div
+                key={i}
+                className="flex items-center justify-center"
+                initial={{ x: layout[i].fromX, y: layout[i].fromY, scale: 0.62, opacity: 0 }}
+                animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+                transition={{
+                  x: { ...POUR_SPRING, delay: startDelay + layout[i].delay },
+                  y: { ...POUR_SPRING, delay: startDelay + layout[i].delay },
+                  scale: { ...POUR_SPRING, delay: startDelay + layout[i].delay },
+                  opacity: { delay: startDelay + 0.16 + layout[i].delay, duration: 0.28, ease: 'easeOut' },
+                }}
+              >
+                {child}
+              </motion.div>
+            ))
+          : kids}
+      </div>
     </div>
   );
 };
