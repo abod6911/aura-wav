@@ -22,12 +22,13 @@ const DT = 1 / 60;
 
 /* ── Apple liquid-glass button physics ──────────────────────────────────── */
 const SPRING_K = 360; // stiffness
-const SPRING_C = 21; // damping → ζ ≈ 0.55, 1–2 quick overshoots, ~0.35s settle
+const SPRING_C = 13; // damping → ζ ≈ 0.34, clear overshoot, ~0.4s settle
 const PRESS_SWELL = 1.09; // resting scale while held (spec: 1.08 – 1.12)
 const PULL_C = 0.55; // asymptotic rubber-band constant
 const PARALLEL_STRETCH = 0.004; // stretch per px of pull
 const MAX_STRETCH = 0.15; // cap at 1.15×
-const THROW = 0.08; // pointer velocity carried into the release
+const MOVE = 0.55; // fraction of the pull the button travels with
+const THROW = 0.12; // pointer velocity carried into the release
 const PUSH_K = 320;
 const PUSH_C = 18; // neighbour push, ζ ≈ 0.50
 
@@ -62,7 +63,6 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
     const el = ref.current;
     if (!el) return;
     const { press, dragX, dragY, pushX } = values.current;
-    const { w, h } = size.current;
 
     // Jelly: stretch along the drag vector, compress perpendicular (volume ~1)
     const dist = Math.hypot(dragX, dragY);
@@ -90,11 +90,10 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
     c *= ps;
     d *= ps;
 
-    // Anchor the edge opposite the pull so it stretches toward the pointer
-    const anchorX = ((a / ps) - 1) * w * 0.5 * (dragX >= 0 ? 1 : -1);
-    const anchorY = ((d / ps) - 1) * h * 0.5 * (dragY >= 0 ? 1 : -1);
-    const tx = pushX + pressOffset * press + anchorX;
-    const ty = anchorY;
+    // The button also travels a fraction of the pull, so the stretch reads as
+    // movement rather than a static bulge; springs back with the same curve.
+    const tx = pushX + pressOffset * press + dragX * MOVE;
+    const ty = dragY * MOVE;
 
     el.style.transform =
       `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) ` +
