@@ -5,6 +5,11 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
 import { TimelineSlider } from './TimelineSlider';
 import { useSpringPress } from './useSpringPress';
+import { TransportMaterialize } from './TransportMaterialize';
+
+// Kill switch: set to false (or delete TransportMaterialize) to restore the
+// plain transport row without the liquid-open animation.
+const ENABLE_TRANSPORT_MATERIALIZE = true;
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
 import { getTrackLyrics } from '../../services/lyricsService';
@@ -1655,11 +1660,15 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               />
 
               {/* Mobile 5 Core Playback Controls (iOS 26 Liquid Glass Tactile Cluster) */}
-              <div
-                onPointerDown={(e) => e.stopPropagation()}
-                className="flex items-center justify-between w-full px-0.5 pt-1 select-none shrink-0"
-                dir="ltr"
-                style={{ touchAction: 'manipulation' }}
+              <TransportMaterialize
+                originIndex={2}
+                enabled={ENABLE_TRANSPORT_MATERIALIZE}
+                rowClassName="flex items-center justify-between w-full px-0.5 pt-1 select-none shrink-0"
+                rowProps={{
+                  onPointerDown: (e) => e.stopPropagation(),
+                  dir: 'ltr',
+                  style: { touchAction: 'manipulation' },
+                }}
               >
                 <SpringControl
                   controlId="shuffle"
@@ -1755,7 +1764,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   {repeatMode === 'one' ? <Repeat1 className="w-4.5 h-4.5" /> : <Repeat className="w-4.5 h-4.5" />}
                   {repeatMode !== 'off' && <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1DB954]" />}
                 </SpringControl>
-              </div>
+              </TransportMaterialize>
 
               {/* Lyrics shortcut — centered directly beneath the play button */}
               <div className="w-full flex items-center justify-center" dir="ltr">
