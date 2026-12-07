@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 export interface SpringPressOptions {
-  /** Uniform squash held while the pointer is down (1 = none). */
-  pressScale?: number;
   /** Extra horizontal nudge (px) applied while held — transport pair indicator. */
   pressOffset?: number;
+  /** Resting-scale swell while the pointer is down. */
+  pressScale?: number;
 }
 
 interface SpringValues {
@@ -20,29 +20,24 @@ interface SpringValues {
 
 const DT = 1 / 60;
 
-// Slower, Apple-like constants (damping ratio ζ = C / 2√K).
-const PRESS_DOWN_K = 380;
-const PRESS_DOWN_C = 34; // ζ ≈ 0.87 — squash in, no bounce
-const PRESS_UP_K = 260;
-const PRESS_UP_C = 13; // ζ ≈ 0.40 — soft overshoot past rest
-const DRAG_K = 200;
-const DRAG_C = 5.6; // ζ ≈ 0.20 — long, visible wobble on release
-const PUSH_K = 260;
-const PUSH_C = 14; // ζ ≈ 0.43 — neighbour push and back
-const PULL = 72; // px of drag before resistance halves the follow
-const STRETCH = 0.52; // fraction of the button's size it can stretch by
-const MAX_STRETCH = 1.4;
-const THROW = 0.1; // how much pointer velocity is carried into the release
-
-const clamp = (v: number, min: number, max: number) => (v < min ? min : v > max ? max : v);
+/* ── Apple liquid-glass button physics ──────────────────────────────────── */
+const SPRING_K = 360; // stiffness
+const SPRING_C = 21; // damping → ζ ≈ 0.55, 1–2 quick overshoots, ~0.35s settle
+const PRESS_SWELL = 1.09; // resting scale while held (spec: 1.08 – 1.12)
+const PULL_C = 0.55; // asymptotic rubber-band constant
+const PARALLEL_STRETCH = 0.004; // stretch per px of pull
+const MAX_STRETCH = 0.15; // cap at 1.15×
+const THROW = 0.08; // pointer velocity carried into the release
+const PUSH_K = 320;
+const PUSH_C = 18; // neighbour push, ζ ≈ 0.50
 
 /**
- * Pointer-driven button physics modelled on the MatrixWave `liquidPress`
- * modifier: 360° resisted drag, the surface stays anchored and stretches
- * toward the pointer, and everything settles on a slow spring.
+ * Pointer-driven button physics from the Apple liquid-glass spec:
+ * damped harmonic snap-back, asymptotic drag resistance, and
+ * volume-preserving jelly deformation along the drag vector.
  */
 export function useSpringPress(opts: SpringPressOptions = {}) {
-  const { pressScale = 0.87, pressOffset = 0 } = opts;
+  const { pressOffset = 0, pressScale = PRESS_SWELL } = opts;
 
   const ref = useRef<HTMLButtonElement | null>(null);
   const values = useRef<SpringValues>({
@@ -57,12 +52,11 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
   });
   const raf = useRef<number | null>(null);
   const held = useRef(false);
-  const pressTarget = useRef(0);
   const size = useRef({ w: 44, h: 44 });
+  const pressOrigin = useRef({ x: 0, y: 0 });
   const lastPointer = useRef({ x: 0, y: 0, t: 0 });
   const pointerVelocity = useRef({ x: 0, y: 0 });
   const pushOffset = useRef(0);
-  const pressOrigin = useRef({ x: 0, y: 0 });
 
   const paint = useCallback(() => {
     const el = ref.current;
@@ -70,61 +64,73 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
     const { press, dragX, dragY, pushX } = values.current;
     const { w, h } = size.current;
 
-    const stretchX = clamp(Math.abs(dragX) / w, 0, MAX_STRETCH) * STRETCH;
-    const stretchY = clamp(Math.abs(dragY) / h, 0, MAX_STRETCH) * STRETCH;
-    // The press squash fades out once the pointer starts pulling, so a drag is
-    // pure stretch instead of squash-vs-stretch cancellation.
-    const squashFade = 1 - Math.min(1, Math.hypot(dragX, dragY) / 24);
-    const squash = 1 - press * (1 - pressScale) * squashFade;
+    // Jelly: stretch along the drag vector, compress perpendicular (volume ~1)
+    const dist = Math.hypot(dragX, dragY);
+    const sParallel = 1 + Math.min(dist * PARALLEL_STRETCH, MAX_STRETCH);
+    const sPerp = Math.pow(sParallel, -0.5);
 
-    const sx = (1 + stretchX) * squash;
-    const sy = (1 + stretchY) * squash;
+    let a = 1;
+    let b = 0;
+    let c = 0;
+    let d = 1;
+    if (dist > 0.01) {
+      const theta = Math.atan2(dragY, dragX);
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+      a = ct * ct * sParallel + st * st * sPerp;
+      d = st * st * sParallel + ct * ct * sPerp;
+      b = ct * st * (sParallel - sPerp);
+      c = b;
+    }
 
-    // Anchored stretch: the edge opposite the pointer stays put.
-    const anchorX = (dragX >= 0 ? 0.5 : -0.5) * w * stretchX;
-    const anchorY = (dragY >= 0 ? 0.5 : -0.5) * h * stretchY;
+    // Press swell multiplies the whole deformation
+    const ps = 1 + press * (pressScale - 1);
+    a *= ps;
+    b *= ps;
+    c *= ps;
+    d *= ps;
 
+    // Anchor the edge opposite the pull so it stretches toward the pointer
+    const anchorX = ((a / ps) - 1) * w * 0.5 * (dragX >= 0 ? 1 : -1);
+    const anchorY = ((d / ps) - 1) * h * 0.5 * (dragY >= 0 ? 1 : -1);
     const tx = pushX + pressOffset * press + anchorX;
     const ty = anchorY;
 
-    el.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
+    el.style.transform =
+      `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) ` +
+      `matrix(${a.toFixed(4)}, ${b.toFixed(4)}, ${c.toFixed(4)}, ${d.toFixed(4)}, 0, 0)`;
   }, [pressOffset, pressScale]);
 
   const step = useCallback(() => {
     raf.current = null;
     const v = values.current;
-    let moving = false;
 
-    // press — quick squash in, slower spring out
-    const pk = pressTarget.current > v.press ? PRESS_DOWN_K : PRESS_UP_K;
-    const pc = pressTarget.current > v.press ? PRESS_DOWN_C : PRESS_UP_C;
-    v.vPress += (-pk * (v.press - pressTarget.current) - pc * v.vPress) * DT;
+    const pressTarget = held.current ? 1 : 0;
+    v.vPress += (-SPRING_K * (v.press - pressTarget) - SPRING_C * v.vPress) * DT;
     v.press += v.vPress * DT;
 
-    // drag — springs home only after the pointer lets go
     if (!held.current) {
-      v.vDragX += (-DRAG_K * v.dragX - DRAG_C * v.vDragX) * DT;
-      v.vDragY += (-DRAG_K * v.dragY - DRAG_C * v.vDragY) * DT;
+      v.vDragX += (-SPRING_K * v.dragX - SPRING_C * v.vDragX) * DT;
+      v.vDragY += (-SPRING_K * v.dragY - SPRING_C * v.vDragY) * DT;
       v.dragX += v.vDragX * DT;
       v.dragY += v.vDragY * DT;
     }
 
-    // neighbour push
     v.vPushX += (-PUSH_K * (v.pushX - pushOffset.current) - PUSH_C * v.vPushX) * DT;
     v.pushX += v.vPushX * DT;
 
-    moving =
-      Math.abs(v.press - pressTarget.current) > 0.0015 ||
-      Math.abs(v.vPress) > 0.012 ||
-      Math.abs(v.dragX) > 0.0015 ||
-      Math.abs(v.dragY) > 0.0015 ||
-      Math.abs(v.vDragX) > 0.012 ||
-      Math.abs(v.vDragY) > 0.012 ||
-      Math.abs(v.pushX - pushOffset.current) > 0.0015 ||
-      Math.abs(v.vPushX) > 0.012;
+    const moving =
+      Math.abs(v.press - pressTarget) > 0.002 ||
+      Math.abs(v.vPress) > 0.015 ||
+      Math.abs(v.dragX) > 0.002 ||
+      Math.abs(v.dragY) > 0.002 ||
+      Math.abs(v.vDragX) > 0.015 ||
+      Math.abs(v.vDragY) > 0.015 ||
+      Math.abs(v.pushX - pushOffset.current) > 0.002 ||
+      Math.abs(v.vPushX) > 0.015;
 
     if (!moving) {
-      v.press = pressTarget.current;
+      v.press = pressTarget;
       v.vPress = 0;
       v.dragX = 0;
       v.dragY = 0;
@@ -165,7 +171,6 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
       const rect = el.getBoundingClientRect();
       size.current = { w: Math.max(rect.width, 1), h: Math.max(rect.height, 1) };
       held.current = true;
-      pressTarget.current = 1;
       pressOrigin.current = { x: e.clientX, y: e.clientY };
       lastPointer.current = { x: e.clientX, y: e.clientY, t: performance.now() };
       pointerVelocity.current = { x: 0, y: 0 };
@@ -194,12 +199,16 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
       };
       lastPointer.current = { x: e.clientX, y: e.clientY, t: now };
 
+      // Apple asymptotic pull: d_out = (1 - 1/((|d|·c/D)+1)) · D
       const rawX = e.clientX - pressOrigin.current.x;
       const rawY = e.clientY - pressOrigin.current.y;
-      const dist = Math.hypot(rawX, rawY);
-      const resisted = 1 + dist / PULL;
-      values.current.dragX = rawX / resisted;
-      values.current.dragY = rawY / resisted;
+      const rawDist = Math.hypot(rawX, rawY);
+      const D = size.current.w;
+      const outDist = (1 - 1 / ((rawDist * PULL_C) / D + 1)) * D;
+      const follow = rawDist > 0.001 ? outDist / rawDist : 0;
+
+      values.current.dragX = rawX * follow;
+      values.current.dragY = rawY * follow;
       kick();
     },
     [kick],
@@ -208,8 +217,6 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
   const release = useCallback(() => {
     if (!held.current) return;
     held.current = false;
-    pressTarget.current = 0;
-    // carry the throw so a flick returns harder than a slow pull
     values.current.vDragX = pointerVelocity.current.x * THROW;
     values.current.vDragY = pointerVelocity.current.y * THROW;
     kick();

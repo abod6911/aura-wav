@@ -1665,7 +1665,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   controlId="shuffle"
                   testId="expanded-shuffle-btn"
                   ariaLabel="Shuffle"
-                  pressScale={0.86}
+                  pressScale={1.09}
                   offset={controlOffset('shuffle')}
                   onPressChange={setPressedControl}
                   onActivate={() => {
@@ -1686,7 +1686,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   controlId="prev"
                   testId="expanded-prev-btn"
                   ariaLabel="Previous track"
-                  pressScale={0.86}
+                  pressScale={1.09}
                   pressOffset={-6}
                   offset={0}
                   onPressChange={setPressedControl}
@@ -1704,7 +1704,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   controlId="play"
                   testId="expanded-play-pause-btn"
                   ariaLabel={isPlaying ? 'Pause' : 'Play'}
-                  pressScale={0.9}
+                  pressScale={1.05}
                   offset={0}
                   onPressChange={setPressedControl}
                   onActivate={() => {
@@ -1722,7 +1722,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   controlId="next"
                   testId="expanded-next-btn"
                   ariaLabel="Next track"
-                  pressScale={0.86}
+                  pressScale={1.09}
                   pressOffset={6}
                   offset={0}
                   onPressChange={setPressedControl}
@@ -1739,7 +1739,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   controlId="repeat"
                   testId="expanded-repeat-btn"
                   ariaLabel="Repeat"
-                  pressScale={0.86}
+                  pressScale={1.09}
                   offset={controlOffset('repeat')}
                   onPressChange={setPressedControl}
                   onActivate={() => {
