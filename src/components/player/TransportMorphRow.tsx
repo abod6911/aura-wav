@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { appleSpring, APPLE_BOUNCY } from '../../utils/appleSpring';
+import { appleSpring } from '../../utils/appleSpring';
 
 /**
  * The mobile transport row, choreographed as part of the mini-bar -> full-screen
@@ -29,16 +29,16 @@ interface Slot {
 
 // Long spring for the play button: it travels the whole screen and lands with
 // Apple's bouncy preset, then the family follows it out of the same clock.
-const PLAY_LAND = appleSpring(APPLE_BOUNCY);
-// Siblings still overshoot, but on a slightly shorter clock so they are home
-// inside the same ~300ms as the cover and the title.
-const SIBLING_EXPAND = appleSpring({ T: 0.22, dampingRatio: 0.7 });
+const PLAY_LAND = appleSpring({ T: 0.7, dampingRatio: 0.7 });
+// Siblings still overshoot, but on a shorter clock so they are home inside the
+// same ~700ms as the cover and the title.
+const SIBLING_EXPAND = appleSpring({ T: 0.5, dampingRatio: 0.7 });
 
 export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
   children,
   origin,
   originIndex = 2,
-  startDelay = 0.08,
+  startDelay = 0.19,
   rowClassName = '',
   rowProps,
 }) => {
@@ -77,7 +77,7 @@ export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
           fromX: playCx - cx,
           fromY: playCy - cy,
           fromScale: 0.28,
-          delay: startDelay + Math.abs(i - index) * 0.03,
+          delay: startDelay + Math.abs(i - index) * 0.07,
         };
       }),
     );
