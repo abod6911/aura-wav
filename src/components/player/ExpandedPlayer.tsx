@@ -1546,12 +1546,18 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             onPointerUp={handleMobileStagePointerEnd}
             onPointerCancel={handleMobileStagePointerEnd}
             style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
-            className="flex-1 w-full min-h-0 overflow-hidden overscroll-contain"
+            // The cover starts down at the bar and flies up past this box, so the
+            // clip is dropped for the one second of the morph.
+            className={`flex-1 w-full min-h-0 overscroll-contain ${isMorphMount ? '' : 'overflow-hidden'}`}
           >
             {/* Single-screen stage: artwork + controls always fit, never scroll */}
             <div className="h-full flex flex-col justify-between gap-2">
               {/* Mobile Center Stage */}
-              <div className="flex-1 min-h-[136px] flex items-center justify-center py-1 overflow-hidden">
+              <div
+                className={`flex-1 min-h-[136px] flex items-center justify-center py-1 ${
+                  isMorphMount ? '' : 'overflow-hidden'
+                }`}
+              >
                 <AnimatePresence mode="wait" initial={false}>
                 {activeCenterView === 'artwork' ? (
                   <motion.div
@@ -1704,7 +1710,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 {/* Morph host: the title block flies out of the bar's title row. */}
                 <motion.div
                   ref={textRef}
-                  className="flex-1 min-w-0 text-start overflow-hidden"
+                  className="relative z-10 flex-1 min-w-0 text-start overflow-hidden"
                   style={{
                     x: textMorphX,
                     y: textMorphY,
