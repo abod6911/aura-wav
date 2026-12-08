@@ -5,7 +5,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
 import { TimelineSlider } from './TimelineSlider';
 import { useSpringPress } from './useSpringPress';
-import { TransportMaterialize } from './TransportMaterialize';
+import { TransportMorphRow } from './TransportMorphRow';
 import { takeMorphOrigin, peekMorphOrigin, MorphOrigin } from './morphOrigin';
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
@@ -43,13 +43,11 @@ import {
   Radio,
 } from 'lucide-react';
 
-// Kill switch: set to false (or delete TransportMaterialize) to restore the
-// plain transport row without the liquid-open animation.
-const ENABLE_TRANSPORT_MATERIALIZE = true;
-
-// Mini player -> full screen: reveal the sheet by growing a clip window out of
-// the bar's rect. No non-uniform scaling, so nothing stretches.
-const MORPH_TWEEN = { type: 'tween', duration: 0.46, ease: [0.32, 0.72, 0, 1] } as const;
+// Mini player -> full screen: one second, one spring for the whole move. The
+// bar's own surface grows into the screen while its cover, title block and play
+// button travel to their seats. Nothing is scaled non-uniformly, so no glyph or
+// cover ever stretches on the way.
+const MORPH_SPRING = { type: 'spring', visualDuration: 1, bounce: 0.16 } as const;
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -737,12 +735,40 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   // Container morph: the sheet's clip window grows out of the mini bar rect.
   const morphOriginRef = useRef<MorphOrigin | null>(peekMorphOrigin());
   const morphRan = useRef(false);
+  // True only for the sheet instance that was opened from the mini bar; used to
+  // skip the "fade the content in" entrances that would fight the morph.
+  const [isMorphMount, setIsMorphMount] = useState(() => Boolean(peekMorphOrigin()));
   const morphReveal = useMotionValue(0);
   const sheetClipPath = useTransform(morphReveal, (v) => buildMorphClip(morphOriginRef.current, v));
+  // The bar's glass surface dissolves into the stage as the window opens.
+  const glassFade = useTransform(morphReveal, [0, 0.42], [1, 0]);
+  const stageFade = useTransform(morphReveal, [0, 0.7], [0, 1]);
+  // Everything that does not morph (header, timeline, secondary buttons) fades
+  // in only once the travelling cover, title and play button are nearly home, so
+  // nothing they pass over is already parked in their way.
+  const chromeFade = useTransform(morphReveal, [0.6, 1], [0, 1]);
+
   const artworkRef = useRef<HTMLDivElement | null>(null);
+  // The cover itself, which carries its own scale — measured so the flight
+  // starts at exactly the thumbnail's rendered size.
+  const artworkInnerRef = useRef<HTMLDivElement | null>(null);
   const artMorphX = useMotionValue(0);
   const artMorphY = useMotionValue(0);
   const artMorphScale = useMotionValue(1);
+  // Hold the thumbnail's 9px corners while the cover is thumbnail-sized, then
+  // hand it back to its real 26px.
+  const artMorphRadius = useTransform(artMorphScale, (s) => Math.max(26, 9 / Math.max(s, 0.01)));
+
+  const textRef = useRef<HTMLDivElement | null>(null);
+  const textMorphX = useMotionValue(0);
+  const textMorphY = useMotionValue(0);
+  const textMorphScale = useMotionValue(1);
+
+  useEffect(() => {
+    if (!isMorphMount) return;
+    const timer = window.setTimeout(() => setIsMorphMount(false), 1100);
+    return () => window.clearTimeout(timer);
+  }, [isMorphMount]);
 
   useLayoutEffect(() => {
     if (isDesktop || morphRan.current) return;
@@ -753,22 +779,36 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       return;
     }
     morphOriginRef.current = origin;
-    morphReveal.set(0);
 
-    // The sheet is not transformed, so the art's layout rect is its final spot;
-    // the cover simply flies from the thumbnail to it at true size.
+    // The sheet is never transformed, so each target's layout rect already is
+    // its final seat: the elements simply fly there from the bar's landmarks.
     const art = artworkRef.current;
-    if (art) {
-      const r = art.getBoundingClientRect();
-      artMorphX.set(origin.art.left - r.left);
-      artMorphY.set(origin.art.top - r.top);
-      artMorphScale.set(origin.art.width / (r.width || 1));
-      animate(artMorphX, 0, MORPH_TWEEN);
-      animate(artMorphY, 0, MORPH_TWEEN);
-      animate(artMorphScale, 1, MORPH_TWEEN);
+    const artInner = artworkInnerRef.current;
+    if (art && artInner) {
+      const w = art.getBoundingClientRect();
+      const i = artInner.getBoundingClientRect();
+      const s = origin.art.width / Math.max(1, i.width);
+      artMorphScale.set(s);
+      artMorphX.set(origin.art.left - (w.left + s * (i.left - w.left)));
+      artMorphY.set(origin.art.top - (w.top + s * (i.top - w.top)));
+      animate(artMorphX, 0, MORPH_SPRING);
+      animate(artMorphY, 0, MORPH_SPRING);
+      animate(artMorphScale, 1, MORPH_SPRING);
     }
 
-    animate(morphReveal, 1, MORPH_TWEEN);
+    const text = textRef.current;
+    if (text && origin.text) {
+      const r = text.getBoundingClientRect();
+      // Anchor on the text-start edge so RTL and LTR both land square.
+      textMorphX.set(isRTL ? origin.text.right - r.right : origin.text.left - r.left);
+      textMorphY.set(origin.text.top - r.top);
+      textMorphScale.set(origin.text.height / Math.max(1, r.height));
+      animate(textMorphX, 0, MORPH_SPRING);
+      animate(textMorphY, 0, MORPH_SPRING);
+      animate(textMorphScale, 1, MORPH_SPRING);
+    }
+
+    animate(morphReveal, 1, MORPH_SPRING);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -941,8 +981,23 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         }}
         className="relative w-full h-full flex flex-col justify-between overflow-hidden will-change-transform"
       >
+      {/* The surface begins as the mini bar itself, then dissolves into the stage */}
+      {!isDesktop && (
+        <motion.div
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 pointer-events-none"
+          style={{
+            opacity: glassFade,
+            backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(20, 20, 25, 0.96) 100%)`,
+          }}
+        />
+      )}
+
       {/* 100% Opaque Obsidian Cinema Stage Backdrop + Album Tint (Zero bleed-through) */}
-      <div className="absolute inset-0 -z-10 pointer-events-none overflow-hidden select-none bg-[#09090C]">
+      <motion.div
+        className="absolute inset-0 -z-10 pointer-events-none overflow-hidden select-none bg-[#09090C]"
+        style={isDesktop ? undefined : { opacity: stageFade }}
+      >
         <img
           src={artworkSrc}
           alt=""
@@ -956,7 +1011,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
           }}
         />
         <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/25 to-[#08080B]/95" />
-      </div>
+      </motion.div>
 
       {/* ===================================================================== */}
       {/* DESKTOP / LAPTOP STUDIO STAGE (md and above)                          */}
@@ -1414,9 +1469,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         /* ===================================================================== */
         <div className="w-full h-[100dvh] max-h-[100dvh] flex flex-col justify-between px-4 pt-[calc(env(safe-area-inset-top,0px)+8px)] pb-[calc(env(safe-area-inset-bottom,0px)+10px)] overflow-hidden">
           {/* Top Drag Handle & Header (Drag here to swipe down & minimize like Spotify) */}
-          <div
+          <motion.div
             onPointerDown={(e) => sheetDragControls.start(e)}
-            style={{ touchAction: 'none' }}
+            style={{ touchAction: 'none', opacity: chromeFade }}
             className="w-full flex flex-col items-center shrink-0 cursor-grab active:cursor-grabbing"
           >
             <div
@@ -1480,7 +1535,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 <MoreHorizontal className="w-4.5 h-4.5" strokeWidth={2} />
               </motion.button>
             </div>
-          </div>
+          </motion.div>
 
           {/* Mobile Scrollable Body (Supports 1:1 Spotify downward swipe when scrolled to top) */}
           <div
@@ -1501,7 +1556,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 {activeCenterView === 'artwork' ? (
                   <motion.div
                     key="center-artwork"
-                    initial={{ opacity: 0, scale: 0.96 }}
+                    initial={isMorphMount ? false : { opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.96 }}
                     transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.85 }}
@@ -1519,6 +1574,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     }}
                   >
                   <motion.div
+                    ref={artworkInnerRef}
                     data-testid="expanded-artwork-container"
                     drag="x"
                     dragDirectionLock
@@ -1539,6 +1595,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       x: artworkDragX,
                       rotate: artworkRotate,
                       opacity: artworkOpacity,
+                      borderRadius: artMorphRadius,
                       boxShadow: isPlaying
                         ? '0 24px 56px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.22)'
                         : '0 10px 26px rgba(0, 0, 0, 0.45)',
@@ -1550,7 +1607,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     key={currentTrack.id}
                     src={artworkSrc}
                     alt={currentTrack.title}
-                    initial={{ opacity: 0.55, scale: 0.95 }}
+                    initial={isMorphMount ? false : { opacity: 0.55, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ type: 'spring', stiffness: 380, damping: 32, mass: 0.85 }}
                     className="w-full h-full object-cover select-none pointer-events-none"
@@ -1644,7 +1701,18 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             {/* Mobile Lower Controls Cluster */}
             <div className="w-full max-w-md mx-auto shrink-0 space-y-2">
               <div className="w-full flex items-center justify-between gap-3">
-                <div className="flex-1 min-w-0 text-start overflow-hidden">
+                {/* Morph host: the title block flies out of the bar's title row. */}
+                <motion.div
+                  ref={textRef}
+                  className="flex-1 min-w-0 text-start overflow-hidden"
+                  style={{
+                    x: textMorphX,
+                    y: textMorphY,
+                    scale: textMorphScale,
+                    transformOrigin: isRTL ? '100% 0' : '0 0',
+                    willChange: 'transform',
+                  }}
+                >
                   <h2
                     dir="auto"
                     className="text-[17px] font-bold text-white truncate tracking-tight leading-snug block"
@@ -1663,9 +1731,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   >
                     {currentTrack.artist}
                   </p>
-                </div>
+                </motion.div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <motion.div className="flex items-center gap-1.5 shrink-0" style={{ opacity: chromeFade }}>
                   {djAudioEngine.canShowAirPlayPicker() && (
                     <motion.button
                       type="button"
@@ -1726,20 +1794,22 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   </motion.button>
 
                   <SmartSaveButton track={currentTrack} size="md" className="hover:bg-white/[0.08]" />
-                </div>
+                </motion.div>
               </div>
 
-              <TimelineSlider
-                duration={duration}
-                onSeek={seek}
-                showTimestamps={true}
-                accentColor={accentColor}
-              />
+              <motion.div style={{ opacity: chromeFade }}>
+                <TimelineSlider
+                  duration={duration}
+                  onSeek={seek}
+                  showTimestamps={true}
+                  accentColor={accentColor}
+                />
+              </motion.div>
 
               {/* Mobile 5 Core Playback Controls (iOS 26 Liquid Glass Tactile Cluster) */}
-              <TransportMaterialize
+              <TransportMorphRow
                 originIndex={2}
-                enabled={ENABLE_TRANSPORT_MATERIALIZE}
+                origin={morphOriginRef.current?.play ?? null}
                 rowClassName="flex items-center justify-between w-full px-0.5 pt-1 select-none shrink-0"
                 rowProps={{
                   onPointerDown: (e) => e.stopPropagation(),
@@ -1841,10 +1911,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   {repeatMode === 'one' ? <Repeat1 className="w-4.5 h-4.5" /> : <Repeat className="w-4.5 h-4.5" />}
                   {repeatMode !== 'off' && <span className="absolute bottom-1.5 w-1 h-1 rounded-full bg-[#1DB954]" />}
                 </SpringControl>
-              </TransportMaterialize>
+              </TransportMorphRow>
 
               {/* Lyrics shortcut — centered directly beneath the play button */}
-              <div className="w-full flex items-center justify-center" dir="ltr">
+              <motion.div className="w-full flex items-center justify-center" dir="ltr" style={{ opacity: chromeFade }}>
                 <motion.button
                   type="button"
                   data-testid="expanded-lyrics-btn"
@@ -1862,7 +1932,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   <Mic2 className="w-3.5 h-3.5" />
                   <span>{isRTL ? 'الكلمات' : 'Lyrics'}</span>
                 </motion.button>
-              </div>
+              </motion.div>
             </div>
             </div>
           </div>
