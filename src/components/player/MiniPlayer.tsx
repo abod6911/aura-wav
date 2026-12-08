@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Play, Pause, SkipForward } from 'lucide-react';
-import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion';
+import { motion, AnimatePresence, useMotionValue, useTransform, animate, type MotionValue } from 'framer-motion';
 import { APPLE_SPRING_FAST, LUXURY_SPRING } from '../../utils/motion';
 import { getOptimizedCoverUrl } from '../../utils/imageOptimizer';
 import { triggerHaptic } from '../../utils/haptics';
@@ -10,7 +10,7 @@ import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { isArabicText } from '../../utils/formatters';
 import { useTrackTheme } from '../../utils/colorExtractor';
 import { formatDuration } from './TimelineSlider';
-import { captureMorphOrigin, takePendingMiniDrop } from './morphOrigin';
+import { captureMorphOrigin, takePendingCatch } from './morphOrigin';
 import { appleSpring } from '../../utils/appleSpring';
 import { SmartSaveButton } from '../common/SmartSaveButton';
 
@@ -24,6 +24,88 @@ interface MiniPlayerProps {
  * enough that the overshoot only kisses the tab bar instead of sinking into it.
  */
 const MINI_DROP_SPRING = appleSpring({ T: 0.8, dampingRatio: 0.62 });
+// The cover and the title chase the falling bar on their own clock, a touch
+// slower so they visibly trail it through the fast part and settle with it.
+const CATCH_SPRING = appleSpring({ T: 0.4, dampingRatio: 0.72 });
+
+interface CatchGeometry {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Where the copy has to end up, relative to where it starts. */
+  dx: number;
+  dy: number;
+  scale: number;
+}
+
+interface CatchFlight {
+  art: CatchGeometry;
+  text: CatchGeometry;
+  title: string;
+  artist: string;
+  artworkSrc: string;
+  isRTL: boolean;
+}
+
+/**
+ * The cover and the title that were lifted out of the closing sheet. They are
+ * rendered inside the bar, so they inherit its fall for free: their own spring
+ * only has to close the gap, and the gap shrinks as the bar drops.
+ */
+const CatchLayer: React.FC<{ flight: CatchFlight; progress: MotionValue<number> }> = ({ flight, progress }) => {
+  // p = 0 at the sheet's rect, p = 1 in the bar's own slot.
+  const artX = useTransform(progress, (p) => flight.art.dx * p);
+  const artY = useTransform(progress, (p) => flight.art.dy * p);
+  const artScale = useTransform(progress, (p) => 1 + (flight.art.scale - 1) * p);
+  const textX = useTransform(progress, (p) => flight.text.dx * p);
+  const textY = useTransform(progress, (p) => flight.text.dy * p);
+  const textScale = useTransform(progress, (p) => 1 + (flight.text.scale - 1) * p);
+
+  return (
+    <div aria-hidden="true" className="absolute inset-0 z-30 pointer-events-none">
+      <motion.div
+        style={{
+          position: 'absolute',
+          left: flight.art.left,
+          top: flight.art.top,
+          width: flight.art.width,
+          height: flight.art.height,
+          x: artX,
+          y: artY,
+          scale: artScale,
+          transformOrigin: '0 0',
+          borderRadius: 26,
+          overflow: 'hidden',
+          boxShadow: '0 24px 56px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.22)',
+        }}
+      >
+        <img src={flight.artworkSrc} alt="" className="w-full h-full object-cover" draggable={false} />
+      </motion.div>
+
+      <motion.div
+        style={{
+          position: 'absolute',
+          left: flight.text.left,
+          top: flight.text.top,
+          width: flight.text.width,
+          height: flight.text.height,
+          x: textX,
+          y: textY,
+          scale: textScale,
+          transformOrigin: flight.isRTL ? '100% 0' : '0 0',
+        }}
+      >
+        <h4 dir="auto" className="text-[17px] font-bold text-white truncate leading-snug">
+          {flight.title}
+        </h4>
+        <p dir="auto" className="text-[13.5px] text-white/65 truncate mt-0.5 font-medium leading-snug">
+          {flight.artist}
+        </p>
+      </motion.div>
+    </div>
+  );
+};
 
 /**
  * Interactive bottom progress scrubber with always-visible progress dot
@@ -182,14 +264,17 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   // Geometry handed to the expanded sheet so it can grow out of this bar.
   const barRef = useRef<HTMLDivElement | null>(null);
   const artRef = useRef<HTMLDivElement | null>(null);
+  const titleRef = useRef<HTMLDivElement | null>(null);
   // GPU-only compositor motion values (zero per-frame React re-renders while dragging)
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
   const dragScale = useTransform(dragY, [-44, 0], [1.03, 1]);
   // The closing player hands this bar the height it dropped from: the bar appears
-  // up there with the cover and title already aboard, then falls into its dock.
+  // up there and falls into its dock while the cover and title chase it.
   const dropY = useMotionValue(0);
   const barY = useTransform([dragY, dropY], ([drag, drop]) => (drag as number) + (drop as number));
+  const catchProgress = useMotionValue(1);
+  const [flight, setFlight] = useState<CatchFlight | null>(null);
   const isPlayerOpen = usePlayerStore((state) => state.isMobilePlayerOpen);
   const wasPlayerOpen = useRef(false);
   const theme = useTrackTheme(currentTrack);
@@ -198,15 +283,70 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   // unmounts the sheet, or the bar paints at rest for one frame first.
   useLayoutEffect(() => {
     if (wasPlayerOpen.current && !isPlayerOpen) {
-      const drop = takePendingMiniDrop();
-      if (drop > 0) {
-        dropY.set(-drop);
+      const payload = takePendingCatch();
+      const bar = barRef.current;
+      const artSlot = artRef.current;
+      const titleSlot = titleRef.current;
+      if (payload && bar && artSlot && titleSlot) {
+        const barRect = bar.getBoundingClientRect();
+        const artRect = artSlot.getBoundingClientRect();
+        const titleRect = titleSlot.getBoundingClientRect();
+
+        // The copies start where the sheet had them on screen. The bar is about to
+        // jump `drop` px up, so that has to be folded into their starting box.
+        const artLeft = payload.art.left - barRect.left;
+        const artTop = payload.art.top - barRect.top + payload.drop;
+        const textLeft = payload.text.left - barRect.left;
+        const textTop = payload.text.top - barRect.top + payload.drop;
+
+        const artScale = artRect.width / Math.max(1, payload.art.width);
+        const textScale = titleRect.height / Math.max(1, payload.text.height);
+        const textAnchor = isRTL
+          ? titleRect.right - barRect.left - (textLeft + payload.text.width)
+          : titleRect.left - barRect.left - textLeft;
+
+        const track = usePlayerStore.getState().currentTrack;
+        if (!track) return;
+        setFlight({
+          artworkSrc: track.artworkUrl || track.coverUrl || './logo.svg',
+          title: track.title,
+          artist: track.artist,
+          isRTL,
+          art: {
+            left: artLeft,
+            top: artTop,
+            width: payload.art.width,
+            height: payload.art.height,
+            dx: artRect.left - barRect.left - artLeft,
+            dy: artRect.top - barRect.top - artTop,
+            scale: artScale,
+          },
+          text: {
+            left: textLeft,
+            top: textTop,
+            width: payload.text.width,
+            height: payload.text.height,
+            dx: textAnchor,
+            dy: titleRect.top - barRect.top - textTop,
+            scale: textScale,
+          },
+        });
+
+        dropY.set(-payload.drop);
         // velocity: 0 — the jump to the drop height must not be read as a throw.
         animate(dropY, 0, { ...MINI_DROP_SPRING, velocity: 0 });
+        catchProgress.set(0);
+        animate(catchProgress, 1, CATCH_SPRING);
+        // Hand back to the bar's own artwork and title once the chase has settled.
+        window.setTimeout(() => setFlight(null), 900);
       }
+    } else if (isPlayerOpen) {
+      // Reopened mid-catch: hand the screen back, nothing left to catch.
+      setFlight(null);
     }
     wasPlayerOpen.current = isPlayerOpen;
-  }, [isPlayerOpen, dropY]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlayerOpen]);
 
   if (!currentTrack) return null;
 
@@ -324,7 +464,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(20, 20, 25, 0.96) 100%)`,
         touchAction: 'pan-y',
       }}
-      className="ios-liquid-glass w-full max-w-[480px] h-[60px] rounded-[14px] px-2.5 flex items-center gap-2.5 overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-300 will-change-transform"
+      className="ios-liquid-glass relative w-full max-w-[480px] h-[60px] rounded-[14px] px-2.5 flex items-center gap-2.5 overflow-visible select-none cursor-pointer pointer-events-auto transition-colors duration-300 will-change-transform"
       dir={dir}
       onClick={() => {
         if (didSwipeRef.current) {
@@ -335,7 +475,12 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       }}
     >
       {/* 1. Artwork (44x44 crisp rounded square) */}
-      <div ref={artRef} data-morph="art" className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square">
+      <div
+        ref={artRef}
+        data-morph="art"
+        className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square"
+        style={{ opacity: flight ? 0 : 1 }}
+      >
         <motion.img
           key={currentTrack.id}
           src={getOptimizedCoverUrl(currentTrack.coverUrl || currentTrack.artworkUrl, 'thumb')}
@@ -360,7 +505,12 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       </div>
 
       {/* 2. Track Title & Artist (Calm vertical settle — consistent in RTL & LTR) */}
-      <div data-morph="text" className="flex-1 min-w-0 overflow-hidden">
+      <div
+        ref={titleRef}
+        data-morph="text"
+        className="flex-1 min-w-0 overflow-hidden"
+        style={{ opacity: flight ? 0 : 1 }}
+      >
         <motion.div
           key={currentTrack.id}
           initial={{ opacity: 0.75, y: 4 }}
@@ -443,6 +593,9 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
 
       {/* 4. Bottom recessed hairline progress bar */}
       <MiniPlayerProgressBar />
+
+      {/* The cover and the title lifted out of the closing player, chasing us down */}
+      {flight && <CatchLayer flight={flight} progress={catchProgress} />}
     </motion.div>
     </motion.div>
   );

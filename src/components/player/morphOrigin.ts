@@ -48,18 +48,25 @@ export function peekMorphOrigin(): MorphOrigin | null {
 }
 
 /**
- * The mini player catches the closing player from above: the sheet hands over
- * the exact height it dropped from, so the bar can start there without a frame
- * of it sitting in the wrong place.
+ * What the closing sheet hands to the mini player: how far above the dock the
+ * bar should start, and where the cover and the title are on screen right now.
+ * The bar renders its own copies of them at those rects and lets them chase it
+ * down, so they ride the fall instead of having to be re-aimed every frame.
  */
-let pendingDrop = 0;
-
-export function setPendingMiniDrop(px: number) {
-  pendingDrop = px;
+export interface MiniCatch {
+  drop: number;
+  art: { left: number; top: number; width: number; height: number };
+  text: { left: number; top: number; width: number; height: number };
 }
 
-export function takePendingMiniDrop(): number {
-  const value = pendingDrop;
-  pendingDrop = 0;
+let pendingCatch: MiniCatch | null = null;
+
+export function setPendingCatch(payload: MiniCatch) {
+  pendingCatch = payload;
+}
+
+export function takePendingCatch(): MiniCatch | null {
+  const value = pendingCatch;
+  pendingCatch = null;
   return value;
 }
