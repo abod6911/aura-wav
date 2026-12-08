@@ -1,6 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { usePlayerStore } from '../../store/usePlayerStore';
-import { captureMorphOrigin } from './morphOrigin';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Play, Pause, SkipForward } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion';
@@ -11,6 +10,7 @@ import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { isArabicText } from '../../utils/formatters';
 import { useTrackTheme } from '../../utils/colorExtractor';
 import { formatDuration } from './TimelineSlider';
+import { captureMorphOrigin } from './morphOrigin';
 import { SmartSaveButton } from '../common/SmartSaveButton';
 
 interface MiniPlayerProps {
@@ -109,7 +109,7 @@ const MiniPlayerProgressBar: React.FC = () => {
       ref={trackRef}
       dir="ltr"
       role="slider"
-      aria-label="Ø´Ø±ÙŠØ· ØªÙ‚Ø¯Ù… Ø§Ù„Ø£ØºÙ†ÙŠØ©"
+      aria-label="شريط تقدم الأغنية"
       aria-valuemin={0}
       aria-valuemax={duration || 100}
       onClick={(e) => e.stopPropagation()}
@@ -136,6 +136,7 @@ const MiniPlayerProgressBar: React.FC = () => {
       {/* Track Groove */}
       <div className="w-full h-[2.5px] bg-white/[0.12] rounded-full relative mb-[2px]">
         <div
+          ref={barRef}
           className="h-full relative bg-[#1DB954] rounded-full"
           style={{ width: `${startPct}%` }}
         >
@@ -320,7 +321,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         />
       </div>
 
-      {/* 2. Track Title & Artist (Calm vertical settle â€” consistent in RTL & LTR) */}
+      {/* 2. Track Title & Artist (Calm vertical settle — consistent in RTL & LTR) */}
       <div className="flex-1 min-w-0 overflow-hidden">
         <motion.div
           key={currentTrack.id}
