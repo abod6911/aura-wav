@@ -53,7 +53,11 @@ interface CatchFlight {
  * rendered inside the bar, so they inherit its fall for free: their own spring
  * only has to close the gap, and the gap shrinks as the bar drops.
  */
-const CatchLayer: React.FC<{ flight: CatchFlight; progress: MotionValue<number> }> = ({ flight, progress }) => {
+const CatchLayer: React.FC<{ flight: CatchFlight; progress: MotionValue<number>; fade: MotionValue<number> }> = ({
+  flight,
+  progress,
+  fade,
+}) => {
   // p = 0 at the sheet's rect, p = 1 in the bar's own slot.
   const artX = useTransform(progress, (p) => flight.art.dx * p);
   const artY = useTransform(progress, (p) => flight.art.dy * p);
@@ -63,7 +67,7 @@ const CatchLayer: React.FC<{ flight: CatchFlight; progress: MotionValue<number> 
   const textScale = useTransform(progress, (p) => 1 + (flight.text.scale - 1) * p);
 
   return (
-    <div aria-hidden="true" className="absolute inset-0 z-30 pointer-events-none">
+    <motion.div aria-hidden="true" className="absolute inset-0 z-30 pointer-events-none" style={{ opacity: fade }}>
       <motion.div
         data-catch="cover"
         style={{
@@ -104,7 +108,7 @@ const CatchLayer: React.FC<{ flight: CatchFlight; progress: MotionValue<number> 
           {flight.artist}
         </p>
       </motion.div>
-    </div>
+    </motion.div>
   );
 };
 
@@ -275,6 +279,11 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const dropY = useMotionValue(0);
   const barY = useTransform([dragY, dropY], ([drag, drop]) => (drag as number) + (drop as number));
   const catchProgress = useMotionValue(1);
+  // Cross-fade at the end of the catch: the copies fade out while the bar's own
+  // artwork and title fade in over the same 140ms, so the small mismatch between
+  // the predicted landing spot and the real one never shows as a jump.
+  const catchFade = useMotionValue(1);
+  const contentFade = useMotionValue(1);
   const [flight, setFlight] = useState<CatchFlight | null>(null);
   const isPlayerOpen = usePlayerStore((state) => state.isMobilePlayerOpen);
   const wasPlayerOpen = useRef(false);
@@ -340,12 +349,21 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         // velocity: 0 — the jump from 1 to 0 must not be read as a throw, or the
         // cover scale goes above 1 and it flies the wrong way before starting.
         animate(catchProgress, 1, { ...CATCH_SPRING, velocity: 0 });
-        // Hand back to the bar's own artwork and title once the chase has settled.
-        window.setTimeout(() => setFlight(null), 900);
+
+        contentFade.set(0);
+        catchFade.set(1);
+        // Hand back to the bar's own artwork and title once the chase has settled —
+        // as a cross-fade, never a swap.
+        window.setTimeout(() => {
+          animate(catchFade, 0, { duration: 0.14, ease: 'linear' });
+          animate(contentFade, 1, { duration: 0.14, ease: 'linear' });
+          window.setTimeout(() => setFlight(null), 170);
+        }, 900);
       }
     } else if (isPlayerOpen) {
       // Reopened mid-catch: hand the screen back, nothing left to catch.
       setFlight(null);
+      contentFade.set(1);
     }
     wasPlayerOpen.current = isPlayerOpen;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -481,11 +499,11 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       }}
     >
       {/* 1. Artwork (44x44 crisp rounded square) */}
-      <div
+      <motion.div
         ref={artRef}
         data-morph="art"
         className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square"
-        style={{ opacity: flight ? 0 : 1 }}
+        style={{ opacity: contentFade }}
       >
         <motion.img
           key={currentTrack.id}
@@ -508,14 +526,14 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
             });
           }}
         />
-      </div>
+      </motion.div>
 
       {/* 2. Track Title & Artist (Calm vertical settle — consistent in RTL & LTR) */}
-      <div
+      <motion.div
         ref={titleRef}
         data-morph="text"
         className="flex-1 min-w-0 overflow-hidden"
-        style={{ opacity: flight ? 0 : 1 }}
+        style={{ opacity: contentFade }}
       >
         <motion.div
           key={currentTrack.id}
@@ -536,7 +554,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
             {currentTrack.artist}
           </p>
         </motion.div>
-      </div>
+      </motion.div>
 
       {/* 3. Tactile Controls: Favorite (Now Playing Only) + Play/Pause + Next */}
       <div
@@ -601,7 +619,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       <MiniPlayerProgressBar />
 
       {/* The cover and the title lifted out of the closing player, chasing us down */}
-      {flight && <CatchLayer flight={flight} progress={catchProgress} />}
+      {flight && <CatchLayer flight={flight} progress={catchProgress} fade={catchFade} />}
     </motion.div>
     </motion.div>
   );
