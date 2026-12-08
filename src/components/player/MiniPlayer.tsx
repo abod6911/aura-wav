@@ -298,7 +298,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       }}
     >
       {/* 1. Artwork (44x44 crisp rounded square) */}
-      <div ref={artRef} className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square">
+      <div ref={artRef} data-morph="art" className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square">
         <motion.img
           key={currentTrack.id}
           src={getOptimizedCoverUrl(currentTrack.coverUrl || currentTrack.artworkUrl, 'thumb')}
@@ -323,7 +323,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       </div>
 
       {/* 2. Track Title & Artist (Calm vertical settle — consistent in RTL & LTR) */}
-      <div className="flex-1 min-w-0 overflow-hidden">
+      <div data-morph="text" className="flex-1 min-w-0 overflow-hidden">
         <motion.div
           key={currentTrack.id}
           initial={{ opacity: 0.75, y: 4 }}
@@ -355,6 +355,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         <motion.button
           type="button"
           data-testid="mini-play-pause-btn"
+          data-morph="play"
           whileTap={{ scale: 0.88 }}
           onClick={(e) => {
             e.stopPropagation();
