@@ -13,7 +13,7 @@ import { getTrackLyrics } from '../../services/lyricsService';
 import { Track } from '../../types';
 import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { useTrackTheme } from '../../utils/colorExtractor';
-import { appleSpring, APPLE_BOUNCY } from '../../utils/appleSpring';
+import { appleSpring } from '../../utils/appleSpring';
 import { isArabicText } from '../../utils/formatters';
 import { SmartSaveButton } from '../common/SmartSaveButton';
 import { djAudioEngine } from '../../lib/audioEngine';
@@ -44,12 +44,12 @@ import {
   Radio,
 } from 'lucide-react';
 
-// Mini player -> full screen in 300ms. One spring clock for the whole move: the
-// bar's surface grows into the screen (critically damped, a surface must never
-// overshoot its own frame) while the cover, title and play button ride the
+// Mini player -> full screen in 700ms. One spring clock for the whole move: the
+// bar's surface grows into the screen (near-critically damped, a surface must
+// never overshoot its own frame) while the cover, title and play button ride the
 // bouncy preset and overshoot into place.
-const SURFACE_SPRING = appleSpring({ T: 0.3, dampingRatio: 0.92 });
-const ELEMENT_SPRING = appleSpring(APPLE_BOUNCY);
+const SURFACE_SPRING = appleSpring({ T: 0.7, dampingRatio: 0.92 });
+const ELEMENT_SPRING = appleSpring({ T: 0.7, dampingRatio: 0.7 });
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -768,8 +768,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
   useEffect(() => {
     if (!isMorphMount) return;
-    // The morph is 300ms; give the springs their tail before the boxes clip again.
-    const timer = window.setTimeout(() => setIsMorphMount(false), 600);
+    // The morph is 700ms; give the springs their tail before the boxes clip again.
+    const timer = window.setTimeout(() => setIsMorphMount(false), 1300);
     return () => window.clearTimeout(timer);
   }, [isMorphMount]);
 
