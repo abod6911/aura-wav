@@ -65,6 +65,7 @@ const CatchLayer: React.FC<{ flight: CatchFlight; progress: MotionValue<number> 
   return (
     <div aria-hidden="true" className="absolute inset-0 z-30 pointer-events-none">
       <motion.div
+        data-catch="cover"
         style={{
           position: 'absolute',
           left: flight.art.left,
@@ -336,7 +337,9 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         // velocity: 0 — the jump to the drop height must not be read as a throw.
         animate(dropY, 0, { ...MINI_DROP_SPRING, velocity: 0 });
         catchProgress.set(0);
-        animate(catchProgress, 1, CATCH_SPRING);
+        // velocity: 0 — the jump from 1 to 0 must not be read as a throw, or the
+        // cover scale goes above 1 and it flies the wrong way before starting.
+        animate(catchProgress, 1, { ...CATCH_SPRING, velocity: 0 });
         // Hand back to the bar's own artwork and title once the chase has settled.
         window.setTimeout(() => setFlight(null), 900);
       }
@@ -440,15 +443,18 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       exit={{ y: 24, opacity: 0 }}
       transition={{
         ...APPLE_SPRING_FAST,
-        // On the hand-over it has to be there almost instantly: the cover and the
-        // title it is catching are pixel-aligned, and the glass is translucent, so
-        // a long fade would ghost the library through the bar while it falls.
-        opacity: { duration: isPlayerOpen ? 0.15 : 0.05, ease: 'easeOut' },
+        // Instant on the hand-over: the sheet hides its own cover in the same
+        // frame, so any fade here would show a hole where the cover used to be.
+        opacity: { duration: isPlayerOpen ? 0.15 : 0, ease: 'easeOut' },
       }}
       style={{
         bottom: 'calc(var(--nav-height, 58px) + env(safe-area-inset-bottom, 0px) + 8px)',
       }}
-      className="fixed inset-x-2.5 z-40 flex justify-center pointer-events-none select-none will-change-transform"
+      className={`fixed inset-x-2.5 flex justify-center pointer-events-none select-none will-change-transform ${
+        // While it is catching the player, the bar and the cover riding it have to
+        // be above the sheet — otherwise the slide hides the whole catch.
+        flight ? 'z-[60]' : 'z-40'
+      }`}
     >
     <motion.div
       onTouchStart={handleTouchStart}
