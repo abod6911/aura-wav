@@ -290,6 +290,26 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const lastCatchAt = useRef(0);
   const theme = useTrackTheme(currentTrack);
 
+  // Every timer the catch schedules, so a reopen can cancel the lot in one go.
+  const catchTimers = useRef<number[]>([]);
+  const schedule = (fn: () => void, ms: number) => {
+    catchTimers.current.push(window.setTimeout(fn, ms));
+  };
+
+  /** Put the bar back to rest, no matter where in the catch it was interrupted. */
+  const resetCatch = () => {
+    catchTimers.current.forEach((id) => window.clearTimeout(id));
+    catchTimers.current = [];
+    dropY.stop();
+    dropY.set(0);
+    catchProgress.stop();
+    catchFade.stop();
+    contentFade.stop();
+    catchFade.set(1);
+    contentFade.set(1);
+    setFlight(null);
+  };
+
   // Layout effect, not effect: the drop has to be applied in the same commit that
   // unmounts the sheet, or the bar paints at rest for one frame first.
   useLayoutEffect(() => {
@@ -315,6 +335,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         const textAnchor = isRTL
           ? titleRect.right - barRect.left - (textLeft + payload.text.width)
           : titleRect.left - barRect.left - textLeft;
+        const artDy = artRect.top - barRect.top - artTop;
 
         const track = usePlayerStore.getState().currentTrack;
         if (!track) return;
@@ -329,7 +350,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
             width: payload.art.width,
             height: payload.art.height,
             dx: artRect.left - barRect.left - artLeft,
-            dy: artRect.top - barRect.top - artTop,
+            dy: artDy,
             scale: artScale,
           },
           text: {
@@ -343,30 +364,31 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
           },
         });
 
+        const flick = payload.flick ?? 0;
         dropY.set(-payload.drop);
-        // velocity: 0 unless the sheet was flicked — the jump to the drop height
-        // must never be read as a throw, but a real flick should throw it.
-        animate(dropY, 0, { ...MINI_DROP_SPRING, velocity: payload.dropVelocity ?? 0 });
+        // A real flick throws the bar down; without one the jump to the drop
+        // height must never be read as a throw.
+        animate(dropY, 0, { ...MINI_DROP_SPRING, velocity: flick * 0.25 });
         lastCatchAt.current = Date.now();
         catchProgress.set(0);
-        // velocity: 0 — the jump from 1 to 0 must not be read as a throw, or the
-        // cover scale goes above 1 and it flies the wrong way before starting.
-        animate(catchProgress, 1, { ...CATCH_SPRING, velocity: 0 });
+        // The copies keep the finger's velocity: dy is the vertical gap they have
+        // to cover, so flick/dy is the progress speed that continues the swipe.
+        const progressVelocity = artDy > 1 ? Math.min(6, flick / artDy) : 0;
+        animate(catchProgress, 1, { ...CATCH_SPRING, velocity: progressVelocity });
 
         contentFade.set(0);
         catchFade.set(1);
         // Hand back to the bar's own artwork and title once the chase has settled —
         // as a cross-fade, never a swap.
-        window.setTimeout(() => {
+        schedule(() => {
           animate(catchFade, 0, { duration: 0.14, ease: 'linear' });
           animate(contentFade, 1, { duration: 0.14, ease: 'linear' });
-          window.setTimeout(() => setFlight(null), 170);
+          schedule(() => setFlight(null), 170);
         }, 900);
       }
     } else if (isPlayerOpen) {
       // Reopened mid-catch: hand the screen back, nothing left to catch.
-      setFlight(null);
-      contentFade.set(1);
+      resetCatch();
     }
     wasPlayerOpen.current = isPlayerOpen;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -384,16 +406,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
     // rect it will come to rest at, and the catch is dropped on the spot.
     const drop = dropY.get();
     captureMorphOrigin(barRef.current, artRef.current, drop);
-    if (drop !== 0 || flight) {
-      dropY.stop();
-      dropY.set(0);
-      catchProgress.stop();
-      catchFade.stop();
-      contentFade.stop();
-      contentFade.set(1);
-      catchFade.set(1);
-      setFlight(null);
-    }
+    resetCatch();
 
     setMobilePlayerOpen(true);
     onExpand?.();

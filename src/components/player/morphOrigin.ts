@@ -80,8 +80,8 @@ export function peekMorphOrigin(): MorphOrigin | null {
  */
 export interface MiniCatch {
   drop: number;
-  /** How hard the sheet was flicked, in px/s — the bar inherits it. */
-  dropVelocity?: number;
+  /** How hard the sheet was flicked, in px/s (positive = downwards). */
+  flick?: number;
   art: { left: number; top: number; width: number; height: number };
   text: { left: number; top: number; width: number; height: number };
 }

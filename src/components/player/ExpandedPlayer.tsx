@@ -54,6 +54,10 @@ const ELEMENT_SPRING = appleSpring({ T: 0.7, dampingRatio: 0.7 });
 // it (hidden in the same frame) and handed to the mini player, which renders its
 // own copies at those exact rects and lets them chase it into the dock.
 const MINI_DROP_RATIO = 0.3;
+// Same spring the sheet used to exit on; a gesture now drives it through dragY so
+// the flick's velocity carries straight through.
+const GESTURE_SLIDE = appleSpring({ T: 0.5, dampingRatio: 0.9 });
+const GESTURE_EXIT_MS = 800;
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -78,9 +82,17 @@ export const ExpandedPlayer: React.FC<ExpandedPlayerProps> = ({ isOpen, onClose 
   const effectiveOpen = isOpen || isMobilePlayerOpen;
   const hasTrack = usePlayerStore((state) => !!state.currentTrack);
 
+  // A fresh sheet instance for every open. AnimatePresence keeps the sheet alive
+  // while it exits, so without this a quick reopen would reuse a sheet whose
+  // one-shot morph (and close state) has already been spent.
+  const sessionRef = useRef(0);
+  const wasOpen = useRef(false);
+  if (effectiveOpen && !wasOpen.current) sessionRef.current += 1;
+  wasOpen.current = effectiveOpen;
+
   return (
     <AnimatePresence>
-      {effectiveOpen && hasTrack && <ExpandedPlayerSheet onClose={onClose} />}
+      {effectiveOpen && hasTrack && <ExpandedPlayerSheet key={sessionRef.current} onClose={onClose} />}
     </AnimatePresence>
   );
 };
@@ -747,6 +759,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   // Set while the sheet is leaving: the cover and title are lifted out of it so
   // the copies riding the mini player are the only ones on screen.
   const [isClosing, setIsClosing] = useState(false);
+  // Gesture dismissals keep sliding from the finger instead of restarting the
+  // slide from zero, so the root's exit only has to hold the sheet on screen.
+  const [gestureExit, setGestureExit] = useState(false);
   const isMobileOpen = usePlayerStore((state) => state.isMobilePlayerOpen);
   // Guard so a second tap during the exit cannot restart it.
   const closingRef = useRef(false);
@@ -918,9 +933,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const artworkSrc = currentTrack.artworkUrl || currentTrack.coverUrl || './logo.svg';
 
 
-  const handleClose = (options?: { immediate?: boolean; velocityY?: number }) => {
+  const handleClose = (options?: { immediate?: boolean; flick?: number; gesture?: boolean }) => {
     if (closingRef.current) return;
     triggerHaptic('light');
+    if (options?.gesture) setGestureExit(true);
 
     if (isDesktop || options?.immediate) {
       setMobilePlayerOpen(false);
@@ -940,7 +956,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       const text = textEl.getBoundingClientRect();
       setPendingCatch({
         drop: (window.innerHeight || 0) * MINI_DROP_RATIO,
-        dropVelocity: Math.min(1800, Math.abs(options?.velocityY ?? 0)) * 0.25,
+        flick: Math.abs(options?.flick ?? 0),
         art: { left: art.left, top: art.top, width: art.width, height: art.height },
         text: { left: text.left, top: text.top, width: text.width, height: text.height },
       });
@@ -987,7 +1003,15 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       // An explicit target even on mobile: reopening while the sheet is still
       // leaving has to pull it back up instead of leaving it mid-exit.
       animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : { y: 0 }}
-      exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%' }}
+      exit={
+        isDesktop
+          ? { opacity: 0, y: 36, scale: 0.97 }
+          : gestureExit
+          // dragY is doing the sliding; this only keeps the sheet mounted long
+          // enough for it to finish (0.01px so the tween actually runs).
+          ? { y: 0.01, opacity: 1, transition: { duration: GESTURE_EXIT_MS / 1000, ease: 'linear' } }
+          : { y: '100%' }
+      }
       transition={
         isDesktop
           ? { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
@@ -1021,9 +1045,13 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         onDragEnd={(_, info) => {
           if (!isDesktop && (info.offset.y > 95 || info.velocity.y > 300)) {
             setIsDismissing(true);
-            // Same close as the button: the catch starts from wherever the finger
-            // left the sheet, and the flick's speed is handed to the bar.
-            handleClose({ velocityY: info.velocity.y });
+            // Carry the finger's velocity: the sheet keeps falling from where it
+            // was released instead of stopping and starting a slide from zero.
+            animate(dragY, (window.innerHeight || 0) + 140, {
+              ...GESTURE_SLIDE,
+              velocity: info.velocity.y,
+            });
+            handleClose({ flick: info.velocity.y, gesture: true });
           }
         }}
         style={{
