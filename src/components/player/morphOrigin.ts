@@ -23,3 +23,8 @@ export function takeMorphOrigin(): MorphOrigin | null {
   pending = null;
   return value;
 }
+
+/** Read without consuming — lets the sheet compute its first paint. */
+export function peekMorphOrigin(): MorphOrigin | null {
+  return pending;
+}
