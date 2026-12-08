@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
+import { appleSpring, APPLE_BOUNCY } from '../../utils/appleSpring';
 
 /**
  * The mobile transport row, choreographed as part of the mini-bar -> full-screen
@@ -26,16 +27,18 @@ interface Slot {
   isOrigin: boolean;
 }
 
-// Long, almost settled spring for the play button: it travels the whole screen.
-const PLAY_LAND = { type: 'spring' as const, visualDuration: 0.9, bounce: 0.12 };
-// Looser siblings — they only travel an inch and get their bounce back.
-const SIBLING_EXPAND = { type: 'spring' as const, visualDuration: 0.55, bounce: 0.34 };
+// Long spring for the play button: it travels the whole screen and lands with
+// Apple's bouncy preset, then the family follows it out of the same clock.
+const PLAY_LAND = appleSpring(APPLE_BOUNCY);
+// Siblings still overshoot, but on a slightly shorter clock so they are home
+// inside the same ~300ms as the cover and the title.
+const SIBLING_EXPAND = appleSpring({ T: 0.26, dampingRatio: 0.7 });
 
 export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
   children,
   origin,
   originIndex = 2,
-  startDelay = 0.46,
+  startDelay = 0.12,
   rowClassName = '',
   rowProps,
 }) => {
@@ -74,7 +77,7 @@ export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
           fromX: playCx - cx,
           fromY: playCy - cy,
           fromScale: 0.28,
-          delay: startDelay + Math.abs(i - index) * 0.06,
+          delay: startDelay + Math.abs(i - index) * 0.045,
         };
       }),
     );
@@ -103,7 +106,7 @@ export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
                   x: { ...spring, delay: slot.delay },
                   y: { ...spring, delay: slot.delay },
                   scale: { ...spring, delay: slot.delay },
-                  opacity: { duration: 0.16, delay: slot.delay, ease: 'easeOut' },
+                  opacity: { duration: 0.1, delay: slot.delay, ease: 'easeOut' },
                 }}
               >
                 {child}
