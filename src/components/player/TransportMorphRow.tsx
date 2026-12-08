@@ -32,13 +32,13 @@ interface Slot {
 const PLAY_LAND = appleSpring(APPLE_BOUNCY);
 // Siblings still overshoot, but on a slightly shorter clock so they are home
 // inside the same ~300ms as the cover and the title.
-const SIBLING_EXPAND = appleSpring({ T: 0.26, dampingRatio: 0.7 });
+const SIBLING_EXPAND = appleSpring({ T: 0.22, dampingRatio: 0.7 });
 
 export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
   children,
   origin,
   originIndex = 2,
-  startDelay = 0.12,
+  startDelay = 0.08,
   rowClassName = '',
   rowProps,
 }) => {
@@ -77,7 +77,7 @@ export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
           fromX: playCx - cx,
           fromY: playCy - cy,
           fromScale: 0.28,
-          delay: startDelay + Math.abs(i - index) * 0.045,
+          delay: startDelay + Math.abs(i - index) * 0.03,
         };
       }),
     );
@@ -106,7 +106,7 @@ export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
                   x: { ...spring, delay: slot.delay },
                   y: { ...spring, delay: slot.delay },
                   scale: { ...spring, delay: slot.delay },
-                  opacity: { duration: 0.1, delay: slot.delay, ease: 'easeOut' },
+                  opacity: { duration: 0.08, delay: slot.delay, ease: 'easeOut' },
                 }}
               >
                 {child}
