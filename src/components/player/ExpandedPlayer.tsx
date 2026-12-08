@@ -974,7 +974,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       transition={
         isDesktop
           ? { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
-          : { type: 'spring', stiffness: 340, damping: 34, mass: 0.92 }
+          // Half the speed of the old slide: same damping ratio, quarter the
+          // stiffness (ω halves), so the sheet takes ~0.7s to leave instead of 0.35s.
+          : { type: 'spring', stiffness: 85, damping: 17, mass: 0.92 }
       }
       onWheel={(e) => e.stopPropagation()}
       style={
