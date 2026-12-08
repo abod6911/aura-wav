@@ -287,6 +287,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const [flight, setFlight] = useState<CatchFlight | null>(null);
   const isPlayerOpen = usePlayerStore((state) => state.isMobilePlayerOpen);
   const wasPlayerOpen = useRef(false);
+  const lastCatchAt = useRef(0);
   const theme = useTrackTheme(currentTrack);
 
   // Layout effect, not effect: the drop has to be applied in the same commit that
@@ -343,8 +344,10 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         });
 
         dropY.set(-payload.drop);
-        // velocity: 0 — the jump to the drop height must not be read as a throw.
-        animate(dropY, 0, { ...MINI_DROP_SPRING, velocity: 0 });
+        // velocity: 0 unless the sheet was flicked — the jump to the drop height
+        // must never be read as a throw, but a real flick should throw it.
+        animate(dropY, 0, { ...MINI_DROP_SPRING, velocity: payload.dropVelocity ?? 0 });
+        lastCatchAt.current = Date.now();
         catchProgress.set(0);
         // velocity: 0 — the jump from 1 to 0 must not be read as a throw, or the
         // cover scale goes above 1 and it flies the wrong way before starting.
@@ -372,8 +375,26 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   if (!currentTrack) return null;
 
   const handleExpand = () => {
+    // Tapping in the first fifth of a second would collide with the sheet that is
+    // still leaving; after that a fast reopen is fine and handled properly below.
+    if (Date.now() - lastCatchAt.current < 220) return;
     triggerHaptic('light');
-    captureMorphOrigin(barRef.current, artRef.current);
+
+    // The bar may still be falling from a catch: the sheet has to grow out of the
+    // rect it will come to rest at, and the catch is dropped on the spot.
+    const drop = dropY.get();
+    captureMorphOrigin(barRef.current, artRef.current, drop);
+    if (drop !== 0 || flight) {
+      dropY.stop();
+      dropY.set(0);
+      catchProgress.stop();
+      catchFade.stop();
+      contentFade.stop();
+      contentFade.set(1);
+      catchFade.set(1);
+      setFlight(null);
+    }
+
     setMobilePlayerOpen(true);
     onExpand?.();
   };

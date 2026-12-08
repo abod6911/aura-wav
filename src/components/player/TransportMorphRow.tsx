@@ -10,7 +10,7 @@ import { appleSpring } from '../../utils/appleSpring';
 interface TransportMorphRowProps {
   children: React.ReactNode;
   /** Mini-player play button rect, captured on tap. */
-  origin: DOMRect | null;
+  origin: { left: number; top: number; width: number; height: number } | null;
   /** Index of the child that flies in from the mini bar. */
   originIndex?: number;
   /** Seconds to wait for the play button to land before the rest expands. */

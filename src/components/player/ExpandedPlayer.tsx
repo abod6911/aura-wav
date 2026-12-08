@@ -747,6 +747,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   // Set while the sheet is leaving: the cover and title are lifted out of it so
   // the copies riding the mini player are the only ones on screen.
   const [isClosing, setIsClosing] = useState(false);
+  const isMobileOpen = usePlayerStore((state) => state.isMobilePlayerOpen);
   // Guard so a second tap during the exit cannot restart it.
   const closingRef = useRef(false);
   // Anything that is travelling can leave its boxes, on the way out as well.
@@ -779,6 +780,18 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const textMorphX = useMotionValue(0);
   const textMorphY = useMotionValue(0);
   const textMorphScale = useMotionValue(1);
+
+  useEffect(() => {
+    // Reopened while the sheet was still leaving: this instance survived the
+    // exit, so its close state has to be undone or the cover stays hidden and the
+    // next close is ignored.
+    if (isMobileOpen && closingRef.current) {
+      closingRef.current = false;
+      setIsClosing(false);
+      closeHide.set(1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMobileOpen]);
 
   useEffect(() => {
     if (!isMorphMount) return;
@@ -905,7 +918,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const artworkSrc = currentTrack.artworkUrl || currentTrack.coverUrl || './logo.svg';
 
 
-  const handleClose = (options?: { immediate?: boolean }) => {
+  const handleClose = (options?: { immediate?: boolean; velocityY?: number }) => {
     if (closingRef.current) return;
     triggerHaptic('light');
 
@@ -917,7 +930,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
     // Lift the cover and the title out of the sheet and hand them to the bar: it
     // renders its own copies at these rects and they chase it into the dock
-    // while the sheet slides away underneath them.
+    // while the sheet slides away underneath them. The rects are read live, so a
+    // swipe that has already dragged the sheet half way works the same way.
     const artEl = artworkInnerRef.current;
     const textEl = textRef.current;
     const barEl = typeof document !== 'undefined' ? document.querySelector('[data-testid="mini-player"]') : null;
@@ -926,6 +940,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       const text = textEl.getBoundingClientRect();
       setPendingCatch({
         drop: (window.innerHeight || 0) * MINI_DROP_RATIO,
+        dropVelocity: Math.min(1800, Math.abs(options?.velocityY ?? 0)) * 0.25,
         art: { left: art.left, top: art.top, width: art.width, height: art.height },
         text: { left: text.left, top: text.top, width: text.width, height: text.height },
       });
@@ -969,7 +984,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       key="expanded-player-sheet"
       data-testid="expanded-player-sheet"
       initial={isDesktop ? { opacity: 0, y: 28, scale: 0.975 } : false}
-      animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : undefined}
+      // An explicit target even on mobile: reopening while the sheet is still
+      // leaving has to pull it back up instead of leaving it mid-exit.
+      animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : { y: 0 }}
       exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%' }}
       transition={
         isDesktop
@@ -1004,8 +1021,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         onDragEnd={(_, info) => {
           if (!isDesktop && (info.offset.y > 95 || info.velocity.y > 300)) {
             setIsDismissing(true);
-            // Already halfway to the bar under the finger — finish that, don't morph.
-            handleClose({ immediate: true });
+            // Same close as the button: the catch starts from wherever the finger
+            // left the sheet, and the flick's speed is handed to the bar.
+            handleClose({ velocityY: info.velocity.y });
           }
         }}
         style={{
