@@ -1,15 +1,12 @@
-import React, { useState, useRef, useEffect, useMemo, memo } from 'react';
-import { motion, AnimatePresence, useMotionValue, useTransform, useDragControls } from 'framer-motion';
+﻿import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react';
+import { animate, motion, AnimatePresence, useMotionValue, useTransform, useDragControls } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
 import { TimelineSlider } from './TimelineSlider';
 import { useSpringPress } from './useSpringPress';
 import { TransportMaterialize } from './TransportMaterialize';
-
-// Kill switch: set to false (or delete TransportMaterialize) to restore the
-// plain transport row without the liquid-open animation.
-const ENABLE_TRANSPORT_MATERIALIZE = true;
+import { takeMorphOrigin } from './morphOrigin';
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
 import { getTrackLyrics } from '../../services/lyricsService';
@@ -45,6 +42,13 @@ import {
   RefreshCw,
   Radio,
 } from 'lucide-react';
+
+// Kill switch: set to false (or delete TransportMaterialize) to restore the
+// plain transport row without the liquid-open animation.
+const ENABLE_TRANSPORT_MATERIALIZE = true;
+
+// Smooth, barely-overshooting spring for the mini-player -> full-screen morph.
+const APPLE_MORPH = { type: 'spring' as const, stiffness: 170, damping: 26, mass: 1 };
 
 interface ExpandedPlayerProps {
   isOpen: boolean;
@@ -95,12 +99,12 @@ const LyricsSyncControls: React.FC<{ track: Track; compact?: boolean }> = memo((
           syncedLyrics: res.syncedLyrics,
           lyrics: res.plainLyrics || track.lyrics,
         });
-        store.addToast(isRTL ? 'تم جلب الكلمات المتزامنة بنجاح!' : 'Synced lyrics loaded!', undefined, 'success');
+        store.addToast(isRTL ? 'ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â¬Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒËœÃ‚Â²ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â© ÃƒËœÃ‚Â¨Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â¬ÃƒËœÃ‚Â§ÃƒËœÃ‚Â­!' : 'Synced lyrics loaded!', undefined, 'success');
       } else {
-        store.addToast(isRTL ? 'لم يتم العثور على كلمات لهذا المسار' : 'No lyrics found for this track', undefined, 'info');
+        store.addToast(isRTL ? 'Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ Ãƒâ„¢Ã…Â ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â«Ãƒâ„¢Ã‹â€ ÃƒËœÃ‚Â± ÃƒËœÃ‚Â¹Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â° Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¡ÃƒËœÃ‚Â°ÃƒËœÃ‚Â§ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â³ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'No lyrics found for this track', undefined, 'info');
       }
     } catch {
-      usePlayerStore.getState().addToast(isRTL ? 'تعذر جلب الكلمات حالياً' : 'Could not fetch lyrics', undefined, 'warning');
+      usePlayerStore.getState().addToast(isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¹ÃƒËœÃ‚Â°ÃƒËœÃ‚Â± ÃƒËœÃ‚Â¬Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â­ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¹' : 'Could not fetch lyrics', undefined, 'warning');
     } finally {
       setIsFetchingLyrics(false);
     }
@@ -123,7 +127,7 @@ const LyricsSyncControls: React.FC<{ track: Track; compact?: boolean }> = memo((
             setLyricsOffsetSec(lyricsOffsetSec - 0.25);
           }}
           className="px-2 py-0.5 rounded-full hover:bg-white/[0.1] text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer transition-colors"
-          title={isRTL ? 'تأخير الكلمات 0.25 ثانية' : 'Delay lyrics -0.25s'}
+          title={isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â£ÃƒËœÃ‚Â®Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â± ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª 0.25 ÃƒËœÃ‚Â«ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â©' : 'Delay lyrics -0.25s'}
         >
           -0.25s
         </motion.button>
@@ -135,7 +139,7 @@ const LyricsSyncControls: React.FC<{ track: Track; compact?: boolean }> = memo((
             setLyricsOffsetSec(0);
           }}
           className="px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-[#1DB954] font-bold cursor-pointer tabular-nums transition-colors"
-          title={isRTL ? 'إعادة ضبط التزامن' : 'Reset sync offset'}
+          title={isRTL ? 'ÃƒËœÃ‚Â¥ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¯ÃƒËœÃ‚Â© ÃƒËœÃ‚Â¶ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â· ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â²ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â ' : 'Reset sync offset'}
         >
           {lyricsOffsetSec >= 0 ? `+${lyricsOffsetSec.toFixed(2)}s` : `${lyricsOffsetSec.toFixed(2)}s`}
         </motion.button>
@@ -147,7 +151,7 @@ const LyricsSyncControls: React.FC<{ track: Track; compact?: boolean }> = memo((
             setLyricsOffsetSec(lyricsOffsetSec + 0.25);
           }}
           className="px-2 py-0.5 rounded-full hover:bg-white/[0.1] text-[10px] font-mono text-zinc-300 hover:text-white cursor-pointer transition-colors"
-          title={isRTL ? 'تقديم الكلمات 0.25 ثانية' : 'Advance lyrics +0.25s'}
+          title={isRTL ? 'ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â¯Ãƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª 0.25 ÃƒËœÃ‚Â«ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â©' : 'Advance lyrics +0.25s'}
         >
           +0.25s
         </motion.button>
@@ -162,10 +166,10 @@ const LyricsSyncControls: React.FC<{ track: Track; compact?: boolean }> = memo((
           handleFetchLyrics();
         }}
         className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10.5px] font-semibold text-zinc-200 hover:text-white cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
-        title={isRTL ? 'تحديث الكلمات' : 'Resync lyrics'}
+        title={isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â­ÃƒËœÃ‚Â¯Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â« ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª' : 'Resync lyrics'}
       >
         <RefreshCw className={`w-3 h-3 text-[#1DB954] ${isFetchingLyrics ? 'animate-spin' : ''}`} />
-        <span>{isRTL ? 'تحديث' : 'Resync'}</span>
+        <span>{isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â­ÃƒËœÃ‚Â¯Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â«' : 'Resync'}</span>
       </motion.button>
     </div>
   );
@@ -223,12 +227,12 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
           syncedLyrics: res.syncedLyrics,
           lyrics: res.plainLyrics || track.lyrics,
         });
-        store.addToast(isRTL ? 'تم جلب الكلمات المتزامنة بنجاح!' : 'Synced lyrics loaded!', undefined, 'success');
+        store.addToast(isRTL ? 'ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â¬Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒËœÃ‚Â²ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â© ÃƒËœÃ‚Â¨Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â¬ÃƒËœÃ‚Â§ÃƒËœÃ‚Â­!' : 'Synced lyrics loaded!', undefined, 'success');
       } else {
-        store.addToast(isRTL ? 'لم يتم العثور على كلمات لهذا المسار' : 'No lyrics found for this track', undefined, 'info');
+        store.addToast(isRTL ? 'Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ Ãƒâ„¢Ã…Â ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â«Ãƒâ„¢Ã‹â€ ÃƒËœÃ‚Â± ÃƒËœÃ‚Â¹Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â° Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¡ÃƒËœÃ‚Â°ÃƒËœÃ‚Â§ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â³ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'No lyrics found for this track', undefined, 'info');
       }
     } catch {
-      usePlayerStore.getState().addToast(isRTL ? 'تعذر جلب الكلمات حالياً' : 'Could not fetch lyrics', undefined, 'warning');
+      usePlayerStore.getState().addToast(isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¹ÃƒËœÃ‚Â°ÃƒËœÃ‚Â± ÃƒËœÃ‚Â¬Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â­ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¹' : 'Could not fetch lyrics', undefined, 'warning');
     } finally {
       setIsFetchingLyrics(false);
     }
@@ -296,11 +300,11 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
           </div>
           <div className="space-y-1.5">
             <p className="text-base font-bold text-white/90">
-              {isRTL ? 'كلمات الأغنية غير متوفرة لهذا المسار' : "Lyrics aren't available for this track"}
+              {isRTL ? 'Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£ÃƒËœÃ‚ÂºÃƒâ„¢Ã¢â‚¬Â Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â© ÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â ÃƒËœÃ‚Â± Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒâ„¢Ã‹â€ Ãƒâ„¢Ã‚ÂÃƒËœÃ‚Â±ÃƒËœÃ‚Â© Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¡ÃƒËœÃ‚Â°ÃƒËœÃ‚Â§ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â³ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : "Lyrics aren't available for this track"}
             </p>
             <p className="text-xs text-zinc-400 max-w-sm leading-relaxed">
               {isRTL
-                ? 'اضغط على جلب الكلمات للبحث التلقائي المتزامن أو استمر بالاستماع.'
+                ? 'ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¶ÃƒËœÃ‚ÂºÃƒËœÃ‚Â· ÃƒËœÃ‚Â¹Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â° ÃƒËœÃ‚Â¬Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â­ÃƒËœÃ‚Â« ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã…Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒËœÃ‚Â²ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â£Ãƒâ„¢Ã‹â€  ÃƒËœÃ‚Â§ÃƒËœÃ‚Â³ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â± ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§ÃƒËœÃ‚Â³ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¹.'
                 : 'Tap Fetch Lyrics to search synced lyrics automatically or keep listening.'}
             </p>
           </div>
@@ -311,7 +315,7 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
             className="px-4 py-2 rounded-full bg-[#1DB954] hover:bg-[#1ED760] text-black font-bold text-xs flex items-center gap-2 cursor-pointer disabled:opacity-60"
           >
             {isFetchingLyrics ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
-            <span>{isFetchingLyrics ? (isRTL ? 'جاري البحث...' : 'Searching...') : (isRTL ? 'جلب الكلمات المتزامنة' : 'Fetch Synced Lyrics')}</span>
+            <span>{isFetchingLyrics ? (isRTL ? 'ÃƒËœÃ‚Â¬ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±Ãƒâ„¢Ã…Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â­ÃƒËœÃ‚Â«...' : 'Searching...') : (isRTL ? 'ÃƒËœÃ‚Â¬Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒËœÃ‚Â²ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â©' : 'Fetch Synced Lyrics')}</span>
           </button>
           {desktopMode && (
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
@@ -322,7 +326,7 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
                   className="satin-metal-button px-4 py-2 rounded-full text-xs font-semibold text-white flex items-center gap-2 cursor-pointer"
                 >
                   <ListMusic className="w-3.5 h-3.5 text-[#1DB954]" />
-                  <span>{isRTL ? 'عرض قائمة الانتظار' : 'View Up Next'}</span>
+                  <span>{isRTL ? 'ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â±ÃƒËœÃ‚Â¶ Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â© ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¸ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'View Up Next'}</span>
                 </button>
               )}
               {onOpenEqualizer && (
@@ -332,7 +336,7 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
                   className="satin-metal-button px-4 py-2 rounded-full text-xs font-semibold text-zinc-200 flex items-center gap-2 cursor-pointer"
                 >
                   <Sliders className="w-3.5 h-3.5" />
-                  <span>{isRTL ? 'المعادل الصوتي' : 'Equalizer'}</span>
+                  <span>{isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¯Ãƒâ„¢Ã¢â‚¬Å¾ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂµÃƒâ„¢Ã‹â€ ÃƒËœÃ‚ÂªÃƒâ„¢Ã…Â ' : 'Equalizer'}</span>
                 </button>
               )}
               {track.album && onOpenAlbum && (
@@ -342,7 +346,7 @@ const EmbeddedLyricsView: React.FC<EmbeddedLyricsViewProps> = memo(({
                   className="satin-metal-button px-4 py-2 rounded-full text-xs font-semibold text-zinc-200 flex items-center gap-2 cursor-pointer"
                 >
                   <Disc3 className="w-3.5 h-3.5" />
-                  <span>{isRTL ? 'عرض الألبوم' : 'View Album'}</span>
+                  <span>{isRTL ? 'ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â±ÃƒËœÃ‚Â¶ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¨Ãƒâ„¢Ã‹â€ Ãƒâ„¢Ã¢â‚¬Â¦' : 'View Album'}</span>
                 </button>
               )}
             </div>
@@ -393,7 +397,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
       {/* Header bar */}
       <div className="flex items-center justify-between px-1 pt-1">
         <span className="text-xs font-bold uppercase tracking-wider text-white/75">
-          {isRTL ? 'قائمة التشغيل التالية (Up Next)' : 'Up Next Queue'}
+          {isRTL ? 'Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â© ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â´ÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â© (Up Next)' : 'Up Next Queue'}
         </span>
         {userQueue.length > 0 && (
           <button
@@ -405,7 +409,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
             className="flex items-center gap-1.5 text-[11px] font-bold text-red-400 hover:text-red-300 cursor-pointer px-2.5 py-1 rounded-full bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>{isRTL ? 'تفريغ القائمة' : 'Clear'}</span>
+            <span>{isRTL ? 'ÃƒËœÃ‚ÂªÃƒâ„¢Ã‚ÂÃƒËœÃ‚Â±Ãƒâ„¢Ã…Â ÃƒËœÃ‚Âº ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â©' : 'Clear'}</span>
           </button>
         )}
       </div>
@@ -413,7 +417,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
       {/* 1. NOW PLAYING */}
       <div className="space-y-1.5">
         <span className="text-[10px] font-mono font-semibold uppercase text-zinc-400 px-1">
-          {isRTL ? 'يتم التشغيل الآن' : 'Now Playing'}
+          {isRTL ? 'Ãƒâ„¢Ã…Â ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â´ÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¢Ãƒâ„¢Ã¢â‚¬Â ' : 'Now Playing'}
         </span>
         <div className="flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.07] border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
           <div className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl overflow-hidden bg-black/60 shrink-0 border border-white/15 relative">
@@ -448,7 +452,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
       {userQueue.length > 0 && (
         <div className="space-y-1.5">
           <span className="text-[10px] font-mono font-semibold uppercase text-[#1DB954] px-1 flex items-center gap-1.5">
-            <span>{isRTL ? 'التشغيل التالي مباشرة (Priority)' : 'Playing Next'}</span>
+            <span>{isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â´ÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã…Â  Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â§ÃƒËœÃ‚Â´ÃƒËœÃ‚Â±ÃƒËœÃ‚Â© (Priority)' : 'Playing Next'}</span>
             <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#1DB954]/20 border border-[#1DB954]/30 text-[#1DB954]">
               {userQueue.length}
             </span>
@@ -495,7 +499,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
                         reorderUserQueue(idx, idx - 1);
                       }}
                       className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                      title={isRTL ? 'تحريك للأعلى' : 'Move up'}
+                      title={isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â­ÃƒËœÃ‚Â±Ãƒâ„¢Ã…Â Ãƒâ„¢Ã†â€™ Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£ÃƒËœÃ‚Â¹Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â°' : 'Move up'}
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </button>
@@ -508,7 +512,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
                         reorderUserQueue(idx, idx + 1);
                       }}
                       className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                      title={isRTL ? 'تحريك للأسفل' : 'Move down'}
+                      title={isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â­ÃƒËœÃ‚Â±Ãƒâ„¢Ã…Â Ãƒâ„¢Ã†â€™ Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£ÃƒËœÃ‚Â³Ãƒâ„¢Ã‚ÂÃƒâ„¢Ã¢â‚¬Å¾' : 'Move down'}
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
                     </button>
@@ -520,7 +524,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
                       removeFromUserQueue(idx);
                     }}
                     className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-white/10 transition-colors cursor-pointer"
-                    title={isRTL ? 'حذف من القائمة' : 'Remove'}
+                    title={isRTL ? 'ÃƒËœÃ‚Â­ÃƒËœÃ‚Â°Ãƒâ„¢Ã‚Â Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â©' : 'Remove'}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -535,7 +539,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
       {upcomingLibraryTracks.length > 0 && (
         <div className="space-y-1.5 pt-1">
           <span className="text-[10px] font-mono font-semibold uppercase text-zinc-400 px-1">
-            {isRTL ? 'قادم من المكتبة / القائمة' : 'Upcoming from Library'}
+            {isRTL ? 'Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¯Ãƒâ„¢Ã¢â‚¬Â¦ Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã†â€™ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¨ÃƒËœÃ‚Â© / ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â©' : 'Upcoming from Library'}
           </span>
           <div className="space-y-1">
             {upcomingLibraryTracks.map((track) => (
@@ -576,7 +580,7 @@ const EmbeddedQueueView: React.FC<EmbeddedQueueViewProps> = memo(({
 EmbeddedQueueView.displayName = 'EmbeddedQueueView';
 
 // =========================================================================
-// SPRING CONTROL BUTTON — live physics for the mobile transport row
+// SPRING CONTROL BUTTON ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â live physics for the mobile transport row
 // =========================================================================
 interface SpringControlProps {
   controlId: string;
@@ -598,7 +602,7 @@ const SpringControl: React.FC<SpringControlProps> = memo(
       pressScale,
       pressOffset,
     });
-    // A wiggled button should spring back, not fire — Spotify-style drag tolerance.
+    // A wiggled button should spring back, not fire ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Spotify-style drag tolerance.
     const pressOrigin = useRef({ x: 0, y: 0 });
     const dragged = useRef(false);
 
@@ -716,6 +720,65 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const sheetDragControls = useDragControls();
   const [isDismissing, setIsDismissing] = useState(false);
 
+  // Container transform: the sheet grows out of the mini player's exact rect.
+  const sheetX = useMotionValue(0);
+  const sheetY = useMotionValue(0);
+  const sheetScaleX = useMotionValue(1);
+  const sheetScaleY = useMotionValue(1);
+  const sheetRadius = useMotionValue(0);
+  const artworkRef = useRef<HTMLDivElement | null>(null);
+  const artMorphX = useMotionValue(0);
+  const artMorphY = useMotionValue(0);
+  const artMorphScale = useMotionValue(1);
+  const morphRan = useRef(false);
+
+  useLayoutEffect(() => {
+    if (isDesktop || morphRan.current) return;
+    morphRan.current = true;
+    const origin = takeMorphOrigin();
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+
+    if (!origin) {
+      // No hand-off (deep link, direct open): keep the familiar slide-up.
+      sheetY.set(vh);
+      animate(sheetY, 0, APPLE_MORPH);
+      return;
+    }
+
+    const sx = origin.bar.width / vw;
+    const sy = origin.bar.height / vh;
+    sheetX.set(origin.bar.left);
+    sheetY.set(origin.bar.top);
+    sheetScaleX.set(sx);
+    sheetScaleY.set(sy);
+    sheetRadius.set(14);
+
+    // The art is measured untransformed (this runs before the sheet's transform
+    // is painted), so its final screen spot is computed from the bar origin.
+    // Local deltas are then divided by the current scale, since the art lives
+    // inside the scaled sheet.
+    const art = artworkRef.current;
+    if (art) {
+      const r = art.getBoundingClientRect();
+      const finalScreenX = origin.bar.left + r.left * sx;
+      const finalScreenY = origin.bar.top + r.top * sy;
+      artMorphX.set((origin.art.left - finalScreenX) / (sx || 1));
+      artMorphY.set((origin.art.top - finalScreenY) / (sy || 1));
+      artMorphScale.set(origin.art.width / (r.width || 1));
+      animate(artMorphX, 0, APPLE_MORPH);
+      animate(artMorphY, 0, APPLE_MORPH);
+      animate(artMorphScale, 1, APPLE_MORPH);
+    }
+
+    animate(sheetX, 0, APPLE_MORPH);
+    animate(sheetY, 0, APPLE_MORPH);
+    animate(sheetScaleX, 1, APPLE_MORPH);
+    animate(sheetScaleY, 1, APPLE_MORPH);
+    animate(sheetRadius, 0, APPLE_MORPH);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Live Spotify-style 1:1 cinematic swipe-down-to-minimize physics (morphs smoothly toward MiniPlayer)
   const dragY = useMotionValue(0);
   const dragScale = useTransform(dragY, [0, 340], [1, 0.86]);
@@ -827,8 +890,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     <motion.div
       key="expanded-player-sheet"
       data-testid="expanded-player-sheet"
-      initial={isDesktop ? { opacity: 0, y: 28, scale: 0.975 } : { y: '100%', scale: 0.96, opacity: 0.92 }}
-      animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : { y: 0, scale: 1, opacity: 1 }}
+      initial={false}
+      animate={isDesktop ? { opacity: 1, y: 0, scale: 1, borderRadius: 0 } : undefined}
       exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%', scale: 0.94, opacity: 0.85 }}
       transition={
         isDesktop
@@ -836,7 +899,21 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
           : { type: 'spring', stiffness: 340, damping: 34, mass: 0.92 }
       }
       onWheel={(e) => e.stopPropagation()}
-      style={{ overscrollBehavior: 'contain', touchAction: 'none' }}
+      style={
+        isDesktop
+          ? { overscrollBehavior: 'contain', touchAction: 'none' }
+          : {
+              overscrollBehavior: 'contain',
+              touchAction: 'none',
+              x: sheetX,
+              y: sheetY,
+              scaleX: sheetScaleX,
+              scaleY: sheetScaleY,
+              borderRadius: sheetRadius,
+              transformOrigin: '0 0',
+              willChange: 'transform',
+            }
+      }
       className="fixed inset-0 z-50 w-full h-full min-h-full overflow-hidden select-none overscroll-contain touch-none"
       dir={dir}
     >
@@ -910,16 +987,16 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 aria-label="Minimize player"
               >
                 <ChevronDown className="w-4 h-4" strokeWidth={2.2} />
-                <span>{isRTL ? 'تصغير' : 'Minimize'}</span>
+                <span>{isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚ÂµÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â ÃƒËœÃ‚Â±' : 'Minimize'}</span>
               </button>
 
               <div className="hidden lg:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.045] border border-white/[0.08] backdrop-blur-md min-w-0 max-w-sm">
                 <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 shrink-0">
                   {userQueue.length > 0
-                    ? isRTL ? 'من الانتظار' : 'From Queue'
-                    : isRTL ? 'من المكتبة' : 'Playing from'}
+                    ? isRTL ? 'Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¸ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'From Queue'
+                    : isRTL ? 'Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã†â€™ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¨ÃƒËœÃ‚Â©' : 'Playing from'}
                 </span>
-                <span className="text-white/25">•</span>
+                <span className="text-white/25">ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -947,10 +1024,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   setEqualizerOpen(true);
                 }}
                 className="h-8 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.09] transition-colors cursor-pointer"
-                title={isRTL ? 'المعادل والمؤثرات الصوتية' : 'EQ & Studio Effects'}
+                title={isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¯Ãƒâ„¢Ã¢â‚¬Å¾ Ãƒâ„¢Ã‹â€ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¤ÃƒËœÃ‚Â«ÃƒËœÃ‚Â±ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂµÃƒâ„¢Ã‹â€ ÃƒËœÃ‚ÂªÃƒâ„¢Ã…Â ÃƒËœÃ‚Â©' : 'EQ & Studio Effects'}
               >
                 <Sliders className="w-3.5 h-3.5" />
-                <span>{isRTL ? 'المعادل' : 'EQ'}</span>
+                <span>{isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¯Ãƒâ„¢Ã¢â‚¬Å¾' : 'EQ'}</span>
               </button>
 
               <motion.button
@@ -969,7 +1046,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     ? 'text-[#1DB954] bg-white/[0.06] cursor-wait'
                     : 'text-zinc-300 hover:text-white hover:bg-white/[0.09] cursor-pointer'
                 }`}
-                aria-label={isDownloaded ? 'محفوظة بدون إنترنت' : 'تنزيل بدون إنترنت'}
+                aria-label={isDownloaded ? 'Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â­Ãƒâ„¢Ã‚ÂÃƒâ„¢Ã‹â€ ÃƒËœÃ‚Â¸ÃƒËœÃ‚Â© ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â¯Ãƒâ„¢Ã‹â€ Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â¥Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â±Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Âª' : 'ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â²Ãƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â¯Ãƒâ„¢Ã‹â€ Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â¥Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â±Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Âª'}
               >
                 {isDownloading ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1DB954]" />
@@ -980,10 +1057,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 )}
                 <span>
                   {isDownloading
-                    ? (isRTL ? 'جاري الحفظ...' : 'Saving...')
+                    ? (isRTL ? 'ÃƒËœÃ‚Â¬ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±Ãƒâ„¢Ã…Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â­Ãƒâ„¢Ã‚ÂÃƒËœÃ‚Â¸...' : 'Saving...')
                     : isDownloaded
-                    ? (isRTL ? 'محفوظة' : 'Saved')
-                    : (isRTL ? 'حفظ' : 'Offline')}
+                    ? (isRTL ? 'Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â­Ãƒâ„¢Ã‚ÂÃƒâ„¢Ã‹â€ ÃƒËœÃ‚Â¸ÃƒËœÃ‚Â©' : 'Saved')
+                    : (isRTL ? 'ÃƒËœÃ‚Â­Ãƒâ„¢Ã‚ÂÃƒËœÃ‚Â¸' : 'Offline')}
                 </span>
               </motion.button>
 
@@ -994,11 +1071,11 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   setSyncPartyOpen(true);
                 }}
                 className="h-8 px-3 rounded-full flex items-center gap-1.5 text-xs font-semibold text-zinc-300 hover:text-white hover:bg-white/[0.09] transition-colors cursor-pointer"
-                title={isRTL ? 'بث مباشر مع الأصدقاء (Aura Jam)' : 'Aura Jam Live'}
+                title={isRTL ? 'ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â« Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â§ÃƒËœÃ‚Â´ÃƒËœÃ‚Â± Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¹ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£ÃƒËœÃ‚ÂµÃƒËœÃ‚Â¯Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¡ (Aura Jam)' : 'Aura Jam Live'}
                 aria-label="Aura Jam"
               >
                 <Radio className="w-3.5 h-3.5 text-[#1DB954]" />
-                <span>{isRTL ? 'جلسة حية' : 'Jam'}</span>
+                <span>{isRTL ? 'ÃƒËœÃ‚Â¬Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â³ÃƒËœÃ‚Â© ÃƒËœÃ‚Â­Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â©' : 'Jam'}</span>
               </button>
 
               <button
@@ -1010,7 +1087,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 }}
                 className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.1] transition-colors cursor-pointer"
                 aria-label="More options"
-                title={isRTL ? 'المزيد من الخيارات' : 'More options'}
+                title={isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â²Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â¯ Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â®Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª' : 'More options'}
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
@@ -1083,7 +1160,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                             currentTrack.camelotKey || currentTrack.key || null,
                           ]
                             .filter(Boolean)
-                            .join(' · ')}
+                            .join(' Ãƒâ€šÃ‚Â· ')}
                         </bdi>
                       </span>
                     </div>
@@ -1127,7 +1204,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       ? 'bg-[#1DB954]/14 border-[#1DB954]/35 text-[#1DB954] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                       : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.09] hover:border-white/[0.16]'
                   }`}
-                  title={isRTL ? 'تشغيل عشوائي' : 'Shuffle'}
+                  title={isRTL ? 'ÃƒËœÃ‚ÂªÃƒËœÃ‚Â´ÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â´Ãƒâ„¢Ã‹â€ ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã…Â ' : 'Shuffle'}
                   aria-label="Shuffle"
                 >
                   <Shuffle className="w-4 h-4" />
@@ -1146,13 +1223,13 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     previousTrack();
                   }}
                   className="w-12 h-12 rounded-full satin-metal-button flex items-center justify-center text-white cursor-pointer"
-                  title={isRTL ? 'السابق' : 'Previous'}
+                  title={isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â³ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¨Ãƒâ„¢Ã¢â‚¬Å¡' : 'Previous'}
                   aria-label="Previous track"
                 >
                   <SkipBack className="w-5 h-5 fill-white text-white" />
                 </motion.button>
 
-                {/* Master Play / Pause Porcelain Disc (0ms Instant Swap — Never Disappears!) */}
+                {/* Master Play / Pause Porcelain Disc (0ms Instant Swap ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Never Disappears!) */}
                 <motion.button
                   type="button"
                   data-testid="expanded-play-pause-btn"
@@ -1183,7 +1260,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     nextTrack({ forceImmediate: true });
                   }}
                   className="w-12 h-12 rounded-full satin-metal-button flex items-center justify-center text-white cursor-pointer"
-                  title={isRTL ? 'التالي' : 'Next'}
+                  title={isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã…Â ' : 'Next'}
                   aria-label="Next track"
                 >
                   <SkipForward className="w-5 h-5 fill-white text-white" />
@@ -1204,7 +1281,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       ? 'bg-[#1DB954]/14 border-[#1DB954]/35 text-[#1DB954] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]'
                       : 'bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-white hover:bg-white/[0.09] hover:border-white/[0.16]'
                   }`}
-                  title={isRTL ? 'تكرار' : 'Repeat'}
+                  title={isRTL ? 'ÃƒËœÃ‚ÂªÃƒâ„¢Ã†â€™ÃƒËœÃ‚Â±ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'Repeat'}
                   aria-label="Repeat"
                 >
                   {repeatMode === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
@@ -1239,7 +1316,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       />
                     )}
                     <Mic2 className={`relative z-10 w-3.5 h-3.5 ${desktopContextTab === 'lyrics' ? 'text-[#1DB954]' : ''}`} />
-                    <span className="relative z-10">{isRTL ? 'كلمات الأغنية' : 'Lyrics'}</span>
+                    <span className="relative z-10">{isRTL ? 'Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£ÃƒËœÃ‚ÂºÃƒâ„¢Ã¢â‚¬Â Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â©' : 'Lyrics'}</span>
                   </motion.button>
 
                   <motion.button
@@ -1264,7 +1341,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       />
                     )}
                     <ListMusic className={`relative z-10 w-3.5 h-3.5 ${desktopContextTab === 'queue' ? 'text-[#1DB954]' : ''}`} />
-                    <span className="relative z-10">{isRTL ? 'قائمة الانتظار' : 'Up Next'}</span>
+                    <span className="relative z-10">{isRTL ? 'Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â© ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¸ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'Up Next'}</span>
                     {userQueue.length > 0 && (
                       <span className="relative z-10 px-1.5 py-0.2 rounded-full bg-[#1DB954] text-black text-[10px] font-mono font-extrabold">
                         {userQueue.length}
@@ -1281,8 +1358,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     <span className="w-1.5 h-1.5 rounded-full bg-[#1DB954]" />
                     <span>
                       {isDownloaded
-                        ? (isRTL ? 'محفوظة للاستماع أوفلاين' : 'Saved Offline')
-                        : (isRTL ? 'بث صوتي عالي الدقة' : 'Hi-Fi Audio Stream')}
+                        ? (isRTL ? 'Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â­Ãƒâ„¢Ã‚ÂÃƒâ„¢Ã‹â€ ÃƒËœÃ‚Â¸ÃƒËœÃ‚Â© Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§ÃƒËœÃ‚Â³ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¹ ÃƒËœÃ‚Â£Ãƒâ„¢Ã‹â€ Ãƒâ„¢Ã‚ÂÃƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Â ' : 'Saved Offline')
+                        : (isRTL ? 'ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â« ÃƒËœÃ‚ÂµÃƒâ„¢Ã‹â€ ÃƒËœÃ‚ÂªÃƒâ„¢Ã…Â  ÃƒËœÃ‚Â¹ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã…Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¯Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â©' : 'Hi-Fi Audio Stream')}
                     </span>
                   </div>
                 )}
@@ -1376,12 +1453,12 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               <div className="text-center min-w-0 px-2 flex-1 flex flex-col items-center">
                 <span className="text-[9.5px] tracking-wider text-zinc-400 uppercase font-semibold block font-mono">
                   {activeCenterView === 'lyrics'
-                    ? isRTL ? 'الكلمات المتزامنة' : 'Synced Lyrics'
+                    ? isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚ÂªÃƒËœÃ‚Â²ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â©' : 'Synced Lyrics'
                     : activeCenterView === 'queue'
-                    ? isRTL ? 'قائمة الانتظار' : 'Up Next'
+                    ? isRTL ? 'Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â© ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¸ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'Up Next'
                     : userQueue.length > 0
-                    ? isRTL ? 'يتم التشغيل من قائمة الانتظار' : 'Playing from Queue'
-                    : isRTL ? 'يتم التشغيل من المكتبة' : 'Playing from Library'}
+                    ? isRTL ? 'Ãƒâ„¢Ã…Â ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â´ÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¦Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â© ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¸ÃƒËœÃ‚Â§ÃƒËœÃ‚Â±' : 'Playing from Queue'
+                    : isRTL ? 'Ãƒâ„¢Ã…Â ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â¦ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂªÃƒËœÃ‚Â´ÃƒËœÃ‚ÂºÃƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦Ãƒâ„¢Ã†â€™ÃƒËœÃ‚ÂªÃƒËœÃ‚Â¨ÃƒËœÃ‚Â©' : 'Playing from Library'}
                 </span>
                 <h5
                   dir="auto"
@@ -1442,6 +1519,17 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     transition={{ type: 'spring', stiffness: 380, damping: 30, mass: 0.85 }}
                     className="w-full flex items-center justify-center"
                   >
+                  {/* Morph host: the cover grows out of the mini-player thumbnail. */}
+                  <motion.div
+                    ref={artworkRef}
+                    className="w-fit shrink-0"
+                    style={{
+                      x: artMorphX,
+                      y: artMorphY,
+                      scale: artMorphScale,
+                      transformOrigin: '0 0',
+                    }}
+                  >
                   <motion.div
                     data-testid="expanded-artwork-container"
                     drag="x"
@@ -1495,6 +1583,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   <div className="absolute inset-0 vinyl-sheen pointer-events-none z-10" />
                 </motion.div>
                 </motion.div>
+                </motion.div>
               ) : activeCenterView === 'lyrics' ? (
                 <motion.div
                   key="center-lyrics"
@@ -1514,7 +1603,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       }}
                       className="px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-[11px] font-semibold text-zinc-200 cursor-pointer transition-colors"
                     >
-                      {isRTL ? 'العودة للغلاف' : 'Back to Artwork'}
+                      {isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¹Ãƒâ„¢Ã‹â€ ÃƒËœÃ‚Â¯ÃƒËœÃ‚Â© Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂºÃƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã‚Â' : 'Back to Artwork'}
                     </motion.button>
                   </div>
                   <div className="flex-1 min-h-0 w-full">
@@ -1543,7 +1632,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       }}
                       className="px-3 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.1] text-[11px] font-semibold text-zinc-200 cursor-pointer transition-colors"
                     >
-                      {isRTL ? 'العودة للغلاف' : 'Back to Artwork'}
+                      {isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â¹Ãƒâ„¢Ã‹â€ ÃƒËœÃ‚Â¯ÃƒËœÃ‚Â© Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚ÂºÃƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â§Ãƒâ„¢Ã‚Â' : 'Back to Artwork'}
                     </motion.button>
                   </div>
                   <div className="flex-1 min-h-0 w-full flex items-center justify-center">
@@ -1616,7 +1705,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     }}
                     className="ios-liquid-btn w-9 h-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-full text-[#1DB954] cursor-pointer shrink-0"
                     aria-label="Aura Jam"
-                    title={isRTL ? 'بث مباشر مع الأصدقاء' : 'Aura Jam'}
+                    title={isRTL ? 'ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â« Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â§ÃƒËœÃ‚Â´ÃƒËœÃ‚Â± Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â¹ ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£ÃƒËœÃ‚ÂµÃƒËœÃ‚Â¯Ãƒâ„¢Ã¢â‚¬Å¡ÃƒËœÃ‚Â§ÃƒËœÃ‚Â¡' : 'Aura Jam'}
                   >
                     <Radio className="w-4 h-4" />
                   </motion.button>
@@ -1637,7 +1726,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         ? 'text-[#1DB954] cursor-wait'
                         : 'text-zinc-200 cursor-pointer'
                     }`}
-                    aria-label={isDownloaded ? 'محفوظة بدون إنترنت' : 'تنزيل بدون إنترنت'}
+                    aria-label={isDownloaded ? 'Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â­Ãƒâ„¢Ã‚ÂÃƒâ„¢Ã‹â€ ÃƒËœÃ‚Â¸ÃƒËœÃ‚Â© ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â¯Ãƒâ„¢Ã‹â€ Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â¥Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â±Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Âª' : 'ÃƒËœÃ‚ÂªÃƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Â²Ãƒâ„¢Ã…Â Ãƒâ„¢Ã¢â‚¬Å¾ ÃƒËœÃ‚Â¨ÃƒËœÃ‚Â¯Ãƒâ„¢Ã‹â€ Ãƒâ„¢Ã¢â‚¬Â  ÃƒËœÃ‚Â¥Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚ÂªÃƒËœÃ‚Â±Ãƒâ„¢Ã¢â‚¬Â ÃƒËœÃ‚Âª'}
                   >
                     {isDownloading ? (
                       <Loader2 className="w-4.5 h-4.5 animate-spin text-[#1DB954]" />
@@ -1662,6 +1751,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               {/* Mobile 5 Core Playback Controls (iOS 26 Liquid Glass Tactile Cluster) */}
               <TransportMaterialize
                 originIndex={2}
+                startDelay={0.34}
                 enabled={ENABLE_TRANSPORT_MATERIALIZE}
                 rowClassName="flex items-center justify-between w-full px-0.5 pt-1 select-none shrink-0"
                 rowProps={{
@@ -1766,7 +1856,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 </SpringControl>
               </TransportMaterialize>
 
-              {/* Lyrics shortcut — centered directly beneath the play button */}
+              {/* Lyrics shortcut ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â centered directly beneath the play button */}
               <div className="w-full flex items-center justify-center" dir="ltr">
                 <motion.button
                   type="button"
@@ -1780,10 +1870,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   className={`ios-liquid-btn flex items-center gap-1.5 h-8 px-3 rounded-full text-[11px] font-semibold cursor-pointer ${
                     activeCenterView === 'lyrics' ? 'text-[#1DB954]' : 'text-zinc-300 hover:text-white'
                   }`}
-                  aria-label={isRTL ? 'كلمات الأغنية' : 'Lyrics'}
+                  aria-label={isRTL ? 'Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾ÃƒËœÃ‚Â£ÃƒËœÃ‚ÂºÃƒâ„¢Ã¢â‚¬Â Ãƒâ„¢Ã…Â ÃƒËœÃ‚Â©' : 'Lyrics'}
                 >
                   <Mic2 className="w-3.5 h-3.5" />
-                  <span>{isRTL ? 'الكلمات' : 'Lyrics'}</span>
+                  <span>{isRTL ? 'ÃƒËœÃ‚Â§Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã†â€™Ãƒâ„¢Ã¢â‚¬Å¾Ãƒâ„¢Ã¢â‚¬Â¦ÃƒËœÃ‚Â§ÃƒËœÃ‚Âª' : 'Lyrics'}</span>
                 </motion.button>
               </div>
             </div>

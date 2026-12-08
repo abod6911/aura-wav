@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { captureMorphOrigin } from './morphOrigin';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Play, Pause, SkipForward } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion';
@@ -108,7 +109,7 @@ const MiniPlayerProgressBar: React.FC = () => {
       ref={trackRef}
       dir="ltr"
       role="slider"
-      aria-label="شريط تقدم الأغنية"
+      aria-label="Ø´Ø±ÙŠØ· ØªÙ‚Ø¯Ù… Ø§Ù„Ø£ØºÙ†ÙŠØ©"
       aria-valuemin={0}
       aria-valuemax={duration || 100}
       onClick={(e) => e.stopPropagation()}
@@ -135,7 +136,6 @@ const MiniPlayerProgressBar: React.FC = () => {
       {/* Track Groove */}
       <div className="w-full h-[2.5px] bg-white/[0.12] rounded-full relative mb-[2px]">
         <div
-          ref={barRef}
           className="h-full relative bg-[#1DB954] rounded-full"
           style={{ width: `${startPct}%` }}
         >
@@ -170,6 +170,9 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const gestureAxis = useRef<'none' | 'x' | 'y'>('none');
   const didSwipeRef = useRef(false);
+  // Geometry handed to the expanded sheet so it can grow out of this bar.
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const artRef = useRef<HTMLDivElement | null>(null);
   // GPU-only compositor motion values (zero per-frame React re-renders while dragging)
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
@@ -180,6 +183,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
 
   const handleExpand = () => {
     triggerHaptic('light');
+    captureMorphOrigin(barRef.current, artRef.current);
     setMobilePlayerOpen(true);
     onExpand?.();
   };
@@ -272,6 +276,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       onTouchCancel={handleTouchCancel}
+      ref={barRef}
       data-testid="mini-player"
       style={{
         x: dragX,
@@ -291,7 +296,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       }}
     >
       {/* 1. Artwork (44x44 crisp rounded square) */}
-      <div className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square">
+      <div ref={artRef} className="relative w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[9px] overflow-hidden shrink-0 bg-black/60 shadow-md aspect-square">
         <motion.img
           key={currentTrack.id}
           src={getOptimizedCoverUrl(currentTrack.coverUrl || currentTrack.artworkUrl, 'thumb')}
@@ -315,7 +320,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
         />
       </div>
 
-      {/* 2. Track Title & Artist (Calm vertical settle — consistent in RTL & LTR) */}
+      {/* 2. Track Title & Artist (Calm vertical settle â€” consistent in RTL & LTR) */}
       <div className="flex-1 min-w-0 overflow-hidden">
         <motion.div
           key={currentTrack.id}
