@@ -6,7 +6,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { TimelineSlider } from './TimelineSlider';
 import { useSpringPress } from './useSpringPress';
 import { TransportMorphRow } from './TransportMorphRow';
-import { takeMorphOrigin, peekMorphOrigin, readMorphOrigin, MorphOrigin } from './morphOrigin';
+import { takeMorphOrigin, peekMorphOrigin, readMorphOrigin, setPendingMiniDrop, MorphOrigin } from './morphOrigin';
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
 import { getTrackLyrics } from '../../services/lyricsService';
@@ -50,23 +50,19 @@ import {
 // bouncy preset and overshoot into place.
 const SURFACE_SPRING = appleSpring({ T: 0.7, dampingRatio: 0.92 });
 const ELEMENT_SPRING = appleSpring({ T: 0.7, dampingRatio: 0.7 });
-// Dismissal is its own choreography, not the open played backwards: the stage,
-// the glass and the chrome dissolve out from under the content, the controls
-// retract into the play button, and the cover, title and play fly down into the
-// bar with a real bounce. Nothing is clipped on the way, and the bar catches the
-// player with a pop once the sheet is gone.
-const EXIT_COVER = appleSpring({ T: 0.3, dampingRatio: 0.6 });
-const EXIT_TEXT = appleSpring({ T: 0.26, dampingRatio: 0.66 });
-const EXIT_SCENE = { duration: 0.26, delay: 0.04, ease: [0.4, 0, 1, 1] } as const;
-// The chrome (header, timeline, small buttons) is full-size UI: it has to be gone
-// almost immediately, or it ghosts over the app it is dissolving onto.
-const EXIT_CHROME = { duration: 0.12, ease: 'easeOut' } as const;
-// Content and bar are different elements: they hand over with a dissolve, not a
-// hard swap. The title goes early (it sits closest to the bar's own title), the
-// cover and the play button stay for the bounce.
-const EXIT_TEXT_FADE = { duration: 0.12, delay: 0.18, ease: 'linear' } as const;
-const EXIT_CONTENT = { duration: 0.14, delay: 0.28, ease: 'linear' } as const;
-const CLOSE_MS = 470;
+// Close: everything but the cover and the title fades out, those two fly down to
+// where the mini player is about to be (30% of the viewport above its dock), the
+// sheet hands over, and the bar — already carrying them — falls into place on a
+// long spring. The flight uses the same 700ms clock as the open.
+const EXIT_FADE = { duration: 0.18, ease: 'easeOut' } as const;
+// Critically damped on the same ~700ms clock as the open: the cover has to be
+// exactly on the raised bar when the sheet lets go, so it cannot overshoot.
+const EXIT_ELEMENT = appleSpring({ T: 0.65, dampingRatio: 1 });
+// The title's glyphs change size on the hand-over, so it dissolves over the
+// bar's own title at the very end of the flight.
+const EXIT_TITLE_FADE = { duration: 0.1, delay: 0.56, ease: 'linear' } as const;
+const MINI_DROP_RATIO = 0.3;
+const CLOSE_MS = 650;
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -772,10 +768,10 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   // Used by the close: the whole scene (glass, stage, chrome) dissolves away
   // under the content, which keeps flying on its own springs.
   const sceneFade = useMotionValue(1);
-  // ...and the content itself dissolves into the bar's own elements at the end.
+  // ...and the rest of the content (transport) simply fades, leaving the cover
+  // and the title to travel on their own.
   const contentFade = useMotionValue(1);
   const textFade = useMotionValue(1);
-  const chromeOut = useMotionValue(1);
   // The bar's glass surface dissolves into the stage as the window opens.
   const glassFade = useTransform([morphReveal, sceneFade], ([v, s]: number[]) => (1 - v) * s);
   const stageFade = useTransform([morphReveal, sceneFade], ([v, s]: number[]) => v * s);
@@ -783,8 +779,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   // in only once the travelling cover, title and play button are nearly home, so
   // nothing they pass over is already parked in their way.
   const chromeFade = useTransform(
-    [morphReveal, sceneFade, chromeOut],
-    ([v, s, c]: number[]) => Math.min(1, Math.max(0, (v - 0.6) / 0.4)) * s * c,
+    [morphReveal, sceneFade],
+    ([v, s]: number[]) => Math.min(1, Math.max(0, (v - 0.6) / 0.4)) * s,
   );
 
   const artworkRef = useRef<HTMLDivElement | null>(null);
@@ -928,9 +924,11 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const artworkSrc = currentTrack.artworkUrl || currentTrack.coverUrl || './logo.svg';
 
   /**
-   * Undo the open morph: the window shrinks back into the bar while the cover,
-   * title and play button fly home. Returns false when there is no bar to return
-   * to (deep link, desktop), in which case the caller closes immediately.
+   * Close: everything but the cover and the title fades out, those two fly down
+   * to the spot the mini player is about to occupy (30% of the viewport above its
+   * dock) on the same 700ms spring as the open, then the bar takes over there and
+   * falls into place itself. Returns false when there is no bar to hand over to
+   * (deep link, desktop), in which case the caller closes immediately.
    */
   const startCloseMorph = (): boolean => {
     const barEl = typeof document !== 'undefined' ? document.querySelector('[data-testid="mini-player"]') : null;
@@ -939,29 +937,27 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const layout = morphLayoutRef.current;
     if (!origin || !layout) return false;
 
-    // The bar is live geometry — re-read it so the surface lands on it exactly.
-    morphOriginRef.current = origin;
+    const lift = (window.innerHeight || 0) * MINI_DROP_RATIO;
     const { artW, artI, text } = layout;
 
     const s = origin.art.width / Math.max(1, artI.width);
-    animate(artMorphScale, s, EXIT_COVER);
-    animate(artMorphX, origin.art.left - (artW.left + s * (artI.left - artW.left)), EXIT_COVER);
-    animate(artMorphY, origin.art.top - (artW.top + s * (artI.top - artW.top)), EXIT_COVER);
+    animate(artMorphScale, s, EXIT_ELEMENT);
+    animate(artMorphX, origin.art.left - (artW.left + s * (artI.left - artW.left)), EXIT_ELEMENT);
+    animate(artMorphY, origin.art.top - lift - (artW.top + s * (artI.top - artW.top)), EXIT_ELEMENT);
 
     if (origin.text && text) {
-      animate(textMorphScale, origin.text.height / Math.max(1, text.height), EXIT_TEXT);
-      animate(textMorphX, isRTL ? origin.text.right - text.right : origin.text.left - text.left, EXIT_TEXT);
-      animate(textMorphY, origin.text.top - text.top, EXIT_TEXT);
+      animate(textMorphScale, origin.text.height / Math.max(1, text.height), EXIT_ELEMENT);
+      animate(textMorphX, isRTL ? origin.text.right - text.right : origin.text.left - text.left, EXIT_ELEMENT);
+      animate(textMorphY, origin.text.top - lift - text.top, EXIT_ELEMENT);
     }
 
-    // The scene leaves first: stage, glass and chrome dissolve while the content
-    // keeps its own springs, so nothing is ever sliced by a shrinking window.
-    animate(sceneFade, 0, EXIT_SCENE);
-    animate(chromeOut, 0, EXIT_CHROME);
-    // Then the content dissolves onto the bar's own cover / title / play, which
-    // have been sitting underneath the whole time.
-    animate(contentFade, 0, EXIT_CONTENT);
-    animate(textFade, 0, EXIT_TEXT_FADE);
+    // Everything else just leaves — no second animation competing with the flight.
+    animate(sceneFade, 0, EXIT_FADE);
+    animate(contentFade, 0, EXIT_FADE);
+    animate(textFade, 0, EXIT_TITLE_FADE);
+
+    // The bar starts exactly where the cover and title are about to land.
+    setPendingMiniDrop(lift);
     return true;
   };
 
@@ -1668,7 +1664,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       x: artMorphX,
                       y: artMorphY,
                       scale: artMorphScale,
-                      opacity: contentFade,
                       transformOrigin: '0 0',
                     }}
                   >
@@ -1911,7 +1906,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               <TransportMorphRow
                 originIndex={2}
                 origin={morphOriginRef.current?.play ?? null}
-                collapsed={isClosing}
                 rowClassName="flex items-center justify-between w-full px-0.5 pt-1 select-none shrink-0"
                 rowProps={{
                   onPointerDown: (e) => e.stopPropagation(),

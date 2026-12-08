@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { Play, Pause, SkipForward } from 'lucide-react';
@@ -10,12 +10,20 @@ import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { isArabicText } from '../../utils/formatters';
 import { useTrackTheme } from '../../utils/colorExtractor';
 import { formatDuration } from './TimelineSlider';
-import { captureMorphOrigin } from './morphOrigin';
+import { captureMorphOrigin, takePendingMiniDrop } from './morphOrigin';
+import { appleSpring } from '../../utils/appleSpring';
 import { SmartSaveButton } from '../common/SmartSaveButton';
 
 interface MiniPlayerProps {
   onExpand: () => void;
 }
+
+/**
+ * The catch: the closing player leaves the bar 30% of the viewport too high, and
+ * it falls into its dock on a long spring — ~1s with two visible bounces, damped
+ * enough that the overshoot only kisses the tab bar instead of sinking into it.
+ */
+const MINI_DROP_SPRING = appleSpring({ T: 0.8, dampingRatio: 0.62 });
 
 /**
  * Interactive bottom progress scrubber with always-visible progress dot
@@ -178,21 +186,27 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
   const dragScale = useTransform(dragY, [-44, 0], [1.03, 1]);
-  // The bar takes the closing player on the chin: a quick squash as the sheet
-  // disappears, then it bounces back to rest.
-  const catchPop = useMotionValue(1);
-  const barScale = useTransform([dragScale, catchPop], ([drag, pop]) => (drag as number) * (pop as number));
+  // The closing player hands this bar the height it dropped from: the bar appears
+  // up there with the cover and title already aboard, then falls into its dock.
+  const dropY = useMotionValue(0);
+  const barY = useTransform([dragY, dropY], ([drag, drop]) => (drag as number) + (drop as number));
   const isPlayerOpen = usePlayerStore((state) => state.isMobilePlayerOpen);
   const wasPlayerOpen = useRef(false);
   const theme = useTrackTheme(currentTrack);
 
-  useEffect(() => {
+  // Layout effect, not effect: the drop has to be applied in the same commit that
+  // unmounts the sheet, or the bar paints at rest for one frame first.
+  useLayoutEffect(() => {
     if (wasPlayerOpen.current && !isPlayerOpen) {
-      catchPop.set(0.93);
-      animate(catchPop, 1, { type: 'spring', stiffness: 460, damping: 15, mass: 0.7 });
+      const drop = takePendingMiniDrop();
+      if (drop > 0) {
+        dropY.set(-drop);
+        // velocity: 0 — the jump to the drop height must not be read as a throw.
+        animate(dropY, 0, { ...MINI_DROP_SPRING, velocity: 0 });
+      }
     }
     wasPlayerOpen.current = isPlayerOpen;
-  }, [isPlayerOpen, catchPop]);
+  }, [isPlayerOpen, dropY]);
 
   if (!currentTrack) return null;
 
@@ -279,9 +293,18 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
     <motion.div
       data-shell="mini"
       initial={{ y: 24, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
+      // Hidden while the expanded player owns the screen, so the cover and title
+      // that fly down into it are the only ones on screen; it materialises on the
+      // hand-over and falls into the dock.
+      animate={{ y: 0, opacity: isPlayerOpen ? 0 : 1 }}
       exit={{ y: 24, opacity: 0 }}
-      transition={APPLE_SPRING_FAST}
+      transition={{
+        ...APPLE_SPRING_FAST,
+        // On the hand-over it has to be there almost instantly: the cover and the
+        // title it is catching are pixel-aligned, and the glass is translucent, so
+        // a long fade would ghost the library through the bar while it falls.
+        opacity: { duration: isPlayerOpen ? 0.15 : 0.05, ease: 'easeOut' },
+      }}
       style={{
         bottom: 'calc(var(--nav-height, 58px) + env(safe-area-inset-bottom, 0px) + 8px)',
       }}
@@ -296,8 +319,8 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       data-testid="mini-player"
       style={{
         x: dragX,
-        y: dragY,
-        scale: barScale,
+        y: barY,
+        scale: dragScale,
         backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(20, 20, 25, 0.96) 100%)`,
         touchAction: 'pan-y',
       }}
