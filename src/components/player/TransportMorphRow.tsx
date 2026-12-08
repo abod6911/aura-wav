@@ -15,8 +15,6 @@ interface TransportMorphRowProps {
   originIndex?: number;
   /** Seconds to wait for the play button to land before the rest expands. */
   startDelay?: number;
-  /** Reverse the choreography: everything folds back into the bar. */
-  collapsed?: boolean;
   rowClassName?: string;
   rowProps?: React.HTMLAttributes<HTMLDivElement>;
 }
@@ -35,17 +33,12 @@ const PLAY_LAND = appleSpring({ T: 0.7, dampingRatio: 0.7 });
 // Siblings still overshoot, but on a shorter clock so they are home inside the
 // same ~700ms as the cover and the title.
 const SIBLING_EXPAND = appleSpring({ T: 0.5, dampingRatio: 0.7 });
-// The close is not the open reversed: the four controls retract first, then the
-// play button dives home and overshoots into the bar's own button.
-const COLLAPSE_SIBLING = appleSpring({ T: 0.22, dampingRatio: 0.8 });
-const COLLAPSE_PLAY = appleSpring({ T: 0.28, dampingRatio: 0.6 });
 
 export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
   children,
   origin,
   originIndex = 2,
   startDelay = 0.19,
-  collapsed = false,
   rowClassName = '',
   rowProps,
 }) => {
@@ -108,38 +101,13 @@ export const TransportMorphRow: React.FC<TransportMorphRowProps> = ({
                   scale: slot.fromScale,
                   opacity: slot.isOrigin ? 1 : 0,
                 }}
-                animate={
-                  collapsed
-                    ? {
-                        x: slot.fromX,
-                        y: slot.fromY,
-                        scale: slot.fromScale,
-                        opacity: slot.isOrigin ? 1 : 0,
-                      }
-                    : { x: 0, y: 0, scale: 1, opacity: 1 }
-                }
-                transition={
-                  collapsed
-                    ? slot.isOrigin
-                      ? {
-                          x: { ...COLLAPSE_PLAY, delay: 0.03 },
-                          y: { ...COLLAPSE_PLAY, delay: 0.03 },
-                          scale: { ...COLLAPSE_PLAY, delay: 0.03 },
-                          opacity: { duration: 0.08, ease: 'easeOut' },
-                        }
-                      : {
-                          x: { ...COLLAPSE_SIBLING },
-                          y: { ...COLLAPSE_SIBLING },
-                          scale: { ...COLLAPSE_SIBLING },
-                          opacity: { duration: 0.1, delay: 0.02, ease: 'easeOut' },
-                        }
-                    : {
-                        x: { ...spring, delay: slot.delay },
-                        y: { ...spring, delay: slot.delay },
-                        scale: { ...spring, delay: slot.delay },
-                        opacity: { duration: 0.08, delay: slot.delay, ease: 'easeOut' },
-                      }
-                }
+                animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+                transition={{
+                  x: { ...spring, delay: slot.delay },
+                  y: { ...spring, delay: slot.delay },
+                  scale: { ...spring, delay: slot.delay },
+                  opacity: { duration: 0.08, delay: slot.delay, ease: 'easeOut' },
+                }}
               >
                 {child}
               </motion.div>

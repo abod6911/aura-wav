@@ -46,3 +46,20 @@ export function takeMorphOrigin(): MorphOrigin | null {
 export function peekMorphOrigin(): MorphOrigin | null {
   return pending;
 }
+
+/**
+ * The mini player catches the closing player from above: the sheet hands over
+ * the exact height it dropped from, so the bar can start there without a frame
+ * of it sitting in the wrong place.
+ */
+let pendingDrop = 0;
+
+export function setPendingMiniDrop(px: number) {
+  pendingDrop = px;
+}
+
+export function takePendingMiniDrop(): number {
+  const value = pendingDrop;
+  pendingDrop = 0;
+  return value;
+}
