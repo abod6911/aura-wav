@@ -20,15 +20,20 @@ export interface MorphOrigin {
 
 let pending: MorphOrigin | null = null;
 
-export function captureMorphOrigin(bar: Element | null, art: Element | null) {
-  if (!bar || !art) return;
+/** Read the bar's landmarks without consuming anything. */
+export function readMorphOrigin(bar: Element | null, art: Element | null): MorphOrigin | null {
+  if (!bar || !art) return null;
   const query = (selector: string) => bar.querySelector(selector)?.getBoundingClientRect() ?? null;
-  pending = {
+  return {
     bar: bar.getBoundingClientRect(),
     art: art.getBoundingClientRect(),
     text: query('[data-morph="text"]'),
     play: query('[data-morph="play"]'),
   };
+}
+
+export function captureMorphOrigin(bar: Element | null, art: Element | null) {
+  pending = readMorphOrigin(bar, art);
 }
 
 export function takeMorphOrigin(): MorphOrigin | null {

@@ -18,12 +18,7 @@ export interface AppleSpringSpec {
   dampingRatio: number;
 }
 
-/** Damping ratio implied by Apple's "bounce" knob. */
-export function bounceToDamping(bounce: number): number {
-  return bounce >= 0 ? 1 - bounce : 1 / (1 + bounce);
-}
-
-export function springPhysics({ T, dampingRatio }: AppleSpringSpec) {
+function springPhysics({ T, dampingRatio }: AppleSpringSpec) {
   const omega = (2 * Math.PI) / T;
   return {
     stiffness: omega * omega,
@@ -40,6 +35,3 @@ export function appleSpring(spec: AppleSpringSpec) {
   };
 }
 
-/** Presets, all compressed onto the player's 300ms open. */
-export const APPLE_SMOOTH: AppleSpringSpec = { T: 0.3, dampingRatio: 1 };
-export const APPLE_BOUNCY: AppleSpringSpec = { T: 0.3, dampingRatio: 0.7 };
