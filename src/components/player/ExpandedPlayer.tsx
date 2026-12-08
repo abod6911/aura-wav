@@ -6,7 +6,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { TimelineSlider } from './TimelineSlider';
 import { useSpringPress } from './useSpringPress';
 import { TransportMorphRow } from './TransportMorphRow';
-import { takeMorphOrigin, peekMorphOrigin, MorphOrigin } from './morphOrigin';
+import { takeMorphOrigin, peekMorphOrigin, readMorphOrigin, MorphOrigin } from './morphOrigin';
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
 import { getTrackLyrics } from '../../services/lyricsService';
@@ -50,6 +50,10 @@ import {
 // bouncy preset and overshoot into place.
 const SURFACE_SPRING = appleSpring({ T: 0.7, dampingRatio: 0.92 });
 const ELEMENT_SPRING = appleSpring({ T: 0.7, dampingRatio: 0.7 });
+// Dismissal is quicker and never overshoots — reversing into a 60px bar, a
+// bounce reads as a miss rather than as life.
+const EXIT_SPRING = appleSpring({ T: 0.5, dampingRatio: 0.92 });
+const CLOSE_MS = 560;
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -740,6 +744,16 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   // True only for the sheet instance that was opened from the mini bar; used to
   // skip the "fade the content in" entrances that would fight the morph.
   const [isMorphMount, setIsMorphMount] = useState(() => Boolean(peekMorphOrigin()));
+  // Set while the sheet shrinks back into the bar; keeps the morph geometry live
+  // until the store finally unmounts the sheet.
+  const [isClosing, setIsClosing] = useState(false);
+  // Guard so a second tap during the reverse cannot restart or double-unmount.
+  const closingRef = useRef(false);
+  // Anything that is travelling can leave its boxes, on the way out as well.
+  const isMorphing = isMorphMount || isClosing;
+  // Untransformed seats, captured before the open morph moved anything, so the
+  // close can aim back at them no matter where the cover currently is.
+  const morphLayoutRef = useRef<{ artW: DOMRect; artI: DOMRect; text: DOMRect | null } | null>(null);
   const morphReveal = useMotionValue(0);
   const sheetClipPath = useTransform(morphReveal, (v) => buildMorphClip(morphOriginRef.current, v));
   // The bar's glass surface dissolves into the stage as the window opens.
@@ -790,6 +804,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     if (art && artInner) {
       const w = art.getBoundingClientRect();
       const i = artInner.getBoundingClientRect();
+      morphLayoutRef.current = { artW: w, artI: i, text: textRef.current?.getBoundingClientRect() ?? null };
       const s = origin.art.width / Math.max(1, i.width);
       artMorphScale.set(s);
       artMorphX.set(origin.art.left - (w.left + s * (i.left - w.left)));
@@ -890,10 +905,53 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const isDownloading = downloadingTrackIds.includes(currentTrack.id);
   const artworkSrc = currentTrack.artworkUrl || currentTrack.coverUrl || './logo.svg';
 
-  const handleClose = () => {
+  /**
+   * Undo the open morph: the window shrinks back into the bar while the cover,
+   * title and play button fly home. Returns false when there is no bar to return
+   * to (deep link, desktop), in which case the caller closes immediately.
+   */
+  const startCloseMorph = (): boolean => {
+    const barEl = typeof document !== 'undefined' ? document.querySelector('[data-testid="mini-player"]') : null;
+    const artEl = barEl?.querySelector('[data-morph="art"]') ?? null;
+    const origin = readMorphOrigin(barEl, artEl);
+    const layout = morphLayoutRef.current;
+    if (!origin || !layout) return false;
+
+    // The bar is live geometry — re-read it so the surface lands on it exactly.
+    morphOriginRef.current = origin;
+    const { artW, artI, text } = layout;
+
+    const s = origin.art.width / Math.max(1, artI.width);
+    animate(artMorphScale, s, EXIT_SPRING);
+    animate(artMorphX, origin.art.left - (artW.left + s * (artI.left - artW.left)), EXIT_SPRING);
+    animate(artMorphY, origin.art.top - (artW.top + s * (artI.top - artW.top)), EXIT_SPRING);
+
+    if (origin.text && text) {
+      animate(textMorphScale, origin.text.height / Math.max(1, text.height), EXIT_SPRING);
+      animate(textMorphX, isRTL ? origin.text.right - text.right : origin.text.left - text.left, EXIT_SPRING);
+      animate(textMorphY, origin.text.top - text.top, EXIT_SPRING);
+    }
+
+    animate(morphReveal, 0, SURFACE_SPRING);
+    return true;
+  };
+
+  const handleClose = (options?: { immediate?: boolean }) => {
+    if (closingRef.current) return;
     triggerHaptic('light');
-    setMobilePlayerOpen(false);
-    onClose?.();
+    if (isDesktop || options?.immediate || !startCloseMorph()) {
+      setMobilePlayerOpen(false);
+      onClose?.();
+      return;
+    }
+    // Keep the sheet mounted while it shrinks back into the bar; the store close
+    // lands the two together so the bar takes over on the exact final frame.
+    closingRef.current = true;
+    setIsClosing(true);
+    window.setTimeout(() => {
+      setMobilePlayerOpen(false);
+      onClose?.();
+    }, CLOSE_MS);
   };
 
   const accentColor = theme.accentHex;
@@ -928,7 +986,13 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       data-testid="expanded-player-sheet"
       initial={isDesktop ? { opacity: 0, y: 28, scale: 0.975 } : false}
       animate={isDesktop ? { opacity: 1, y: 0, scale: 1 } : undefined}
-      exit={isDesktop ? { opacity: 0, y: 36, scale: 0.97 } : { y: '100%', scale: 0.94, opacity: 0.85 }}
+      exit={
+        isDesktop
+          ? { opacity: 0, y: 36, scale: 0.97 }
+          : isClosing
+          ? { opacity: 0, transition: { duration: 0 } }
+          : { y: '100%', scale: 0.94, opacity: 0.85 }
+      }
       transition={
         isDesktop
           ? { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
@@ -943,6 +1007,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               touchAction: 'none',
               clipPath: sheetClipPath,
               willChange: 'clip-path',
+              pointerEvents: isClosing ? 'none' : undefined,
             }
       }
       className="fixed inset-0 z-50 w-full h-full min-h-full overflow-hidden select-none overscroll-contain touch-none"
@@ -975,7 +1040,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         onDragEnd={(_, info) => {
           if (!isDesktop && (info.offset.y > 95 || info.velocity.y > 300)) {
             setIsDismissing(true);
-            handleClose();
+            // Already halfway to the bar under the finger — finish that, don't morph.
+            handleClose({ immediate: true });
           }
         }}
         style={{
@@ -1028,7 +1094,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               <button
                 type="button"
                 data-testid="minimize-player-btn"
-                onClick={handleClose}
+                onClick={() => handleClose()}
                 className="satin-metal-button h-9 px-3.5 rounded-full text-zinc-100 flex items-center gap-2 text-xs font-semibold cursor-pointer shrink-0"
                 aria-label="Minimize player"
               >
@@ -1478,7 +1544,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             className="w-full flex flex-col items-center shrink-0 cursor-grab active:cursor-grabbing"
           >
             <div
-              onClick={handleClose}
+              onClick={() => handleClose()}
               className="w-10 h-1 rounded-full bg-white/30 hover:bg-white/45 mx-auto mb-1.5 cursor-pointer transition-colors"
             />
 
@@ -1489,7 +1555,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 onPointerDown={(e) => e.stopPropagation()}
                 whileTap={{ scale: 0.88 }}
                 transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                onClick={handleClose}
+                onClick={() => handleClose()}
                 className="ios-liquid-btn w-10 h-10 min-w-[40px] min-h-[40px] rounded-full text-white/95 flex items-center justify-center cursor-pointer"
                 aria-label="Collapse player"
               >
@@ -1551,14 +1617,14 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             style={{ touchAction: 'pan-y', overscrollBehavior: 'contain' }}
             // The cover starts down at the bar and flies up past this box, so the
             // clip is dropped for the one second of the morph.
-            className={`flex-1 w-full min-h-0 overscroll-contain ${isMorphMount ? '' : 'overflow-hidden'}`}
+            className={`flex-1 w-full min-h-0 overscroll-contain ${isMorphing ? '' : 'overflow-hidden'}`}
           >
             {/* Single-screen stage: artwork + controls always fit, never scroll */}
             <div className="h-full flex flex-col justify-between gap-2">
               {/* Mobile Center Stage */}
               <div
                 className={`flex-1 min-h-[136px] flex items-center justify-center py-1 ${
-                  isMorphMount ? '' : 'overflow-hidden'
+                  isMorphing ? '' : 'overflow-hidden'
                 }`}
               >
                 <AnimatePresence mode="wait" initial={false}>
@@ -1819,6 +1885,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               <TransportMorphRow
                 originIndex={2}
                 origin={morphOriginRef.current?.play ?? null}
+                collapsed={isClosing}
                 rowClassName="flex items-center justify-between w-full px-0.5 pt-1 select-none shrink-0"
                 rowProps={{
                   onPointerDown: (e) => e.stopPropagation(),
