@@ -178,7 +178,21 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
   const dragX = useMotionValue(0);
   const dragY = useMotionValue(0);
   const dragScale = useTransform(dragY, [-44, 0], [1.03, 1]);
+  // The bar takes the closing player on the chin: a quick squash as the sheet
+  // disappears, then it bounces back to rest.
+  const catchPop = useMotionValue(1);
+  const barScale = useTransform([dragScale, catchPop], ([drag, pop]) => (drag as number) * (pop as number));
+  const isPlayerOpen = usePlayerStore((state) => state.isMobilePlayerOpen);
+  const wasPlayerOpen = useRef(false);
   const theme = useTrackTheme(currentTrack);
+
+  useEffect(() => {
+    if (wasPlayerOpen.current && !isPlayerOpen) {
+      catchPop.set(0.93);
+      animate(catchPop, 1, { type: 'spring', stiffness: 460, damping: 15, mass: 0.7 });
+    }
+    wasPlayerOpen.current = isPlayerOpen;
+  }, [isPlayerOpen, catchPop]);
 
   if (!currentTrack) return null;
 
@@ -283,7 +297,7 @@ export const MiniPlayer: React.FC<MiniPlayerProps> = ({ onExpand }) => {
       style={{
         x: dragX,
         y: dragY,
-        scale: dragScale,
+        scale: barScale,
         backgroundImage: `linear-gradient(135deg, ${theme.miniPlayerBg} 0%, rgba(20, 20, 25, 0.96) 100%)`,
         touchAction: 'pan-y',
       }}
