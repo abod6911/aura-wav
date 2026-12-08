@@ -13,6 +13,7 @@ import { getTrackLyrics } from '../../services/lyricsService';
 import { Track } from '../../types';
 import { getOfflineArtworkUrl } from '../../utils/offlineStorage';
 import { useTrackTheme } from '../../utils/colorExtractor';
+import { appleSpring, APPLE_BOUNCY } from '../../utils/appleSpring';
 import { isArabicText } from '../../utils/formatters';
 import { SmartSaveButton } from '../common/SmartSaveButton';
 import { djAudioEngine } from '../../lib/audioEngine';
@@ -43,11 +44,12 @@ import {
   Radio,
 } from 'lucide-react';
 
-// Mini player -> full screen: one second, one spring for the whole move. The
-// bar's own surface grows into the screen while its cover, title block and play
-// button travel to their seats. Nothing is scaled non-uniformly, so no glyph or
-// cover ever stretches on the way.
-const MORPH_SPRING = { type: 'spring', visualDuration: 1, bounce: 0.16 } as const;
+// Mini player -> full screen in 300ms. One spring clock for the whole move: the
+// bar's surface grows into the screen (critically damped, a surface must never
+// overshoot its own frame) while the cover, title and play button ride the
+// bouncy preset and overshoot into place.
+const SURFACE_SPRING = appleSpring({ T: 0.3, dampingRatio: 0.92 });
+const ELEMENT_SPRING = appleSpring(APPLE_BOUNCY);
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -766,7 +768,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
   useEffect(() => {
     if (!isMorphMount) return;
-    const timer = window.setTimeout(() => setIsMorphMount(false), 1100);
+    // The morph is 300ms; give the springs their tail before the boxes clip again.
+    const timer = window.setTimeout(() => setIsMorphMount(false), 600);
     return () => window.clearTimeout(timer);
   }, [isMorphMount]);
 
@@ -791,9 +794,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       artMorphScale.set(s);
       artMorphX.set(origin.art.left - (w.left + s * (i.left - w.left)));
       artMorphY.set(origin.art.top - (w.top + s * (i.top - w.top)));
-      animate(artMorphX, 0, MORPH_SPRING);
-      animate(artMorphY, 0, MORPH_SPRING);
-      animate(artMorphScale, 1, MORPH_SPRING);
+      animate(artMorphX, 0, ELEMENT_SPRING);
+      animate(artMorphY, 0, ELEMENT_SPRING);
+      animate(artMorphScale, 1, ELEMENT_SPRING);
     }
 
     const text = textRef.current;
@@ -803,12 +806,12 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       textMorphX.set(isRTL ? origin.text.right - r.right : origin.text.left - r.left);
       textMorphY.set(origin.text.top - r.top);
       textMorphScale.set(origin.text.height / Math.max(1, r.height));
-      animate(textMorphX, 0, MORPH_SPRING);
-      animate(textMorphY, 0, MORPH_SPRING);
-      animate(textMorphScale, 1, MORPH_SPRING);
+      animate(textMorphX, 0, ELEMENT_SPRING);
+      animate(textMorphY, 0, ELEMENT_SPRING);
+      animate(textMorphScale, 1, ELEMENT_SPRING);
     }
 
-    animate(morphReveal, 1, MORPH_SPRING);
+    animate(morphReveal, 1, SURFACE_SPRING);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
