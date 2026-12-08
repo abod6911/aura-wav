@@ -7,33 +7,58 @@
  * `bar`, the cover out of `art`, the title block out of `text` and the play
  * button out of `play`.
  */
+export interface MorphRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
 export interface MorphOrigin {
   /** Whole mini-player bar — the surface the sheet grows out of. */
-  bar: DOMRect;
+  bar: MorphRect;
   /** The mini-player thumbnail — the cover grows out of it. */
-  art: DOMRect;
+  art: MorphRect;
   /** Title + artist block. */
-  text: DOMRect | null;
+  text: MorphRect | null;
   /** Play / pause button. */
-  play: DOMRect | null;
+  play: MorphRect | null;
 }
+
+const shift = (r: DOMRect, offsetY: number): MorphRect => ({
+  left: r.left,
+  top: r.top - offsetY,
+  right: r.right,
+  bottom: r.bottom - offsetY,
+  width: r.width,
+  height: r.height,
+});
 
 let pending: MorphOrigin | null = null;
 
-/** Read the bar's landmarks without consuming anything. */
-export function readMorphOrigin(bar: Element | null, art: Element | null): MorphOrigin | null {
+/**
+ * Read the bar's landmarks without consuming anything. `offsetY` is the bar's
+ * current transform, so a bar that is still falling can still report the rect it
+ * will come to rest at — the sheet has to grow out of that one.
+ */
+export function readMorphOrigin(bar: Element | null, art: Element | null, offsetY = 0): MorphOrigin | null {
   if (!bar || !art) return null;
-  const query = (selector: string) => bar.querySelector(selector)?.getBoundingClientRect() ?? null;
+  const query = (selector: string) => {
+    const el = bar.querySelector(selector);
+    return el ? shift(el.getBoundingClientRect(), offsetY) : null;
+  };
   return {
-    bar: bar.getBoundingClientRect(),
-    art: art.getBoundingClientRect(),
+    bar: shift(bar.getBoundingClientRect(), offsetY),
+    art: shift(art.getBoundingClientRect(), offsetY),
     text: query('[data-morph="text"]'),
     play: query('[data-morph="play"]'),
   };
 }
 
-export function captureMorphOrigin(bar: Element | null, art: Element | null) {
-  pending = readMorphOrigin(bar, art);
+export function captureMorphOrigin(bar: Element | null, art: Element | null, offsetY = 0) {
+  pending = readMorphOrigin(bar, art, offsetY);
 }
 
 export function takeMorphOrigin(): MorphOrigin | null {
@@ -55,6 +80,8 @@ export function peekMorphOrigin(): MorphOrigin | null {
  */
 export interface MiniCatch {
   drop: number;
+  /** How hard the sheet was flicked, in px/s — the bar inherits it. */
+  dropVelocity?: number;
   art: { left: number; top: number; width: number; height: number };
   text: { left: number; top: number; width: number; height: number };
 }
