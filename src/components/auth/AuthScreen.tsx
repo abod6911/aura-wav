@@ -139,17 +139,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
       key="auth-screen-root"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0, scale: 1.03 }}
-      transition={{ duration: 0.36, ease: APPLE_EASE_SHEET }}
-      className="fixed inset-0 z-[120] w-full h-[100dvh] bg-[#09090B] text-white flex flex-col justify-between overflow-y-auto px-6 pt-[calc(env(safe-area-inset-top,0px)+32px)] pb-[calc(env(safe-area-inset-bottom,0px)+28px)] select-none"
+      exit={{ opacity: 0, transition: { duration: 0.3, ease: APPLE_EASE_SHEET } }}
+      transition={{ duration: 0.32, ease: APPLE_EASE_SHEET }}
+      className="fixed inset-0 z-[140] w-full h-[100dvh] bg-[#09090B] text-white flex flex-col overflow-y-auto overscroll-contain px-6 pt-[calc(env(safe-area-inset-top,0px)+28px)] pb-[calc(env(safe-area-inset-bottom,0px)+24px)] select-none"
       dir={dir}
     >
-      {/* Top Minimal Brand Identity — Authentic Native Craftsmanship */}
+      {/* Top Minimal Brand Identity — enters after the boot splash has faded (no logo-on-logo overlap) */}
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
+        initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, ease: APPLE_EASE_SHEET }}
-        className="pt-4 sm:pt-8 flex flex-col items-center text-center"
+        transition={{ duration: 0.5, delay: 0.22, ease: APPLE_EASE_SHEET }}
+        className="shrink-0 pt-4 sm:pt-10 flex flex-col items-center text-center"
       >
         <BrandLogo size={56} className="mb-3.5 shadow-[0_12px_28px_rgba(0,0,0,0.6)]" />
 
@@ -168,7 +168,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
       </motion.div>
 
       {/* Center Content with Silky GPU Slide/Fade Transitions */}
-      <div className="w-full max-w-[360px] mx-auto my-auto py-6">
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.55, delay: 0.32, ease: APPLE_EASE_SHEET }}
+        className="w-full max-w-[360px] mx-auto my-auto py-8 shrink-0"
+      >
         <AnimatePresence mode="wait" initial={false}>
           {activePanelKey === 'saved' ? (
             <motion.div
@@ -375,10 +380,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+      </motion.div>
 
       {/* Bottom Guest Option */}
-      <div className="pb-2 flex flex-col items-center text-center">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.42, ease: APPLE_EASE_SHEET }}
+        className="shrink-0 pb-1 flex flex-col items-center text-center"
+      >
         <motion.button
           type="button"
           whileTap={{ scale: 0.97 }}
@@ -387,7 +397,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
         >
           {isRTL ? 'المتابعة كضيف' : 'Continue as Guest'}
         </motion.button>
-      </div>
+      </motion.div>
     </motion.div>
   );
 };

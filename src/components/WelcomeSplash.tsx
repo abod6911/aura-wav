@@ -1,17 +1,19 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BrandLogo } from './common/BrandLogo';
+import { APPLE_EASE_SHEET } from '../utils/motion';
 
 interface WelcomeSplashProps {
   onComplete?: () => void;
+  /** Explicitly replay the brand splash (e.g. from settings). Cold launch is handled by the static boot splash. */
   forceShow?: boolean;
   suppress?: boolean;
 }
 
-// Module-level guard guarantees the launch splash plays at most ONCE per cold app boot
-// and NEVER overlaps or replays when App.tsx re-renders or user switches back into the app.
-let hasColdLaunchSplashPlayed = false;
-
+/**
+ * On-demand brand splash. The cold-launch splash is now the static #app-splash in index.html
+ * (see utils/bootSplash.ts), so this never double-plays or stacks on top of the auth screen.
+ */
 export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
   onComplete,
   forceShow = false,
@@ -19,77 +21,45 @@ export const WelcomeSplash: React.FC<WelcomeSplashProps> = ({
 }) => {
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
-
-  const [visible, setVisible] = useState<boolean>(() => {
-    if (forceShow) return true;
-    if (suppress || hasColdLaunchSplashPlayed) return false;
-    try {
-      if (sessionStorage.getItem('aura_launch_played') === 'true') {
-        hasColdLaunchSplashPlayed = true;
-        return false;
-      }
-    } catch {}
-    return true;
-  });
-
-  const handleDismiss = useCallback(() => {
-    hasColdLaunchSplashPlayed = true;
-    try {
-      localStorage.setItem('aura_welcome_seen', 'true');
-      sessionStorage.setItem('aura_welcome_seen', 'true');
-      sessionStorage.setItem('aura_launch_played', 'true');
-    } catch {}
-    setVisible(false);
-    onCompleteRef.current?.();
-  }, []);
+  const visible = forceShow && !suppress;
 
   useEffect(() => {
-    if (forceShow) {
-      setVisible(true);
-      return;
-    }
-    if (suppress) {
-      hasColdLaunchSplashPlayed = true;
-      setVisible(false);
-    }
-  }, [forceShow, suppress]);
-
-  // Brief, crisp native reveal (520ms) — never collides with AuthScreen or main UI
-  useEffect(() => {
-    if (!visible || forceShow) return;
-    const timer = window.setTimeout(() => {
-      handleDismiss();
-    }, 520);
+    if (!visible) return;
+    const timer = window.setTimeout(() => onCompleteRef.current?.(), 1300);
     return () => window.clearTimeout(timer);
-  }, [visible, forceShow, handleDismiss]);
+  }, [visible]);
 
   return (
     <AnimatePresence>
-      {visible && !suppress && (
+      {visible && (
         <motion.div
-          key="cold-launch-splash"
+          key="brand-splash"
           data-testid="welcome-splash"
-          onClick={handleDismiss}
-          initial={{ opacity: 1 }}
+          onClick={() => onCompleteRef.current?.()}
+          initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-          className="fixed inset-0 z-[100] w-full h-full min-h-[100dvh] flex flex-col items-center justify-center bg-[#09090B] select-none overflow-hidden cursor-pointer pointer-events-auto"
+          transition={{ duration: 0.42, ease: APPLE_EASE_SHEET }}
+          className="fixed inset-0 z-[160] flex items-center justify-center bg-[#09090B] select-none cursor-pointer"
         >
           <motion.div
-            initial={{ opacity: 0.85, scale: 0.96 }}
+            initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 1.03 }}
-            transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
-            className="flex flex-col items-center gap-4"
+            exit={{ opacity: 0, scale: 1.12 }}
+            transition={{ duration: 0.5, ease: APPLE_EASE_SHEET }}
+            className="relative"
           >
-            <BrandLogo size={76} className="shadow-[0_16px_40px_rgba(0,0,0,0.75)]" />
-            <span
+            <BrandLogo size={80} className="shadow-[0_18px_48px_rgba(0,0,0,0.7)]" />
+            <motion.span
               dir="ltr"
-              className="text-[16px] font-bold tracking-[0.2em] text-white/90"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={{ duration: 0.5, delay: 0.12, ease: APPLE_EASE_SHEET }}
+              className="absolute top-full mt-[22px] left-1/2 w-[220px] -ml-[110px] text-center whitespace-nowrap text-[15px] font-bold tracking-[0.24em] text-white/90"
             >
               AURA<span className="text-[#1DB954]">.</span>WAV
-            </span>
+            </motion.span>
           </motion.div>
         </motion.div>
       )}

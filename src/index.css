@@ -660,6 +660,58 @@ input[type=range]::-webkit-slider-thumb:hover {
   will-change: transform, opacity;
 }
 
+/* ── App Shell Entrance Choreography (driven by data-entrance on the App root) ──
+   pending : shell hidden while the boot splash / auth screen / welcome veil covers it
+             (prevents the app "leaking" through cross-fades = no overlapping layers)
+   enter   : staggered rise-in. Uses the individual `translate` property + `backwards` fill so it
+             composes with Framer Motion transforms and leaves NO transform behind afterwards
+             (fixed children like the dock & mini-player keep their exact positions). */
+.aura-shell[data-entrance="pending"] > :is(aside, main, footer, nav, [data-shell]) {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.aura-shell[data-entrance="enter"] > [data-shell="header"] {
+  animation: auraShellRiseSm 520ms cubic-bezier(0.22, 1, 0.36, 1) 40ms backwards;
+}
+.aura-shell[data-entrance="enter"] > main {
+  animation: auraShellRise 640ms cubic-bezier(0.22, 1, 0.36, 1) 90ms backwards;
+}
+.aura-shell[data-entrance="enter"] > aside {
+  animation: auraShellFade 560ms cubic-bezier(0.22, 1, 0.36, 1) 20ms backwards;
+}
+.aura-shell[data-entrance="enter"] > :is(footer, nav, [data-shell="mini"]) {
+  animation: auraShellDock 620ms cubic-bezier(0.22, 1, 0.36, 1) 170ms backwards;
+}
+.aura-shell[data-entrance="enter"] > [data-shell="mini"] {
+  animation-delay: 230ms;
+}
+
+@keyframes auraShellFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes auraShellRiseSm {
+  from { opacity: 0; translate: 0 -8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes auraShellRise {
+  from { opacity: 0; translate: 0 18px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes auraShellDock {
+  from { opacity: 0; translate: 0 26px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-shell[data-entrance="enter"] > :is(aside, main, footer, nav, [data-shell]) {
+    animation-name: auraShellFade !important;
+    animation-duration: 220ms !important;
+    animation-delay: 0ms !important;
+  }
+}
+
 /* Instant Spring-Overshoot Physical Tactile Response for All Interactive Buttons */
 button:not(:disabled), [role="button"]:not([aria-disabled="true"]), .interactive-press {
   transition: transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),

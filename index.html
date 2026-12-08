@@ -30,7 +30,7 @@
         if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
           return;
         }
-        var APP_VERSION = 'v45.0-playback-heal';
+        var APP_VERSION = 'v46.0-smooth-entrance';
         var stored = localStorage.getItem('aura_sw_ver');
         if (stored !== APP_VERSION) {
           var tasks = [];
@@ -105,6 +105,109 @@
           overflow: hidden;
         }
       }
+      /* ── Boot Splash (static, zero-JS paint) ── */
+      #app-splash {
+        --boot-mark: clamp(72px, 20vw, 88px);
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #09090B;
+        color: #fff;
+        font-family: 'Readex Pro', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+        opacity: 1;
+        transition: opacity 520ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 520ms;
+        will-change: opacity;
+      }
+      #app-splash .boot-mark {
+        position: relative;
+        width: var(--boot-mark);
+        height: var(--boot-mark);
+        border-radius: 26%;
+        background: linear-gradient(145deg, #1B1B22 0%, #101014 55%, #070709 100%);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 48px rgba(0, 0, 0, 0.7);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 560ms cubic-bezier(0.32, 0.72, 0, 1), opacity 360ms ease;
+        will-change: transform, opacity;
+      }
+      #app-splash .boot-mark svg { width: 64%; height: 64%; overflow: visible; }
+      #app-splash .boot-bar {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: auraBootBar 1.15s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      #app-splash .boot-bar:nth-child(1) { animation-delay: 0ms; }
+      #app-splash .boot-bar:nth-child(2) { animation-delay: 110ms; }
+      #app-splash .boot-bar:nth-child(3) { animation-delay: 220ms; }
+      #app-splash .boot-bar:nth-child(4) { animation-delay: 330ms; }
+      #app-splash .boot-bar:nth-child(5) { animation-delay: 440ms; }
+      #app-splash .boot-word {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(50% + var(--boot-mark) / 2 + 22px);
+        text-align: center;
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: 0.24em;
+        color: rgba(255, 255, 255, 0.88);
+        animation: auraBootWord 620ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+        transition: opacity 280ms ease, transform 420ms cubic-bezier(0.32, 0.72, 0, 1);
+      }
+      #app-splash .boot-word span { color: #1DB954; }
+      #app-splash .boot-progress {
+        position: absolute;
+        left: 50%;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 64px);
+        width: 112px;
+        height: 2px;
+        margin-left: -56px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.08);
+        opacity: 0;
+        animation: auraBootFadeIn 420ms ease 1100ms forwards;
+      }
+      #app-splash .boot-progress::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 42%;
+        border-radius: 2px;
+        background: linear-gradient(90deg, transparent, #1DB954, transparent);
+        animation: auraBootSweep 1.25s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+      }
+      #app-splash.is-leaving { opacity: 0; visibility: hidden; pointer-events: none; }
+      #app-splash.is-leaving .boot-mark { transform: scale(1.14); opacity: 0; }
+      #app-splash.is-leaving .boot-word { opacity: 0; transform: translateY(8px); }
+      #app-splash.is-leaving .boot-progress { opacity: 0 !important; transition: opacity 160ms ease; }
+      @keyframes auraBootBar {
+        0%, 100% { transform: scaleY(1); }
+        50% { transform: scaleY(0.55); }
+      }
+      @keyframes auraBootWord {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @keyframes auraBootFadeIn { to { opacity: 1; } }
+      @keyframes auraBootSweep {
+        from { transform: translateX(-110%); }
+        to { transform: translateX(260%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #app-splash, #app-splash * { animation: none !important; }
+        #app-splash .boot-word { opacity: 1; }
+        #app-splash, #app-splash .boot-mark, #app-splash .boot-word { transition-duration: 160ms !important; }
+        #app-splash.is-leaving .boot-mark { transform: none; }
+      }
       #full-bleed-backdrop {
         position: fixed;
         inset: 0;
@@ -118,20 +221,36 @@
   </head>
   <body class="bg-[#09090B] text-[#f4f4f7] antialiased selection:bg-[#FA2D48]/30 selection:text-white overflow-x-clip md:overflow-hidden font-sans">
     <div id="full-bleed-backdrop" aria-hidden="true"></div>
-    <div id="root">
-      <div id="app-splash" style="position: fixed; inset: 0; z-index: 9999; width: 100%; height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000000; color: #ffffff; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Readex Pro', sans-serif;">
-        <div style="width: 82px; height: 82px; border-radius: 22px; background: #111114; border: 1px solid rgba(255,255,255,0.14); box-shadow: inset 0 1px 0.5px rgba(255,255,255,0.28), 0 20px 50px rgba(0,0,0,0.9); display: flex; align-items: center; justify-content: center;">
-          <svg width="44" height="44" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <rect x="6" y="17" width="4" height="10" rx="2" fill="rgba(255,255,255,0.45)" />
-            <rect x="13" y="11" width="4" height="22" rx="2" fill="rgba(255,255,255,0.78)" />
-            <rect x="20" y="6" width="4" height="32" rx="2" fill="#FFFFFF" />
-            <rect x="27" y="12" width="4" height="20" rx="2" fill="#1DB954" />
-            <rect x="34" y="18" width="4" height="8" rx="2" fill="rgba(29,185,84,0.65)" />
-          </svg>
-        </div>
-        <div dir="ltr" style="margin-top: 20px; font-weight: 600; font-size: 17px; letter-spacing: 0.22em; color: rgba(255,255,255,0.9);">AURA<span style="color: #1DB954;">.</span>WAV</div>
+    <!--
+      Boot splash lives OUTSIDE #root so React never rips it out mid-frame.
+      The app renders invisibly underneath, then src/utils/bootSplash.ts cross-fades it away.
+      The logo is pinned to the exact screen centre so it lines up with the native Android/iOS launch icon.
+    -->
+    <div id="app-splash" role="presentation" aria-hidden="true">
+      <div class="boot-mark">
+        <svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect class="boot-bar" x="6" y="17" width="4" height="10" rx="2" fill="rgba(255,255,255,0.45)" />
+          <rect class="boot-bar" x="13" y="11" width="4" height="22" rx="2" fill="rgba(255,255,255,0.8)" />
+          <rect class="boot-bar" x="20" y="6" width="4" height="32" rx="2" fill="#FFFFFF" />
+          <rect class="boot-bar" x="27" y="12" width="4" height="20" rx="2" fill="#1DB954" />
+          <rect class="boot-bar" x="34" y="18" width="4" height="8" rx="2" fill="rgba(29,185,84,0.72)" />
+        </svg>
       </div>
+      <div class="boot-word" dir="ltr">AURA<span>.</span>WAV</div>
+      <div class="boot-progress"></div>
     </div>
+    <script>
+      // Boot clock for the minimum-splash timer + hard safety net (never leave the user stuck on the splash).
+      window.__auraBootT0 = (window.performance && performance.now) ? performance.now() : 0;
+      setTimeout(function () {
+        var s = document.getElementById('app-splash');
+        if (s && !s.classList.contains('is-leaving')) {
+          s.classList.add('is-leaving');
+          setTimeout(function () { if (s.parentNode) s.parentNode.removeChild(s); }, 700);
+        }
+      }, 9000);
+    </script>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

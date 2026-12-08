@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useRef, lazy, Suspense } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, useCallback, lazy, Suspense } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { usePlayerStore } from './store/usePlayerStore';
 import { AtmosphereBackground } from './components/AtmosphereBackground';
@@ -56,6 +56,13 @@ import { extractThemeFromArtwork, getExtractedThemeSync, ExtractedTheme } from '
 import { djAudioEngine } from './lib/audioEngine';
 import { isCapacitorNative } from './core/audio/deviceAudioPolicy';
 import { APPLE_EASE_SHEET } from './utils/motion';
+import { BOOT_SPLASH_MIN_MS, dismissBootSplash, getBootElapsedMs } from './utils/bootSplash';
+
+/** Max time we keep the boot splash waiting on the library before revealing the app anyway. */
+const LIBRARY_WAIT_CAP_MS = 2600;
+/** Total length of the staggered shell reveal (longest animation + its delay, see index.css). */
+const SHELL_REVEAL_MS = 900;
+type ShellEntrance = 'pending' | 'enter' | 'done';
 
 /**
  * Keeps a lazy-loaded modal mounted after its first open so its internal
@@ -72,6 +79,8 @@ function useMountedOnce(active: boolean): boolean {
 
 /**
  * Apple-grade cinematic entrance veil shown briefly right after logging into an account.
+ * Sequenced (never cross-faded) with the auth screen: the veil darkens first, THEN the greeting
+ * appears, and on exit the veil fades while the app shell rises in underneath.
  * Pure GPU transform/opacity — zero layout thrash, tap anywhere to skip.
  */
 const AccountEntranceOverlay: React.FC<{
@@ -81,7 +90,7 @@ const AccountEntranceOverlay: React.FC<{
 }> = ({ user, isRTL, onDone }) => {
   useEffect(() => {
     if (!user) return;
-    const timer = window.setTimeout(onDone, 1100);
+    const timer = window.setTimeout(onDone, 1550);
     return () => window.clearTimeout(timer);
   }, [user, onDone]);
 
@@ -92,17 +101,15 @@ const AccountEntranceOverlay: React.FC<{
           key="account-cinema-entrance"
           onClick={onDone}
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.04 }}
-          transition={{ duration: 0.42, ease: APPLE_EASE_SHEET }}
-          className="fixed inset-0 z-[125] bg-[#09090B] flex flex-col items-center justify-center px-6 select-none cursor-pointer will-change-transform"
+          animate={{ opacity: 1, transition: { duration: 0.28, ease: APPLE_EASE_SHEET } }}
+          exit={{ opacity: 0, transition: { duration: 0.5, delay: 0.08, ease: APPLE_EASE_SHEET } }}
+          className="fixed inset-0 z-[150] bg-[#09090B] flex flex-col items-center justify-center px-6 select-none cursor-pointer"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.86, y: 14 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 1.06, y: -12 }}
-            transition={{ duration: 0.48, ease: APPLE_EASE_SHEET }}
-            className="flex flex-col items-center text-center gap-4"
+            initial={{ opacity: 0, scale: 0.9, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: { duration: 0.55, delay: 0.26, ease: APPLE_EASE_SHEET } }}
+            exit={{ opacity: 0, scale: 1.06, y: -10, transition: { duration: 0.32, ease: APPLE_EASE_SHEET } }}
+            className="flex flex-col items-center text-center gap-4 will-change-transform"
           >
             {/* Avatar / Brand Emblem */}
             <div className="relative">
@@ -117,8 +124,8 @@ const AccountEntranceOverlay: React.FC<{
               </div>
               <motion.div
                 initial={{ scale: 0.85, opacity: 0.5 }}
-                animate={{ scale: 1.25, opacity: 0 }}
-                transition={{ duration: 0.95, ease: 'easeOut' }}
+                animate={{ scale: 1.3, opacity: 0 }}
+                transition={{ duration: 1.1, delay: 0.35, ease: 'easeOut' }}
                 className="absolute inset-0 rounded-full border border-[#1DB954]/60 pointer-events-none"
               />
             </div>
@@ -128,7 +135,7 @@ const AccountEntranceOverlay: React.FC<{
               <motion.p
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1, duration: 0.36, ease: APPLE_EASE_SHEET }}
+                transition={{ delay: 0.38, duration: 0.4, ease: APPLE_EASE_SHEET }}
                 className="text-xs font-semibold tracking-wider text-[#1DB954] uppercase"
               >
                 {isRTL ? 'أهلاً بك' : 'Welcome back'}
@@ -136,7 +143,7 @@ const AccountEntranceOverlay: React.FC<{
               <motion.h2
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.16, duration: 0.4, ease: APPLE_EASE_SHEET }}
+                transition={{ delay: 0.44, duration: 0.44, ease: APPLE_EASE_SHEET }}
                 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight"
               >
                 {user.name}
@@ -147,7 +154,7 @@ const AccountEntranceOverlay: React.FC<{
             <motion.div
               initial={{ opacity: 0, scaleX: 0.7 }}
               animate={{ opacity: 1, scaleX: 1 }}
-              transition={{ delay: 0.22, duration: 0.35, ease: APPLE_EASE_SHEET }}
+              transition={{ delay: 0.5, duration: 0.35, ease: APPLE_EASE_SHEET }}
               className="flex items-end gap-1.5 h-5 pt-1"
             >
               {[10, 18, 22, 14, 9].map((h, i) => (
@@ -155,7 +162,7 @@ const AccountEntranceOverlay: React.FC<{
                   key={i}
                   initial={{ scaleY: 0.35 }}
                   animate={{ scaleY: [0.35, 1, 0.55] }}
-                  transition={{ duration: 0.8, delay: i * 0.06, ease: 'easeInOut' }}
+                  transition={{ duration: 0.8, delay: 0.5 + i * 0.06, ease: 'easeInOut' }}
                   style={{ height: `${h}px`, transformOrigin: 'bottom' }}
                   className={`w-[3px] rounded-full ${i === 2 ? 'bg-[#1DB954]' : 'bg-white/75'}`}
                 />
@@ -328,6 +335,78 @@ export function App() {
   const [isDragging, setIsDragging] = useState(false);
   const [loginEntranceUser, setLoginEntranceUser] = useState<{ name: string; avatarUrl?: string } | null>(null);
   const importTracks = usePlayerStore((state) => state.importTracks);
+
+  // ── Entrance choreography ──
+  // 1) static boot splash (index.html) covers everything while the app renders underneath
+  // 2) once auth + library are ready, splash cross-fades out
+  // 3) either the auth screen appears, or the app shell rises in with a staggered reveal
+  const needsAuth = !isAuthLoading && (!currentUser || isAuthScreenOpen);
+  const [bootSplashDone, setBootSplashDone] = useState(false);
+  const [libraryWaitExpired, setLibraryWaitExpired] = useState(false);
+  const [shellEntrance, setShellEntrance] = useState<ShellEntrance>('pending');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLibraryWaitExpired(true), LIBRARY_WAIT_CAP_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const isBootReady = !isAuthLoading && (needsAuth || !isLoadingLibrary || libraryWaitExpired);
+
+  useEffect(() => {
+    if (!isBootReady || bootSplashDone) return;
+    let raf1 = 0;
+    let raf2 = 0;
+    const wait = Math.max(0, BOOT_SPLASH_MIN_MS - getBootElapsedMs());
+    const timer = window.setTimeout(() => {
+      // Two frames guarantee the real UI has been painted under the splash before it fades.
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          dismissBootSplash();
+          setBootSplashDone(true);
+        });
+      });
+    }, wait);
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [isBootReady, bootSplashDone]);
+
+  // Reveal the shell once nothing is covering it (no splash, no auth screen, no welcome veil).
+  useEffect(() => {
+    if (shellEntrance !== 'pending') return;
+    if (bootSplashDone && !needsAuth && !loginEntranceUser) setShellEntrance('enter');
+  }, [shellEntrance, bootSplashDone, needsAuth, loginEntranceUser]);
+
+  useEffect(() => {
+    if (shellEntrance !== 'enter') return;
+    const timer = window.setTimeout(() => setShellEntrance('done'), SHELL_REVEAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [shellEntrance]);
+
+  // Hard safety net: the shell can never stay hidden.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      dismissBootSplash();
+      setBootSplashDone(true);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const handleEntranceDone = useCallback(() => {
+    setLoginEntranceUser(null);
+    // Re-play the shell reveal after (re)login so the app rises in as the welcome veil fades.
+    setShellEntrance('enter');
+  }, []);
+
+  // Hide the shell again whenever the auth screen takes over (e.g. sign-out / switch account).
+  useEffect(() => {
+    if (needsAuth && bootSplashDone) {
+      const timer = window.setTimeout(() => setShellEntrance('pending'), 320);
+      return () => window.clearTimeout(timer);
+    }
+  }, [needsAuth, bootSplashDone]);
 
   // Preserve mounted lazy modals after first open so X/Escape exit animations NEVER snap-unmount
   const lyricsMounted = useMountedOnce(isLyricsOpen);
@@ -659,10 +738,11 @@ export function App() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
       dir={dir}
+      data-entrance={shellEntrance}
       className={
         isMobile
-          ? 'relative w-full min-h-[100dvh] flex flex-col bg-[#09090B] text-white overflow-x-clip select-none'
-          : 'relative w-full h-full flex flex-row bg-[#09090B] text-[#f4f4f7] overflow-hidden font-sans selection:bg-[#1DB954]/30'
+          ? 'aura-shell relative w-full min-h-[100dvh] flex flex-col bg-[#09090B] text-white overflow-x-clip select-none'
+          : 'aura-shell relative w-full h-full flex flex-row bg-[#09090B] text-[#f4f4f7] overflow-hidden font-sans selection:bg-[#1DB954]/30'
       }
     >
       {/* Drag & Drop Visual Overlay */}
@@ -699,7 +779,7 @@ export function App() {
 
       {/* 3. Header on Mobile (Sticky iOS Large-Title Navigation Header) */}
       {isMobile && (
-        <div className="sticky top-0 z-40 w-full">
+        <div data-shell="header" className="sticky top-0 z-40 w-full">
           <Header onOpenImport={() => setIsImportModalOpen(true)} isScrolled={isHeaderScrolled} />
         </div>
       )}
@@ -707,6 +787,7 @@ export function App() {
       {/* 4. Main View Area (Strictly one active tab in DOM) */}
       <main
         ref={mainScrollRef}
+        data-shell="main"
         onScroll={!isMobile ? handleMainScroll : undefined}
         style={{
           paddingBottom: isMobile
@@ -789,7 +870,7 @@ export function App() {
       <ToastContainer />
       <WelcomeSplash
         forceShow={isWelcomeOpen}
-        suppress={Boolean(loginEntranceUser) || (!isAuthLoading && (!currentUser || isAuthScreenOpen))}
+        suppress={Boolean(loginEntranceUser) || needsAuth}
         onComplete={() => setWelcomeOpen(false)}
       />
 
@@ -824,7 +905,7 @@ export function App() {
 
       {/* 9. Real Authentication & Account Screen */}
       <AnimatePresence>
-        {!isAuthLoading && (!currentUser || isAuthScreenOpen) && (
+        {needsAuth && (
           <AuthScreen
             onSuccess={(user) => {
               setCurrentUser(user);
@@ -845,7 +926,7 @@ export function App() {
       <AccountEntranceOverlay
         user={loginEntranceUser}
         isRTL={isRTL}
-        onDone={() => setLoginEntranceUser(null)}
+        onDone={handleEntranceDone}
       />
     </div>
     </MotionConfig>
