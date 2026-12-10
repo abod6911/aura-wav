@@ -62,6 +62,9 @@ const GESTURE_EXIT_MS = 800;
 // follows is allowed to overshoot.
 const PLAY_POP = appleSpring({ T: 0.7, dampingRatio: 0.3 });
 const PAUSE_SINK = appleSpring({ T: 0.5, dampingRatio: 0.9 });
+/** The disc answers a quarter sooner than the cover does. */
+const DISC_POP = appleSpring({ T: 0.525, dampingRatio: 0.3 });
+const DISC_SINK = appleSpring({ T: 0.375, dampingRatio: 0.9 });
 const PAUSED_SCALE = 0.8;
 // Horizontal cover swipe: one full turn is SWIPE_SPAN px of drag. The card
 // turns over on its own Y axis and its back is the neighbouring album.
@@ -717,6 +720,8 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const repeatMode = usePlayerStore((state) => state.repeatMode);
   const userQueue = usePlayerStore((state) => state.userQueue);
   const queue = usePlayerStore((state) => state.queue);
+  const playbackBackStack = usePlayerStore((state) => state.playbackBackStack);
+  const playbackForwardStack = usePlayerStore((state) => state.playbackForwardStack);
 
   const togglePlayPause = usePlayerStore((state) => state.togglePlayPause);
   const nextTrack = usePlayerStore((state) => state.nextTrack);
@@ -914,16 +919,23 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
   const queueOrder = queue.length > 0 ? queue : [];
   const queueIndex = queueOrder.findIndex((t) => t.id === currentTrack.id);
-  const artworkOf = (track: Track) => track.artworkUrl || track.coverUrl || './logo.svg';
+  const artworkOf = (track: Track | undefined) => (track ? track.artworkUrl || track.coverUrl || './logo.svg' : null);
+  // Mirror the store's own order, or the card turns to an album that never plays:
+  // a skip forward pops the forward stack, then the user queue, then the queue.
+  const forwardTrack = playbackForwardStack[playbackForwardStack.length - 1];
+  const backTrack = [...playbackBackStack].reverse().find((t) => t.id && t.id !== currentTrack.id);
   const queuedNext = userQueue.length > 0 ? userQueue[0] : null;
   const nextCoverSrc =
-    queuedNext ? artworkOf(queuedNext) : queueIndex >= 0 && queueOrder.length > 1
+    artworkOf(forwardTrack) ??
+    artworkOf(queuedNext ?? undefined) ??
+    (queueIndex >= 0 && queueOrder.length > 1
       ? artworkOf(queueOrder[(queueIndex + 1) % queueOrder.length])
-      : null;
+      : null);
   const prevCoverSrc =
-    queueIndex >= 0 && queueOrder.length > 1
+    artworkOf(backTrack) ??
+    (queueIndex >= 0 && queueOrder.length > 1
       ? artworkOf(queueOrder[(queueIndex - 1 + queueOrder.length) % queueOrder.length])
-      : null;
+      : null);
 
   // While the card is turned over the track changes underneath it; the back
   // keeps the cover it was showing until the card lands back on its face.
@@ -933,7 +945,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
   useEffect(() => {
     animate(artPlayScale, isPlaying ? 1 : PAUSED_SCALE, isPlaying ? PLAY_POP : PAUSE_SINK);
-    animate(playDiscScale, isPlaying ? 1 : PAUSED_SCALE, isPlaying ? PLAY_POP : PAUSE_SINK);
+    animate(playDiscScale, isPlaying ? 1 : PAUSED_SCALE, isPlaying ? DISC_POP : DISC_SINK);
   }, [isPlaying, artPlayScale, playDiscScale]);
 
   useEffect(
@@ -1494,7 +1506,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 {/* Master Play / Pause Porcelain Disc (0ms Instant Swap — Never Disappears!) */}
                 <motion.div
                   animate={{ scale: isPlaying ? 1 : PAUSED_SCALE }}
-                  transition={isPlaying ? PLAY_POP : PAUSE_SINK}
+                  transition={isPlaying ? DISC_POP : DISC_SINK}
                   className="shrink-0"
                 >
                 <motion.button
