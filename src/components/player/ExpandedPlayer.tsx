@@ -75,6 +75,10 @@ const SWIPE_TO_REST = appleSpring({ T: 0.5, dampingRatio: 0.62 });
 const SWIPE_COMMIT_MS = 250;
 /** When the card has landed on its new face, the angle resets from 180 to 0. */
 const SWIPE_SETTLE_MS = 760;
+/** A button press turns the card from rest: shorter, so the tap stays immediate. */
+const CLICK_TURN = appleSpring({ T: 0.46, dampingRatio: 0.52 });
+const CLICK_COMMIT_MS = 270;
+const CLICK_SETTLE_MS = 700;
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -966,35 +970,32 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     setFlipping(false);
   };
 
-  const handleCoverDragEnd = (info: { offset: { x: number }; velocity: { x: number } }) => {
+  /**
+   * Turn the card over and change the track underneath it. The drag hands over
+   * its own velocity; a button press starts the turn from rest on a shorter
+   * spring so the tap still feels immediate.
+   */
+  const startTurn = (
+    dir: 'next' | 'prev',
+    velocity: number,
+    spring: ReturnType<typeof appleSpring>,
+    commitMs: number,
+    settleMs: number
+  ) => {
     if (flipTimer.current !== null) {
       window.clearTimeout(flipTimer.current);
       flipTimer.current = null;
     }
-    const toNext = !skipSuppressedRef.current && (info.offset.x < -90 || info.velocity.x < -260);
-    const toPrev = !skipSuppressedRef.current && (info.offset.x > 90 || info.velocity.x > 260);
-    if (!toNext && !toPrev) {
-      // Not a turn (or it was really a minimise): fall back onto the face.
-      animate(artworkDragX, 0, { ...SWIPE_TO_REST, velocity: info.velocity.x });
-      return;
-    }
-    const dir: 'next' | 'prev' = toNext ? 'next' : 'prev';
-    const src = toNext ? nextCoverSrc : prevCoverSrc;
-    triggerHaptic('light');
+    const src = dir === 'next' ? nextCoverSrc : prevCoverSrc;
     setFlipping(true);
     // Freeze the back's artwork: the track changes under it while it is showing.
     if (src) setFrozenBack({ dir, src });
-    // Carry the finger: the card keeps turning past the release, overshoots the
-    // 180 and springs back onto its new face.
-    animate(artworkDragX, toNext ? -SWIPE_SPAN : SWIPE_SPAN, {
-      ...SWIPE_SETTLE,
-      velocity: info.velocity.x,
-    });
+    animate(artworkDragX, dir === 'next' ? -SWIPE_SPAN : SWIPE_SPAN, { ...spring, velocity });
     if (src) {
       window.setTimeout(() => {
         if (dir === 'next') nextTrack({ forceImmediate: true });
         else previousTrack({ forcePrev: true });
-      }, SWIPE_COMMIT_MS);
+      }, commitMs);
     } else if (dir === 'next') {
       nextTrack({ forceImmediate: true });
     } else {
@@ -1002,7 +1003,45 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     }
     // Landing: the back is a full 180 from the face, so resetting the angle
     // swaps what you see for the same picture. Nothing moves.
-    flipTimer.current = window.setTimeout(resetFlip, SWIPE_SETTLE_MS);
+    flipTimer.current = window.setTimeout(resetFlip, settleMs);
+  };
+
+  const handleSkipClick = (dir: 'next' | 'prev') => {
+    triggerHaptic('light');
+    if (isDesktop) {
+      if (dir === 'next') nextTrack({ forceImmediate: true });
+      else previousTrack();
+      return;
+    }
+    // The previous button restarts a song that has already been playing; turning
+    // the cover to the previous album would promise a track that never plays.
+    if (dir === 'prev' && usePlayerStore.getState().currentTime > 3) {
+      previousTrack();
+      return;
+    }
+    // Mid-turn the card is already showing the neighbour; finish the move now
+    // rather than queueing a second spin on top of it.
+    if (flipping) {
+      if (dir === 'next') nextTrack({ forceImmediate: true });
+      else previousTrack({ forcePrev: true });
+      return;
+    }
+    startTurn(dir, 0, CLICK_TURN, CLICK_COMMIT_MS, CLICK_SETTLE_MS);
+  };
+
+  const handleCoverDragEnd = (info: { offset: { x: number }; velocity: { x: number } }) => {
+    const toNext = !skipSuppressedRef.current && (info.offset.x < -90 || info.velocity.x < -260);
+    const toPrev = !skipSuppressedRef.current && (info.offset.x > 90 || info.velocity.x > 260);
+    if (!toNext && !toPrev) {
+      // Not a turn (or it was really a minimise): fall back onto the face.
+      if (flipTimer.current !== null) {
+        window.clearTimeout(flipTimer.current);
+        flipTimer.current = null;
+      }
+      animate(artworkDragX, 0, { ...SWIPE_TO_REST, velocity: info.velocity.x });
+      return;
+    }
+    startTurn(toNext ? 'next' : 'prev', info.velocity.x, SWIPE_SETTLE, SWIPE_COMMIT_MS, SWIPE_SETTLE_MS);
   };
   const bodyDragIntentRef = useRef<{
     startX: number;
@@ -1492,10 +1531,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   whileTap={{ scale: 0.86 }}
                   whileHover={{ scale: 1.05 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    previousTrack();
-                  }}
+                  onClick={() => handleSkipClick('prev')}
                   className="w-12 h-12 rounded-full satin-metal-button flex items-center justify-center text-white cursor-pointer"
                   title={isRTL ? 'السابق' : 'Previous'}
                   aria-label="Previous track"
@@ -1535,10 +1571,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   whileTap={{ scale: 0.86 }}
                   whileHover={{ scale: 1.05 }}
                   transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    nextTrack({ forceImmediate: true });
-                  }}
+                  onClick={() => handleSkipClick('next')}
                   className="w-12 h-12 rounded-full satin-metal-button flex items-center justify-center text-white cursor-pointer"
                   title={isRTL ? 'التالي' : 'Next'}
                   aria-label="Next track"
@@ -2152,10 +2185,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   pressOffset={-6}
                   offset={0}
                   onPressChange={setPressedControl}
-                  onActivate={() => {
-                    triggerHaptic('light');
-                    previousTrack();
-                  }}
+                  onActivate={() => handleSkipClick('prev')}
                   className="ios-liquid-btn w-12 h-12 min-w-[48px] min-h-[48px] rounded-full flex items-center justify-center text-white cursor-pointer"
                 >
                   <SkipBack className="w-5 h-5 fill-white text-white" />
@@ -2189,10 +2219,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   pressOffset={6}
                   offset={0}
                   onPressChange={setPressedControl}
-                  onActivate={() => {
-                    triggerHaptic('light');
-                    nextTrack({ forceImmediate: true });
-                  }}
+                  onActivate={() => handleSkipClick('next')}
                   className="ios-liquid-btn w-12 h-12 min-w-[48px] min-h-[48px] rounded-full flex items-center justify-center text-white cursor-pointer"
                 >
                   <SkipForward className="w-5 h-5 fill-white text-white" />
