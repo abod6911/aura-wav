@@ -172,7 +172,7 @@ export const PlayerBar: React.FC = () => {
             whileHover={{ scale: 1.1 }}
             whileTap={{ scale: 0.85, x: isRTL ? 2 : -2 }}
             transition={LUXURY_SPRING}
-            onClick={previousTrack}
+            onClick={() => previousTrack()}
             title={t.previous}
             className="w-8.5 h-8.5 rounded-full flex items-center justify-center text-zinc-200 hover:text-white hover:bg-white/[0.08] border border-transparent hover:border-white/[0.1] cursor-pointer transition-colors"
           >

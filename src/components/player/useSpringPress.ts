@@ -22,9 +22,6 @@ interface SpringValues {
   vDragY: number;
   pushX: number;
   vPushX: number;
-  /** Click bounce, a multiplier around 1 (only the play button kicks it). */
-  pop: number;
-  vPop: number;
 }
 
 const DT = 1 / 60;
@@ -41,9 +38,6 @@ const MOVE = 0.55; // fraction of the pull the button travels with
 const THROW = 0.12; // pointer velocity carried into the release
 const PUSH_K = 320;
 const PUSH_C = 18; // neighbour push, ζ ≈ 0.50
-const POP_K = 900; // click bounce: ζ ≈ 0.30, one clear swing past 1 and back
-const POP_C = 18;
-const POP_IMPULSE = 6.2; // ≈ +13% swell, then a ~7% dip on the way back
 
 /**
  * Pointer-driven button physics from the Apple liquid-glass spec:
@@ -65,8 +59,6 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
     vDragY: 0,
     pushX: 0,
     vPushX: 0,
-    pop: 1,
-    vPop: 0,
   });
   const raf = useRef<number | null>(null);
   const held = useRef(false);
@@ -102,13 +94,13 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
       c = b;
     }
 
-    // Press swell multiplies the whole deformation
-    const ps = 1 + press * (pressScale - 1);
-    const pop = values.current.pop * (baseScaleRef.current?.get() ?? 1);
-    a *= ps * pop;
-    b *= ps * pop;
-    c *= ps * pop;
-    d *= ps * pop;
+    // Press swell multiplies the whole deformation, and so does the outside
+    // scale (the play/pause swell the disc shares with the cover).
+    const ps = (1 + press * (pressScale - 1)) * (baseScaleRef.current?.get() ?? 1);
+    a *= ps;
+    b *= ps;
+    c *= ps;
+    d *= ps;
 
     // The button also travels a fraction of the pull, so the stretch reads as
     // movement rather than a static bulge; springs back with the same curve.
@@ -147,9 +139,6 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
 
       v.vPushX += (-PUSH_K * (v.pushX - pushOffset.current) - PUSH_C * v.vPushX) * dt;
       v.pushX += v.vPushX * dt;
-
-      v.vPop += (-POP_K * (v.pop - 1) - POP_C * v.vPop) * dt;
-      v.pop += v.vPop * dt;
     };
 
     // Fixed 120Hz sub-steps keep the integration stable and identical on
@@ -168,9 +157,7 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
       Math.abs(v.vDragX) > 0.015 ||
       Math.abs(v.vDragY) > 0.015 ||
       Math.abs(v.pushX - pushOffset.current) > 0.002 ||
-      Math.abs(v.vPushX) > 0.015 ||
-      Math.abs(v.pop - 1) > 0.002 ||
-      Math.abs(v.vPop) > 0.015;
+      Math.abs(v.vPushX) > 0.015;
 
     if (!moving) {
       v.press = pressTarget;
@@ -181,8 +168,6 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
       v.vDragY = 0;
       v.pushX = pushOffset.current;
       v.vPushX = 0;
-      v.pop = 1;
-      v.vPop = 0;
       accumulator.current = 0;
       lastFrameAt.current = 0;
     }
@@ -279,11 +264,6 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
   }, [kick]);
 
   /** Fire a click bounce: the button swells past 1 and dips back under it. */
-  const pop = useCallback(() => {
-    values.current.vPop += POP_IMPULSE;
-    kick();
-  }, [kick]);
-
   return {
     ref,
     onPointerDown,
@@ -291,6 +271,5 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
     onPointerUp: release,
     onPointerCancel: release,
     setOffset,
-    pop,
   };
 }

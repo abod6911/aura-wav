@@ -683,7 +683,7 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
     }
   },
 
-  previousTrack: async () => {
+  previousTrack: async (options?: { forcePrev?: boolean }) => {
     cancelNetworkAutoResume();
     triggerHaptic('light');
     djAudioEngine.primeDecks();
@@ -697,7 +697,11 @@ export const createPlaybackSlice: StoreSlice<PlaybackSliceState> = (set, get) =>
     const isQuickDoubleTap = now - storeRuntime.lastPreviousTapAt <= 2000;
     storeRuntime.lastPreviousTapAt = now;
 
-    if (currentTime > 3 && !isQuickDoubleTap) {
+    // A swipe that turned the cover has already said "the previous one" - the
+    // in-song restart that a button tap does would contradict what was shown.
+    const forcePrev = options?.forcePrev === true;
+
+    if (currentTime > 3 && !isQuickDoubleTap && !forcePrev) {
       djAudioEngine.seek(0);
       set({ currentTime: 0 });
       return;
