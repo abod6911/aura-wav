@@ -65,7 +65,7 @@ export interface PlaybackSliceState {
   ) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   nextTrack: (options?: { forceImmediate?: boolean; isAutoMixTrigger?: boolean } | boolean) => Promise<void>;
-  previousTrack: () => Promise<void>;
+  previousTrack: (options?: { forcePrev?: boolean }) => Promise<void>;
   seek: (time: number) => void;
   setVolume: (vol: number) => void;
   setPlaybackRate: (rate: number) => void;

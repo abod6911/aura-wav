@@ -637,16 +637,14 @@ interface SpringControlProps {
   offset: number;
   onPressChange: (id: string | null) => void;
   onActivate: () => void;
-  /** Kick the click bounce (the play disc). */
-  bouncy?: boolean;
   /** Outside scale (play/pause swell), multiplied into the button's transform. */
   scale?: MotionValue<number>;
   children: React.ReactNode;
 }
 
 const SpringControl: React.FC<SpringControlProps> = memo(
-  ({ controlId, testId, ariaLabel, className, pressScale, pressOffset, offset, onPressChange, onActivate, bouncy, scale, children }) => {
-    const { ref, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, setOffset, pop } = useSpringPress({
+  ({ controlId, testId, ariaLabel, className, pressScale, pressOffset, offset, onPressChange, onActivate, scale, children }) => {
+    const { ref, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, setOffset } = useSpringPress({
       pressScale,
       pressOffset,
       baseScale: scale,
@@ -696,7 +694,6 @@ const SpringControl: React.FC<SpringControlProps> = memo(
             dragged.current = false;
             return;
           }
-          if (bouncy) pop();
           onActivate();
         }}
       >
@@ -891,6 +888,20 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const p = Math.min(Math.abs(x) / SWIPE_SPAN, 1);
     return 1 - 0.045 * Math.sin(Math.PI * p);
   });
+  // The card is lifted and tilted as it turns - both fade to zero at 0 and 180
+  // degrees, so landing back on the face never jumps.
+  const flipTilt = useTransform(artworkDragX, (x) => {
+    const p = Math.min(Math.abs(x) / SWIPE_SPAN, 1);
+    return Math.sign(x) * Math.sin(Math.PI * p) * 9;
+  });
+  const flipDrift = useTransform(artworkDragX, (x) => {
+    const p = Math.min(Math.abs(x) / SWIPE_SPAN, 1);
+    return Math.sign(x) * Math.sin(Math.PI * p) * 30;
+  });
+  const flipLift = useTransform(artworkDragX, (x) => {
+    const p = Math.min(Math.abs(x) / SWIPE_SPAN, 1);
+    return -Math.sin(Math.PI * p) * 10;
+  });
   const coverOpacity = closeHide;
   // Playing swells the cover past its seat and lets it fall back; pausing sinks it.
   const artPlayScale = useMotionValue(isPlaying ? 1 : PAUSED_SCALE);
@@ -970,12 +981,12 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     if (src) {
       window.setTimeout(() => {
         if (dir === 'next') nextTrack({ forceImmediate: true });
-        else previousTrack();
+        else previousTrack({ forcePrev: true });
       }, SWIPE_COMMIT_MS);
     } else if (dir === 'next') {
       nextTrack({ forceImmediate: true });
     } else {
-      previousTrack();
+      previousTrack({ forcePrev: true });
     }
     // Landing: the back is a full 180 from the face, so resetting the angle
     // swaps what you see for the same picture. Nothing moves.
@@ -1811,6 +1822,9 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     }}
                     onDragEnd={(_, info) => handleCoverDragEnd(info)}
                     style={{
+                      x: flipDrift,
+                      y: flipLift,
+                      rotate: flipTilt,
                       rotateY: flipAngle,
                       scale: artworkScale,
                       transformPerspective: 1500,
@@ -2142,7 +2156,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   ariaLabel={isPlaying ? 'Pause' : 'Play'}
                   pressScale={1.05}
                   offset={0}
-                  bouncy
                   scale={playDiscScale}
                   onPressChange={setPressedControl}
                   onActivate={() => {
