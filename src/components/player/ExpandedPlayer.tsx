@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react';
-import { animate, motion, AnimatePresence, useMotionValue, useTransform, useDragControls } from 'framer-motion';
+import { animate, motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
@@ -7,6 +7,7 @@ import { TimelineSlider } from './TimelineSlider';
 import { useSpringPress } from './useSpringPress';
 import { TransportMorphRow } from './TransportMorphRow';
 import { takeMorphOrigin, peekMorphOrigin, setPendingCatch, MorphOrigin } from './morphOrigin';
+import { useSheetDismissDrag } from './useSheetDismissDrag';
 import { TrackActionSheet } from '../library/TrackActionSheet';
 import { getActiveLyricIndex } from '../../services/lyricsParser';
 import { getTrackLyrics } from '../../services/lyricsService';
@@ -747,8 +748,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   };
   const theme = useTrackTheme(currentTrack);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const sheetDragControls = useDragControls();
-  const [isDismissing, setIsDismissing] = useState(false);
 
   // Container morph: the sheet's clip window grows out of the mini bar rect.
   const morphOriginRef = useRef<MorphOrigin | null>(peekMorphOrigin());
@@ -915,7 +914,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     if (dy > 8 && absY > absX * 1.25 && scrollTop <= 2 && innerScrollTop <= 2) {
       // Confirmed downward swipe at top of sheet (and top of inner lyrics/queue scroll) -> 1:1 finger tracking into MiniPlayer
       intent.decided = true;
-      sheetDragControls.start(e);
+      sheetDismissDrag.start(e, intent.startY);
     } else {
       // Horizontal track-skip swipe or upward scroll into lyrics/queue -> yield cleanly
       intent.decided = true;
@@ -968,6 +967,20 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     setMobilePlayerOpen(false);
     onClose?.();
   };
+
+  // Swipe down to minimise. The gesture owns `dragY` while the finger is down,
+  // then either springs the sheet back or hands the release speed to the slide.
+  const sheetDismissDrag = useSheetDismissDrag({
+    value: dragY,
+    enabled: !isDesktop && !isClosing,
+    onDismiss: (velocity) => {
+      animate(dragY, (window.innerHeight || 0) + 140, {
+        ...GESTURE_SLIDE,
+        velocity,
+      });
+      handleClose({ flick: velocity, gesture: true });
+    },
+  });
 
   const accentColor = theme.accentHex;
 
@@ -1035,25 +1048,6 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
       dir={dir}
     >
       <motion.div
-        drag={!isDesktop ? 'y' : false}
-        dragControls={sheetDragControls}
-        dragListener={false}
-        dragConstraints={{ top: 0 }}
-        dragSnapToOrigin={!isDismissing}
-        dragElastic={{ top: 0.03, bottom: 0.8 }}
-        dragTransition={{ bounceStiffness: 420, bounceDamping: 34 }}
-        onDragEnd={(_, info) => {
-          if (!isDesktop && (info.offset.y > 95 || info.velocity.y > 300)) {
-            setIsDismissing(true);
-            // Carry the finger's velocity: the sheet keeps falling from where it
-            // was released instead of stopping and starting a slide from zero.
-            animate(dragY, (window.innerHeight || 0) + 140, {
-              ...GESTURE_SLIDE,
-              velocity: info.velocity.y,
-            });
-            handleClose({ flick: info.velocity.y, gesture: true });
-          }
-        }}
         style={{
           ...(isDesktop
             ? { backgroundColor: '#09090C' }
@@ -1558,7 +1552,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         <div className="w-full h-[100dvh] max-h-[100dvh] flex flex-col justify-between px-4 pt-[calc(env(safe-area-inset-top,0px)+8px)] pb-[calc(env(safe-area-inset-bottom,0px)+10px)] overflow-hidden">
           {/* Top Drag Handle & Header (Drag here to swipe down & minimize like Spotify) */}
           <motion.div
-            onPointerDown={(e) => sheetDragControls.start(e)}
+            onPointerDown={(e) => sheetDismissDrag.start(e)}
             style={{ touchAction: 'none', opacity: chromeFade }}
             className="w-full flex flex-col items-center shrink-0 cursor-grab active:cursor-grabbing"
           >
