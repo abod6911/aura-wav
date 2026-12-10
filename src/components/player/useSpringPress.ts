@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef } from 'react';
+import type { MotionValue } from 'framer-motion';
 
 export interface SpringPressOptions {
   /** Extra horizontal nudge (px) applied while held — transport pair indicator. */
   pressOffset?: number;
   /** Resting-scale swell while the pointer is down. */
   pressScale?: number;
+  /**
+   * Multiplier applied on top of everything else, driven from outside so the
+   * button can ride the same play/pause swell as the cover.
+   */
+  baseScale?: MotionValue<number>;
 }
 
 interface SpringValues {
@@ -45,7 +51,9 @@ const POP_IMPULSE = 6.2; // ≈ +13% swell, then a ~7% dip on the way back
  * volume-preserving jelly deformation along the drag vector.
  */
 export function useSpringPress(opts: SpringPressOptions = {}) {
-  const { pressOffset = 0, pressScale = PRESS_SWELL } = opts;
+  const { pressOffset = 0, pressScale = PRESS_SWELL, baseScale } = opts;
+  const baseScaleRef = useRef(baseScale);
+  baseScaleRef.current = baseScale;
 
   const ref = useRef<HTMLButtonElement | null>(null);
   const values = useRef<SpringValues>({
@@ -96,7 +104,7 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
 
     // Press swell multiplies the whole deformation
     const ps = 1 + press * (pressScale - 1);
-    const pop = values.current.pop;
+    const pop = values.current.pop * (baseScaleRef.current?.get() ?? 1);
     a *= ps * pop;
     b *= ps * pop;
     c *= ps * pop;
@@ -192,6 +200,15 @@ export function useSpringPress(opts: SpringPressOptions = {}) {
       if (raf.current !== null) cancelAnimationFrame(raf.current);
     },
     [],
+  );
+
+  // The outside scale animates on its own clock: repaint while it moves.
+  useEffect(
+    () => {
+      if (!baseScale) return;
+      return baseScale.on('change', kick);
+    },
+    [baseScale, kick],
   );
 
   /** Neighbour push in px (springs independently of the held state). */

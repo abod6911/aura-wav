@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, memo } from 'react';
-import { animate, motion, AnimatePresence, useMotionValue, useTransform, useDragControls } from 'framer-motion';
+import { animate, motion, AnimatePresence, useMotionValue, useTransform, useDragControls, type MotionValue } from 'framer-motion';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useTranslation } from '../../i18n/useTranslation';
 import { triggerHaptic } from '../../utils/haptics';
@@ -64,14 +64,14 @@ const PLAY_POP = appleSpring({ T: 0.7, dampingRatio: 0.3 });
 const PAUSE_SINK = appleSpring({ T: 0.5, dampingRatio: 0.9 });
 const PAUSED_SCALE = 0.8;
 // Horizontal cover swipe: one full turn is SWIPE_SPAN px of drag. The card
-// leans out of the way and the neighbour swings in from behind it.
-const SWIPE_SPAN = 240;
-const SWIPE_LEAN = 14; // deg at one full turn
-const SWIPE_PEEK_LEAN = 22; // deg the incoming cover starts at
-const SWIPE_SETTLE = appleSpring({ T: 0.4, dampingRatio: 0.5 });
+// turns over on its own Y axis and its back is the neighbouring album.
+const SWIPE_SPAN = 220;
+const SWIPE_SETTLE = appleSpring({ T: 0.5, dampingRatio: 0.55 });
 const SWIPE_TO_REST = appleSpring({ T: 0.5, dampingRatio: 0.62 });
-const SWIPE_COMMIT_MS = 230;
-const SWIPE_FADE_MS = 150;
+/** Track changes while the card is showing its back. */
+const SWIPE_COMMIT_MS = 250;
+/** When the card has landed on its new face, the angle resets from 180 to 0. */
+const SWIPE_SETTLE_MS = 760;
 
 const buildMorphClip = (origin: MorphOrigin | null, progress: number) => {
   if (!origin) return 'inset(0px round 0px)';
@@ -639,14 +639,17 @@ interface SpringControlProps {
   onActivate: () => void;
   /** Kick the click bounce (the play disc). */
   bouncy?: boolean;
+  /** Outside scale (play/pause swell), multiplied into the button's transform. */
+  scale?: MotionValue<number>;
   children: React.ReactNode;
 }
 
 const SpringControl: React.FC<SpringControlProps> = memo(
-  ({ controlId, testId, ariaLabel, className, pressScale, pressOffset, offset, onPressChange, onActivate, bouncy, children }) => {
+  ({ controlId, testId, ariaLabel, className, pressScale, pressOffset, offset, onPressChange, onActivate, bouncy, scale, children }) => {
     const { ref, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, setOffset, pop } = useSpringPress({
       pressScale,
       pressOffset,
+      baseScale: scale,
     });
     // A wiggled button should spring back, not fire — Spotify-style drag tolerance.
     const pressOrigin = useRef({ x: 0, y: 0 });
@@ -878,28 +881,26 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
   const dragY = useMotionValue(0);
   const dragScale = useTransform(dragY, [0, 340], [1, 0.86]);
   const dragRadius = useTransform(dragY, [0, 96], [0, 38]);
-  // Tactile 3D swipe-to-skip artwork tilt & opacity physics on mobile
+  // The cover is one card. Pushing it sideways turns it over on its own Y axis
+  // and the back of the card is the neighbouring album: 180 degrees, then a
+  // bounce, then the new track takes the face.
   const artworkDragX = useMotionValue(0);
-  // Keeps the card out of the picture while the incoming cover lands on top of
-  // it, so the old artwork never shows as a rim around the new one.
-  const cardHide = useMotionValue(1);
-  // The cover leans out of the way as it is pushed, and fades as it goes.
-  const artworkRotate = useTransform(artworkDragX, (x) => {
-    const s = Math.max(-1.4, Math.min(1.4, x / SWIPE_SPAN));
-    return s * SWIPE_LEAN;
+  const flipAngle = useTransform(artworkDragX, (x) => (x / SWIPE_SPAN) * 180);
+  // Edge-on the card is a sliver: dip a little as it passes 90 degrees.
+  const flipScale = useTransform(artworkDragX, (x) => {
+    const p = Math.min(Math.abs(x) / SWIPE_SPAN, 1);
+    return 1 - 0.045 * Math.sin(Math.PI * p);
   });
-  const artworkOpacity = useTransform(artworkDragX, (x) => {
-    const s = Math.abs(x) / SWIPE_SPAN;
-    if (s <= 0.55) return 1 - s * 0.12;
-    return Math.max(0, 1 - (s - 0.55) / 0.45);
-  });
-  const coverOpacity = useTransform([artworkOpacity, closeHide, cardHide], ([a, h, c]: number[]) => a * h * c);
+  const coverOpacity = closeHide;
   // Playing swells the cover past its seat and lets it fall back; pausing sinks it.
   const artPlayScale = useMotionValue(isPlaying ? 1 : PAUSED_SCALE);
-  const artSwipeScale = useTransform(artworkDragX, (x) => 1 - Math.min(Math.abs(x) / SWIPE_SPAN, 1) * 0.05);
-  const artworkScale = useTransform([artPlayScale, artSwipeScale], ([a, b]: number[]) => a * b);
+  // The play disc rides the same swell, so the control and the cover breathe together.
+  const playDiscScale = useMotionValue(isPlaying ? 1 : PAUSED_SCALE);
+  const artworkScale = useTransform([artPlayScale, flipScale], ([a, b]: number[]) => a * b);
+  // Which way the card is showing: the back face is next when pushed left.
+  const backIsNext = useTransform(artworkDragX, (x) => (x < 0 ? 1 : 0));
+  const backIsPrev = useTransform(artworkDragX, (x) => (x > 0 ? 1 : 0));
 
-  // ── The cover swipe is a two-card carousel: the neighbour waits behind ──
   const queueOrder = queue.length > 0 ? queue : [];
   const queueIndex = queueOrder.findIndex((t) => t.id === currentTrack.id);
   const artworkOf = (track: Track) => track.artworkUrl || track.coverUrl || './logo.svg';
@@ -912,127 +913,73 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     queueIndex >= 0 && queueOrder.length > 1
       ? artworkOf(queueOrder[(queueIndex - 1 + queueOrder.length) % queueOrder.length])
       : null;
-  // side +1 = next (the card is pushed left), -1 = previous.
-  const peekProgress = (x: number, side: 1 | -1) => {
-    const signed = -x * side;
-    const a = Math.max(0, Math.min(1, signed / SWIPE_SPAN));
-    const over = Math.max(0, Math.min(1, (signed / SWIPE_SPAN - 1) / 0.2));
-    return { a, over };
-  };
-  const nextPeekX = useTransform(artworkDragX, (x) => {
-    const { a, over } = peekProgress(x, 1);
-    return 120 * (1 - a) - 55 * over;
-  });
-  const nextPeekRotate = useTransform(artworkDragX, (x) => {
-    const { a, over } = peekProgress(x, 1);
-    return SWIPE_PEEK_LEAN * (1 - a) - 10 * over;
-  });
-  const nextPeekScale = useTransform(artworkDragX, (x) => {
-    const { a, over } = peekProgress(x, 1);
-    return 0.88 + 0.12 * a + 0.05 * over;
-  });
-  const nextPeekOpacity = useTransform(artworkDragX, (x) => Math.min(1, peekProgress(x, 1).a * 1.8));
-  const prevPeekX = useTransform(artworkDragX, (x) => {
-    const { a, over } = peekProgress(x, -1);
-    return -120 * (1 - a) + 55 * over;
-  });
-  const prevPeekRotate = useTransform(artworkDragX, (x) => {
-    const { a, over } = peekProgress(x, -1);
-    return -SWIPE_PEEK_LEAN * (1 - a) + 10 * over;
-  });
-  const prevPeekScale = useTransform(artworkDragX, (x) => {
-    const { a, over } = peekProgress(x, -1);
-    return 0.88 + 0.12 * a + 0.05 * over;
-  });
-  const prevPeekOpacity = useTransform(artworkDragX, (x) => Math.min(1, peekProgress(x, -1).a * 1.8));
-  // The hand-off freezes the incoming cover at the top of its overshoot, swaps
-  // the track underneath it, then lets it settle back into place as it fades.
-  const [peekCommit, setPeekCommit] = useState<{ dir: 'next' | 'prev'; src: string | null; phase: 'flight' | 'landed' } | null>(null);
-  // Which frozen cover currently owns the front of the stack, if any.
-  const landedPeek = peekCommit?.phase === 'landed' ? peekCommit.dir : null;
-  const commitX = useMotionValue(0);
-  const commitRotate = useMotionValue(0);
-  const commitScale = useMotionValue(1);
-  const commitOpacity = useMotionValue(1);
-  const commitTimer = useRef<number | null>(null);
-  const nextPeekFinalScale = useTransform([artPlayScale, nextPeekScale], ([a, b]: number[]) => a * b);
-  const prevPeekFinalScale = useTransform([artPlayScale, prevPeekScale], ([a, b]: number[]) => a * b);
+
+  // While the card is turned over the track changes underneath it; the back
+  // keeps the cover it was showing until the card lands back on its face.
+  const [frozenBack, setFrozenBack] = useState<{ dir: 'next' | 'prev'; src: string } | null>(null);
+  const [flipping, setFlipping] = useState(false);
+  const flipTimer = useRef<number | null>(null);
 
   useEffect(() => {
     animate(artPlayScale, isPlaying ? 1 : PAUSED_SCALE, isPlaying ? PLAY_POP : PAUSE_SINK);
-  }, [isPlaying, artPlayScale]);
+    animate(playDiscScale, isPlaying ? 1 : PAUSED_SCALE, isPlaying ? PLAY_POP : PAUSE_SINK);
+  }, [isPlaying, artPlayScale, playDiscScale]);
 
   useEffect(
     () => () => {
-      if (commitTimer.current !== null) window.clearTimeout(commitTimer.current);
+      if (flipTimer.current !== null) window.clearTimeout(flipTimer.current);
     },
     []
   );
 
-  /**
-   * The turn is complete: freeze the incoming cover at the top of its overshoot,
-   * swap the track underneath it (same picture, so the swap is invisible), then
-   * let it fall back into place while it fades onto the card that now holds it.
-   */
-  const finishCoverSwipe = (dir: 'next' | 'prev', src: string | null) => {
-    if (!src) {
-      artworkDragX.stop();
-      artworkDragX.set(0);
-      if (dir === 'next') nextTrack({ forceImmediate: true });
-      else previousTrack();
-      return;
+  const resetFlip = () => {
+    if (flipTimer.current !== null) {
+      window.clearTimeout(flipTimer.current);
+      flipTimer.current = null;
     }
-    const isNext = dir === 'next';
-    commitX.set(isNext ? nextPeekX.get() : prevPeekX.get());
-    commitRotate.set(isNext ? nextPeekRotate.get() : prevPeekRotate.get());
-    commitScale.set(isNext ? nextPeekFinalScale.get() : prevPeekFinalScale.get());
-    commitOpacity.set(1);
-    cardHide.set(0);
-    setPeekCommit({ dir, src, phase: 'landed' });
     artworkDragX.stop();
     artworkDragX.set(0);
-    if (isNext) nextTrack({ forceImmediate: true });
-    else previousTrack();
-    animate(commitX, 0, SWIPE_TO_REST);
-    animate(commitRotate, 0, SWIPE_TO_REST);
-    animate(commitScale, isPlaying ? 1 : PAUSED_SCALE, SWIPE_TO_REST);
-    window.setTimeout(() => {
-      // Cross-fade, never swap: the landed cover dissolves into the card that
-      // now holds the same artwork.
-      animate(commitOpacity, 0, { duration: SWIPE_FADE_MS / 1000, ease: 'linear' });
-      animate(cardHide, 1, { duration: SWIPE_FADE_MS / 1000, ease: 'linear' });
-      window.setTimeout(() => setPeekCommit(null), SWIPE_FADE_MS + 40);
-    }, 280);
+    setFrozenBack(null);
+    setFlipping(false);
   };
 
   const handleCoverDragEnd = (info: { offset: { x: number }; velocity: { x: number } }) => {
-    if (commitTimer.current !== null) {
-      window.clearTimeout(commitTimer.current);
-      commitTimer.current = null;
+    if (flipTimer.current !== null) {
+      window.clearTimeout(flipTimer.current);
+      flipTimer.current = null;
     }
-    const toNext = !skipSuppressedRef.current && (info.offset.x < -65 || info.velocity.x < -250);
-    const toPrev = !skipSuppressedRef.current && (info.offset.x > 65 || info.velocity.x > 250);
+    const toNext = !skipSuppressedRef.current && (info.offset.x < -90 || info.velocity.x < -260);
+    const toPrev = !skipSuppressedRef.current && (info.offset.x > 90 || info.velocity.x > 260);
     if (!toNext && !toPrev) {
-      // Not a skip (or it was really a minimise): the card turns back to seat.
+      // Not a turn (or it was really a minimise): fall back onto the face.
       animate(artworkDragX, 0, { ...SWIPE_TO_REST, velocity: info.velocity.x });
       return;
     }
     const dir: 'next' | 'prev' = toNext ? 'next' : 'prev';
     const src = toNext ? nextCoverSrc : prevCoverSrc;
     triggerHaptic('light');
-    // Freeze the incoming cover's src for the flight: the track changes under it
-    // when the turn lands, and it must not swap to the one after that.
-    if (src) setPeekCommit({ dir, src, phase: 'flight' });
-    // Carry the finger: the card keeps turning past the release point, leans
-    // past its neighbour and only then does the new cover take its seat.
-    animate(artworkDragX, toNext ? -(SWIPE_SPAN + 44) : SWIPE_SPAN + 44, {
+    setFlipping(true);
+    // Freeze the back's artwork: the track changes under it while it is showing.
+    if (src) setFrozenBack({ dir, src });
+    // Carry the finger: the card keeps turning past the release, overshoots the
+    // 180 and springs back onto its new face.
+    animate(artworkDragX, toNext ? -SWIPE_SPAN : SWIPE_SPAN, {
       ...SWIPE_SETTLE,
       velocity: info.velocity.x,
     });
-    commitTimer.current = window.setTimeout(() => {
-      commitTimer.current = null;
-      finishCoverSwipe(dir, src);
-    }, SWIPE_COMMIT_MS);
+    if (src) {
+      window.setTimeout(() => {
+        if (dir === 'next') nextTrack({ forceImmediate: true });
+        else previousTrack();
+      }, SWIPE_COMMIT_MS);
+    } else if (dir === 'next') {
+      nextTrack({ forceImmediate: true });
+    } else {
+      previousTrack();
+    }
+    // Landing: the back is a full 180 from the face, so resetting the angle
+    // swaps what you see for the same picture. Nothing moves.
+    flipTimer.current = window.setTimeout(resetFlip, SWIPE_SETTLE_MS);
   };
   const bodyDragIntentRef = useRef<{
     startX: number;
@@ -1534,6 +1481,11 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 </motion.button>
 
                 {/* Master Play / Pause Porcelain Disc (0ms Instant Swap — Never Disappears!) */}
+                <motion.div
+                  animate={{ scale: isPlaying ? 1 : PAUSED_SCALE }}
+                  transition={isPlaying ? PLAY_POP : PAUSE_SINK}
+                  className="shrink-0"
+                >
                 <motion.button
                   type="button"
                   data-testid="expanded-play-pause-btn"
@@ -1551,6 +1503,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 >
                   {renderPlayPauseIcon('w-6 h-6', 'w-6 h-6')}
                 </motion.button>
+                </motion.div>
 
                 {/* Next Track */}
                 <motion.button
@@ -1840,70 +1793,28 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                       transformOrigin: '0 0',
                     }}
                   >
-                  {/* The other side of the turn: the neighbouring covers wait
-                      behind the card and swing in as it leans away. */}
-                  {nextCoverSrc && (
-                    <motion.div
-                      aria-hidden="true"
-                      data-swipe-peek="next"
-                      className="absolute inset-0 rounded-[26px] overflow-hidden border border-white/[0.10] bg-[#141418] pointer-events-none"
-                      style={{
-                        zIndex: landedPeek === 'next' ? 20 : 0,
-                        x: landedPeek === 'next' ? commitX : nextPeekX,
-                        rotate: landedPeek === 'next' ? commitRotate : nextPeekRotate,
-                        scale: landedPeek === 'next' ? commitScale : nextPeekFinalScale,
-                        opacity: landedPeek === 'next' ? commitOpacity : nextPeekOpacity,
-                        borderRadius: artMorphRadius,
-                      }}
-                    >
-                      <img
-                        src={peekCommit?.dir === 'next' ? peekCommit.src ?? nextCoverSrc : nextCoverSrc}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                        className="w-full h-full object-cover select-none pointer-events-none"
-                      />
-                    </motion.div>
-                  )}
-                  {prevCoverSrc && (
-                    <motion.div
-                      aria-hidden="true"
-                      data-swipe-peek="prev"
-                      className="absolute inset-0 rounded-[26px] overflow-hidden border border-white/[0.10] bg-[#141418] pointer-events-none"
-                      style={{
-                        zIndex: landedPeek === 'prev' ? 20 : 0,
-                        x: landedPeek === 'prev' ? commitX : prevPeekX,
-                        rotate: landedPeek === 'prev' ? commitRotate : prevPeekRotate,
-                        scale: landedPeek === 'prev' ? commitScale : prevPeekFinalScale,
-                        opacity: landedPeek === 'prev' ? commitOpacity : prevPeekOpacity,
-                        borderRadius: artMorphRadius,
-                      }}
-                    >
-                      <img
-                        src={peekCommit?.dir === 'prev' ? peekCommit.src ?? prevCoverSrc : prevCoverSrc}
-                        alt=""
-                        aria-hidden="true"
-                        draggable={false}
-                        className="w-full h-full object-cover select-none pointer-events-none"
-                      />
-                    </motion.div>
-                  )}
+                  {/* One card, two faces. It turns over on its own axis and
+                      the back of the card is the neighbouring album. */}
                   <motion.div
                     ref={artworkInnerRef}
                     data-testid="expanded-artwork-container"
-                    drag="x"
+                    // The drag owns this value but does not translate the card:
+                    // it is the amount of turn, not a position.
+                    _dragX={artworkDragX}
+                    drag={flipping ? false : 'x'}
                     dragDirectionLock
                     onDragStart={() => {
-                      if (commitTimer.current !== null) {
-                        window.clearTimeout(commitTimer.current);
-                        commitTimer.current = null;
+                      if (flipTimer.current !== null) {
+                        window.clearTimeout(flipTimer.current);
+                        flipTimer.current = null;
                       }
                     }}
                     onDragEnd={(_, info) => handleCoverDragEnd(info)}
                     style={{
-                      x: artworkDragX,
-                      rotate: artworkRotate,
+                      rotateY: flipAngle,
                       scale: artworkScale,
+                      transformPerspective: 1500,
+                      transformStyle: 'preserve-3d',
                       // Lifted out of the sheet on close: the bar's copy takes over.
                       opacity: coverOpacity,
                       borderRadius: artMorphRadius,
@@ -1912,7 +1823,16 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         : '0 10px 26px rgba(0, 0, 0, 0.45)',
                       touchAction: 'pan-y',
                     }}
-                    className="relative w-[min(74vw,34dvh,310px)] h-[min(74vw,34dvh,310px)] max-h-full aspect-square rounded-[26px] overflow-hidden border border-white/[0.15] select-none shrink-0 cursor-grab active:cursor-grabbing"
+                    className="relative w-[min(74vw,34dvh,310px)] h-[min(74vw,34dvh,310px)] max-h-full aspect-square select-none shrink-0 cursor-grab active:cursor-grabbing"
+                  >
+                  {/* Face: the track that is playing */}
+                  <motion.div
+                    className="absolute inset-0 overflow-hidden border border-white/[0.15]"
+                    style={{
+                      borderRadius: artMorphRadius,
+                      backfaceVisibility: 'hidden',
+                      WebkitBackfaceVisibility: 'hidden',
+                    }}
                   >
                   <motion.img
                     key={currentTrack.id}
@@ -1937,6 +1857,53 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     }}
                   />
                   <div className="absolute inset-0 vinyl-sheen pointer-events-none z-10" />
+                </motion.div>
+                {/* Back of the card: the next album when pushed left, the
+                    previous one when pulled right. */}
+                {nextCoverSrc && (
+                  <motion.div
+                    aria-hidden="true"
+                    data-swipe-back="next"
+                    className="absolute inset-0 overflow-hidden border border-white/[0.15] bg-[#141418] pointer-events-none"
+                    style={{
+                      rotateY: 180,
+                      borderRadius: artMorphRadius,
+                      backfaceVisibility: 'hidden',
+                      WebkitBackfaceVisibility: 'hidden',
+                      opacity: backIsNext,
+                    }}
+                  >
+                    <img
+                      src={frozenBack?.dir === 'next' ? frozenBack.src : nextCoverSrc}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="w-full h-full object-cover select-none pointer-events-none"
+                    />
+                  </motion.div>
+                )}
+                {prevCoverSrc && (
+                  <motion.div
+                    aria-hidden="true"
+                    data-swipe-back="prev"
+                    className="absolute inset-0 overflow-hidden border border-white/[0.15] bg-[#141418] pointer-events-none"
+                    style={{
+                      rotateY: 180,
+                      borderRadius: artMorphRadius,
+                      backfaceVisibility: 'hidden',
+                      WebkitBackfaceVisibility: 'hidden',
+                      opacity: backIsPrev,
+                    }}
+                  >
+                    <img
+                      src={frozenBack?.dir === 'prev' ? frozenBack.src : prevCoverSrc}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="w-full h-full object-cover select-none pointer-events-none"
+                    />
+                  </motion.div>
+                )}
                 </motion.div>
                 </motion.div>
                 </motion.div>
@@ -2176,6 +2143,7 @@ const ExpandedPlayerSheet: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                   pressScale={1.05}
                   offset={0}
                   bouncy
+                  scale={playDiscScale}
                   onPressChange={setPressedControl}
                   onActivate={() => {
                     triggerHaptic('medium');
