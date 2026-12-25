@@ -42,18 +42,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onSuccess, onContinueAsG
   };
 
   const handleSelectSaved = (acc: SavedAccount) => {
-    triggerHaptic('success');
-    markLaunchSeen();
-    const user: AuthUser = {
-      id: acc.id,
-      email: acc.email,
-      name: acc.name,
-      avatarUrl: acc.avatarUrl,
-      isGuest: acc.isGuest,
-      createdAt: acc.lastLoginAt,
-    };
-    authService.setCurrentUser(user);
-    onSuccess(user);
+    if (acc.isGuest) {
+      handleGuest();
+      return;
+    }
+    triggerHaptic('light');
+    setEmailOrUsername(acc.email);
+    setPassword('');
+    setErrorMessage(null);
+    setMode('signin');
+    setShowForm(true);
   };
 
   const handleRemoveSaved = (e: React.MouseEvent, id: string) => {

@@ -1,0 +1,11 @@
+{
+  "name": "aura-wav-auth-worker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy",
+    "typecheck": "npx tsc -p tsconfig.json --noEmit"
+  }
+}

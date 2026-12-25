@@ -1,0 +1,17 @@
+name = "aura-wav-auth"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "music-app-db"
+database_id = "7d2163b3-5dd6-4116-8c38-1b3b6a3614cd"
+
+[vars]
+ALLOWED_ORIGINS = "https://abod6911.github.io,http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,capacitor://localhost,https://localhost"

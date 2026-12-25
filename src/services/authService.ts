@@ -1,6 +1,7 @@
 import { User as SupabaseUser } from '@supabase/supabase-js';
 import { dexieDB } from '../db/dexieDB';
 import { supabase as sharedSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
+import { AUTH_ENDPOINTS } from '../config/api';
 import { userSyncService } from './userSyncService';
 
 export interface AuthUser {
@@ -32,8 +33,20 @@ interface StoredVaultUser {
 
 const VAULT_USERS_KEY = 'aura_auth_users_vault_v1';
 const VAULT_SESSION_KEY = 'aura_auth_active_session_v1';
+const AUTH_TOKEN_KEY = 'aura_auth_token_v1';
 const SAVED_ACCOUNTS_KEY = 'aura_saved_accounts_v2';
 const USER_PROFILE_SNAPSHOT_PREFIX = 'aura_user_snapshot_v1_';
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+interface WorkerAuthPayload {
+  token?: string;
+  user?: {
+    id: string;
+    email: string;
+    name?: string | null;
+  };
+  error?: string;
+}
 
 export interface UserAccountDataSnapshot {
   favorites?: string[];
@@ -184,7 +197,7 @@ class AuthService {
   private currentUser: AuthUser | null = null;
   private listeners: Set<(user: AuthUser | null) => void> = new Set();
   private savedAccountListeners: Set<(accounts: SavedAccount[]) => void> = new Set();
-  private initialized = false;
+  private initPromise: Promise<AuthUser | null> | null = null;
 
   private constructor() {
     this.restoreSessionSync();
@@ -197,15 +210,75 @@ class AuthService {
     return AuthService.instance;
   }
 
+  public getAuthToken(): string | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      const token = localStorage.getItem(AUTH_TOKEN_KEY);
+      return token && token.trim() ? token.trim() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private setAuthToken(token: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(AUTH_TOKEN_KEY, token);
+    } catch {}
+  }
+
+  private clearAuthToken(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+    } catch {}
+  }
+
+  private mapWorkerUser(
+    raw: { id: string; email: string; name?: string | null },
+    existing?: AuthUser | null
+  ): AuthUser {
+    return {
+      id: raw.id,
+      email: raw.email.trim().toLowerCase(),
+      name: raw.name?.trim() || existing?.name || raw.email.split('@')[0] || 'User',
+      avatarUrl: existing?.id === raw.id ? existing.avatarUrl : undefined,
+      isGuest: false,
+      createdAt: existing?.id === raw.id ? existing.createdAt : new Date().toISOString(),
+    };
+  }
+
+  private async readJsonSafe(res: Response): Promise<WorkerAuthPayload> {
+    try {
+      const data: unknown = await res.json();
+      if (data && typeof data === 'object') {
+        return data as WorkerAuthPayload;
+      }
+      return {};
+    } catch {
+      return {};
+    }
+  }
+
+  /** Test-only helper to reset cached init state between test cases. */
+  public __resetForTests(): void {
+    this.initPromise = null;
+    this.currentUser = null;
+  }
+
   /**
-   * Synchronous immediate session restoration from persistent storage
+   * Synchronous immediate session restoration from persistent storage.
+   * Non-guest sessions are only restored if a JWT token is present.
    */
   private restoreSessionSync(): void {
     if (typeof window === 'undefined') return;
     try {
       const raw = localStorage.getItem(VAULT_SESSION_KEY);
       if (raw) {
-        this.currentUser = JSON.parse(raw);
+        const parsed = JSON.parse(raw) as AuthUser;
+        if (parsed?.isGuest || this.getAuthToken()) {
+          this.currentUser = parsed;
+        }
       }
     } catch (e) {
       console.warn('[AuthService] Error restoring session:', e);
@@ -213,90 +286,98 @@ class AuthService {
   }
 
   /**
-   * Initialize and synchronize with Supabase (if configured)
+   * Initialize and verify persisted JWT session against Cloudflare Worker GET /api/auth/me.
    */
   public async init(): Promise<AuthUser | null> {
-    if (this.initialized) return this.currentUser;
-    this.initialized = true;
+    if (this.initPromise) return this.initPromise;
 
-    if (supabaseClient) {
-      try {
-        const { data: { session } } = await supabaseClient.auth.getSession();
-        if (session?.user) {
-          this.currentUser = this.mapSupabaseUser(session.user);
-          this.saveSession(this.currentUser);
-        }
-
-        supabaseClient.auth.onAuthStateChange((event, session) => {
-          if (session?.user) {
-            this.currentUser = this.mapSupabaseUser(session.user);
-            this.saveSession(this.currentUser);
-            this.notifyListeners();
-            if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-              userSyncService.triggerFullSync(session.user.id).catch(() => {});
-            }
-          } else if (event === 'SIGNED_OUT') {
-            // ONLY wipe session if Supabase explicitly fired a user-initiated SIGNED_OUT event
-            if (this.currentUser && !this.currentUser.isGuest) {
-              this.currentUser = null;
-              this.clearSession();
-              this.notifyListeners();
-            }
-          }
-        });
-      } catch (err) {
-        console.warn('[AuthService] Supabase session check error, using local vault:', err);
+    this.initPromise = (async () => {
+      if (!this.currentUser) {
+        this.restoreSessionSync();
       }
-    }
 
-    // If still no user, ensure local session is checked
-    if (!this.currentUser) {
-      this.restoreSessionSync();
-    }
-
-    // Check IndexedDB backup if localStorage is empty or cleared
-    if (!this.currentUser) {
+      // Restore saved accounts list from IndexedDB if localStorage is empty
       try {
-        const idbSession = await dexieDB.settings.get(VAULT_SESSION_KEY);
-        if (idbSession && idbSession.value) {
-          const restoredUser = idbSession.value as AuthUser;
-          this.currentUser = restoredUser;
-          this.saveSession(restoredUser);
+        const savedAccounts = this.getSavedAccounts();
+        const idbSaved = await dexieDB.settings.get(SAVED_ACCOUNTS_KEY);
+        if (savedAccounts.length === 0 && idbSaved?.value && Array.isArray(idbSaved.value)) {
+          localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(idbSaved.value));
+          this.notifySavedAccountListeners();
+        } else if (savedAccounts.length > 0) {
+          dexieDB.settings.put({ key: SAVED_ACCOUNTS_KEY, value: savedAccounts }).catch(() => {});
         }
       } catch {}
-    }
 
-    // Synchronize user accounts list between LocalStorage and IndexedDB
-    try {
-      const localUsers = this.getVaultUsers();
-      if (localUsers.length === 0) {
-        const idbUsers = await dexieDB.settings.get(VAULT_USERS_KEY);
-        if (idbUsers && idbUsers.value && Array.isArray(idbUsers.value)) {
-          this.saveVaultUsers(idbUsers.value);
+      // Keep explicit guest sessions intact without requiring a backend JWT
+      if (this.currentUser?.isGuest) {
+        this.saveAccountToHistory(this.currentUser);
+        return this.currentUser;
+      }
+
+      // Check IndexedDB backup for a guest session if localStorage was empty and no token exists
+      const token = this.getAuthToken();
+      if (!token) {
+        try {
+          const idbSession = await dexieDB.settings.get(VAULT_SESSION_KEY);
+          const restored = idbSession?.value as AuthUser | undefined;
+          if (restored?.isGuest) {
+            this.currentUser = restored;
+            this.saveSession(restored);
+            this.saveAccountToHistory(restored);
+            return restored;
+          }
+        } catch {}
+
+        // No JWT token present: ensure any stale non-guest session is cleared
+        if (this.currentUser && !this.currentUser.isGuest) {
+          this.currentUser = null;
+          this.clearSession();
+          this.notifyListeners();
         }
-      } else {
-        dexieDB.settings.put({ key: VAULT_USERS_KEY, value: localUsers }).catch(() => {});
+        return null;
       }
-    } catch {}
 
-    // Synchronize saved device accounts between LocalStorage and IndexedDB
-    try {
-      const savedAccounts = this.getSavedAccounts();
-      const idbSaved = await dexieDB.settings.get(SAVED_ACCOUNTS_KEY);
-      if (savedAccounts.length === 0 && idbSaved?.value && Array.isArray(idbSaved.value)) {
-        localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(idbSaved.value));
-        this.notifySavedAccountListeners();
-      } else if (savedAccounts.length > 0) {
-        dexieDB.settings.put({ key: SAVED_ACCOUNTS_KEY, value: savedAccounts }).catch(() => {});
+      // Verify JWT token via Cloudflare Worker /api/auth/me
+      try {
+        const res = await fetch(AUTH_ENDPOINTS.me, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (res.ok) {
+          const data = await this.readJsonSafe(res);
+          if (data.user?.id && data.user?.email) {
+            const verifiedUser = this.mapWorkerUser(data.user, this.currentUser);
+            this.currentUser = verifiedUser;
+            this.saveSession(verifiedUser);
+            this.saveAccountToHistory(verifiedUser);
+            this.notifyListeners();
+            return verifiedUser;
+          }
+        }
+
+        if (res.status === 401) {
+          this.currentUser = null;
+          this.clearSession();
+          this.notifyListeners();
+          return null;
+        }
+      } catch (err) {
+        // Offline / network error: preserve cached user so offline playback continues working
+        console.warn('[AuthService] /api/auth/me unreachable, keeping cached session if available:', err);
       }
-    } catch {}
 
-    // Ensure current user is also persisted in saved accounts list
-    if (this.currentUser) {
-      this.saveAccountToHistory(this.currentUser);
-    }
+      if (this.currentUser) {
+        this.saveAccountToHistory(this.currentUser);
+        return this.currentUser;
+      }
 
-    return this.currentUser;
+      return null;
+    })();
+
+    return this.initPromise;
   }
 
   public getCurrentUser(): AuthUser | null {
@@ -307,128 +388,47 @@ class AuthService {
   }
 
   /**
-   * Sign In with Email or Username and Password
+   * Sign In via Cloudflare Worker POST /api/auth/login
    */
   public async signIn(emailOrUsername: string, password: string): Promise<{ user: AuthUser | null; error: string | null }> {
-    const cleanId = emailOrUsername.trim().toLowerCase();
-    if (!cleanId || !password) {
-      return { user: null, error: 'يرجى إدخال البريد الإلكتروني أو اسم المستخدم وكلمة المرور' };
+    const cleanEmail = emailOrUsername.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      return { user: null, error: 'يرجى إدخال البريد الإلكتروني وكلمة المرور' };
     }
 
-    // 1. Try Supabase Auth first if available
-    if (supabaseClient && isSupabaseConfigured() && cleanId.includes('@')) {
-      try {
-        const { data, error } = await supabaseClient.auth.signInWithPassword({
-          email: cleanId,
-          password,
-        });
-
-        if (!error && data.user) {
-          let user = this.mapSupabaseUser(data.user);
-          // Fetch/sync profile from Postgres user_profiles table
-          try {
-            const { data: prof } = await supabaseClient
-              .from('user_profiles')
-              .select('name, avatar_url')
-              .eq('id', data.user.id)
-              .maybeSingle();
-            if (prof?.name) {
-              user = { ...user, name: prof.name, avatarUrl: prof.avatar_url || user.avatarUrl };
-            } else {
-              await supabaseClient.from('user_profiles').upsert({
-                id: user.id,
-                email: user.email,
-                name: user.name,
-                avatar_url: user.avatarUrl || null,
-                updated_at: new Date().toISOString(),
-              });
-            }
-          } catch {}
-          await this.upsertVaultCredential({
-            id: user.id,
-            email: user.email,
-            name: user.name,
-            password,
-            avatarUrl: user.avatarUrl,
-            createdAt: user.createdAt,
-          });
-          this.setCurrentUser(user);
-          userSyncService.triggerFullSync(user.id).catch(() => {});
-          return { user, error: null };
-        }
-
-        if (error) {
-          // Check if local vault has an account before showing cloud error
-          const foundLocal = await this.findMatchingVaultUser(cleanId, password);
-
-          if (foundLocal) {
-            const user: AuthUser = {
-              id: foundLocal.id,
-              email: foundLocal.email,
-              name: foundLocal.name,
-              avatarUrl: foundLocal.avatarUrl,
-              createdAt: foundLocal.createdAt,
-            };
-            this.setCurrentUser(user);
-            return { user, error: null };
-          }
-
-          let msg = error.message;
-          if (msg.includes('Invalid login credentials')) {
-            msg = 'بيانات الدخول غير صحيحة، يرجى التأكد من البريد الإلكتروني وكلمة المرور';
-          } else if (msg.includes('Email not confirmed')) {
-            msg = 'يرجى تأكيد بريدك الإلكتروني عبر الرابط المرسل إليك أولاً';
-          }
-          return { user: null, error: msg };
-        }
-      } catch (e: any) {
-        console.warn('[AuthService] Supabase sign-in warning, falling back to vault:', e);
-      }
-    }
-
-    // 2. Local Vault Fallback verification
     try {
-      const found = await this.findMatchingVaultUser(cleanId, password);
+      const res = await fetch(AUTH_ENDPOINTS.login, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password }),
+      });
 
-      if (!found) {
-        return { user: null, error: 'بيانات الدخول غير صحيحة، يرجى التأكد من اسم المستخدم وكلمة المرور' };
-      }
+      const data = await this.readJsonSafe(res);
 
-      const user: AuthUser = {
-        id: found.id,
-        email: found.email,
-        name: found.name,
-        avatarUrl: found.avatarUrl,
-        createdAt: found.createdAt,
-      };
-
-      this.setCurrentUser(user);
-      return { user, error: null };
-    } catch (err: any) {
-      return { user: null, error: err.message || 'حدث خطأ أثناء تسجيل الدخول' };
-    }
-  }
-
-  private async findMatchingVaultUser(cleanId: string, password: string): Promise<StoredVaultUser | null> {
-    const users = this.getVaultUsers();
-    const candidates = users.filter(
-      (u) => u.email.toLowerCase() === cleanId || u.name.toLowerCase() === cleanId
-    );
-    for (const candidate of candidates) {
-      const { valid, needsRehash } = await verifyPassword(password, candidate.passwordHash);
-      if (valid) {
-        if (needsRehash) {
-          candidate.passwordHash = await hashPassword(password);
-          this.saveVaultUsers(users);
+      if (!res.ok) {
+        if (res.status === 401) {
+          return { user: null, error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة / Wrong email or password' };
         }
-        return candidate;
+        return { user: null, error: data.error || 'تعذر تسجيل الدخول، يرجى المحاولة مجدداً' };
       }
+
+      if (!data.token || !data.user?.id || !data.user?.email) {
+        return { user: null, error: 'استجابة غير صالحة من خادم المصادقة' };
+      }
+
+      const user = this.mapWorkerUser(data.user);
+      this.setAuthToken(data.token);
+      this.setCurrentUser(user);
+      userSyncService.triggerFullSync(user.id).catch(() => {});
+      return { user, error: null };
+    } catch (err) {
+      console.error('[AuthService] Login request failed:', err);
+      return { user: null, error: 'تعذر الاتصال بخادم تسجيل الدخول، تحقق من الإنترنت أو رابط الخادم' };
     }
-    return null;
   }
 
   /**
-   * Create new account (Sign Up)
+   * Create new account via Cloudflare Worker POST /api/auth/register
    */
   public async signUp(params: {
     email: string;
@@ -443,100 +443,42 @@ class AuthService {
       return { user: null, error: 'جميع الحقول مطلوبة لإنشاء الحساب' };
     }
 
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return { user: null, error: 'يرجى إدخال بريد إلكتروني صحيح' };
+    }
+
     if (password.length < 6) {
       return { user: null, error: 'يجب أن تتكون كلمة المرور من 6 خانات على الأقل' };
     }
 
-    // 1. Try Supabase Auth if available
-    if (supabaseClient && isSupabaseConfigured() && cleanEmail.includes('@')) {
-      try {
-        const { data, error } = await supabaseClient.auth.signUp({
-          email: cleanEmail,
-          password,
-          options: {
-            data: { name: cleanName },
-          },
-        });
-
-        if (!error && data.user) {
-          const user = this.mapSupabaseUser(data.user, cleanName);
-          await this.upsertVaultCredential({
-            id: user.id,
-            email: user.email,
-            name: user.name,
-            password,
-            avatarUrl: user.avatarUrl,
-            createdAt: user.createdAt,
-          });
-          if (data.session) {
-            try {
-              await supabaseClient.from('user_profiles').upsert({
-                id: user.id,
-                email: user.email,
-                name: user.name,
-                avatar_url: user.avatarUrl || null,
-                updated_at: new Date().toISOString(),
-              });
-            } catch {}
-            this.setCurrentUser(user);
-            userSyncService.triggerFullSync(user.id).catch(() => {});
-            return { user, error: null };
-          }
-          // Email confirmation required on Supabase: inform user clearly instead of silent local-only state
-          return {
-            user: null,
-            error: 'تم إنشاء حسابك في قاعدة البيانات! يرجى تأكيد بريدك الإلكتروني عبر الرابط المرسل إليك ثم تسجيل الدخول.',
-          };
-        } else if (error) {
-          console.warn('[AuthService] Supabase signup error:', error.message);
-          let msg = error.message;
-          if (msg.includes('User already registered') || msg.includes('already exists')) {
-            msg = 'البريد الإلكتروني مسجل مسبقاً، يرجى تسجيل الدخول';
-          } else if (msg.includes('Password should be at least')) {
-            msg = 'يجب أن تتكون كلمة المرور من 6 خانات على الأقل';
-          }
-          return { user: null, error: msg };
-        }
-      } catch (e: any) {
-        console.warn('[AuthService] Supabase signup exception, falling back to vault:', e);
-      }
-    }
-
-    // 2. Local Vault Registration
     try {
-      const users = this.getVaultUsers();
-      const existing = users.find(
-        (u) => u.email.toLowerCase() === cleanEmail || u.name.toLowerCase() === cleanName.toLowerCase()
-      );
+      const res = await fetch(AUTH_ENDPOINTS.register, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password, name: cleanName }),
+      });
 
-      if (existing) {
-        return { user: null, error: 'البريد الإلكتروني أو اسم المستخدم مسجل مسبقاً' };
+      const data = await this.readJsonSafe(res);
+
+      if (!res.ok) {
+        if (res.status === 409) {
+          return { user: null, error: 'البريد الإلكتروني مسجل مسبقاً / Email already registered' };
+        }
+        return { user: null, error: data.error || 'فشل إنشاء الحساب، يرجى المحاولة مجدداً' };
       }
 
-      const pwdHash = await hashPassword(password);
-      const newId = `user_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      const newUserRecord: StoredVaultUser = {
-        id: newId,
-        email: cleanEmail,
-        name: cleanName,
-        passwordHash: pwdHash,
-        createdAt: new Date().toISOString(),
-      };
+      if (!data.token || !data.user?.id || !data.user?.email) {
+        return { user: null, error: 'استجابة غير صالحة من خادم المصادقة' };
+      }
 
-      users.push(newUserRecord);
-      this.saveVaultUsers(users);
-
-      const user: AuthUser = {
-        id: newUserRecord.id,
-        email: newUserRecord.email,
-        name: newUserRecord.name,
-        createdAt: newUserRecord.createdAt,
-      };
-
+      const user = this.mapWorkerUser(data.user);
+      this.setAuthToken(data.token);
       this.setCurrentUser(user);
+      userSyncService.triggerFullSync(user.id).catch(() => {});
       return { user, error: null };
-    } catch (err: any) {
-      return { user: null, error: err.message || 'حدث خطأ أثناء إنشاء الحساب' };
+    } catch (err) {
+      console.error('[AuthService] Register request failed:', err);
+      return { user: null, error: 'تعذر الاتصال بخادم التسجيل، تحقق من الإنترنت أو رابط الخادم' };
     }
   }
 
@@ -544,6 +486,7 @@ class AuthService {
    * Guest instant login
    */
   public continueAsGuest(): AuthUser {
+    this.clearAuthToken();
     const guestUser: AuthUser = {
       id: 'guest_user',
       email: 'guest@aurawav.app',
@@ -556,14 +499,17 @@ class AuthService {
   }
 
   /**
-   * Sign Out
+   * Sign Out via Cloudflare Worker POST /api/auth/logout and clear local JWT + session
    */
   public async signOut(): Promise<void> {
-    if (supabaseClient) {
-      try {
-        await supabaseClient.auth.signOut();
-      } catch {}
-    }
+    const token = this.getAuthToken();
+    try {
+      await fetch(AUTH_ENDPOINTS.logout, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+    } catch {}
+    this.initPromise = null;
     this.currentUser = null;
     this.clearSession();
     this.notifyListeners();
@@ -770,6 +716,7 @@ class AuthService {
   }
 
   private clearSession(): void {
+    this.clearAuthToken();
     if (typeof window === 'undefined') return;
     try {
       localStorage.removeItem(VAULT_SESSION_KEY);
