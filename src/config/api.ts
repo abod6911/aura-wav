@@ -2,7 +2,7 @@
  * Centralized API configuration for AURA.WAV backend services (Cloudflare Workers + D1).
  * Set VITE_API_URL in your .env file after deploying the Worker in /worker.
  */
-const DEFAULT_WORKER_API_URL = 'https://aura-wav-auth.YOUR-SUBDOMAIN.workers.dev';
+const DEFAULT_WORKER_API_URL = 'https://aura-wav-auth.alqasr-royal-hotel.workers.dev';
 
 function normalizeBaseUrl(raw: string | undefined): string {
   const trimmed = (raw || '').trim().replace(/\/+$/, '');
@@ -24,5 +24,5 @@ export const AUTH_ENDPOINTS = {
 } as const;
 
 export function isWorkerAuthConfigured(): boolean {
-  return !API_BASE_URL.includes('YOUR-SUBDOMAIN');
+  return Boolean(API_BASE_URL && !API_BASE_URL.includes('YOUR-SUBDOMAIN'));
 }

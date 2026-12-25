@@ -38,6 +38,10 @@ const SAVED_ACCOUNTS_KEY = 'aura_saved_accounts_v2';
 const USER_PROFILE_SNAPSHOT_PREFIX = 'aura_user_snapshot_v1_';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function isArabicUi(): boolean {
+  return typeof document !== 'undefined' && document.documentElement?.getAttribute('lang') === 'ar';
+}
+
 interface WorkerAuthPayload {
   token?: string;
   user?: {
@@ -392,8 +396,12 @@ class AuthService {
    */
   public async signIn(emailOrUsername: string, password: string): Promise<{ user: AuthUser | null; error: string | null }> {
     const cleanEmail = emailOrUsername.trim().toLowerCase();
+    const ar = isArabicUi();
     if (!cleanEmail || !password) {
-      return { user: null, error: 'يرجى إدخال البريد الإلكتروني وكلمة المرور' };
+      return {
+        user: null,
+        error: ar ? 'يرجى إدخال البريد الإلكتروني وكلمة المرور' : 'Please enter your email and password',
+      };
     }
 
     try {
@@ -407,13 +415,22 @@ class AuthService {
 
       if (!res.ok) {
         if (res.status === 401) {
-          return { user: null, error: 'البريد الإلكتروني أو كلمة المرور غير صحيحة / Wrong email or password' };
+          return {
+            user: null,
+            error: ar ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة' : 'Wrong email or password',
+          };
         }
-        return { user: null, error: data.error || 'تعذر تسجيل الدخول، يرجى المحاولة مجدداً' };
+        return {
+          user: null,
+          error: data.error || (ar ? 'تعذر تسجيل الدخول، يرجى المحاولة مجدداً' : 'Unable to sign in. Please try again.'),
+        };
       }
 
       if (!data.token || !data.user?.id || !data.user?.email) {
-        return { user: null, error: 'استجابة غير صالحة من خادم المصادقة' };
+        return {
+          user: null,
+          error: ar ? 'استجابة غير صالحة من خادم المصادقة' : 'Invalid response from auth server.',
+        };
       }
 
       const user = this.mapWorkerUser(data.user);
@@ -423,7 +440,12 @@ class AuthService {
       return { user, error: null };
     } catch (err) {
       console.error('[AuthService] Login request failed:', err);
-      return { user: null, error: 'تعذر الاتصال بخادم تسجيل الدخول، تحقق من الإنترنت أو رابط الخادم' };
+      return {
+        user: null,
+        error: ar
+          ? 'تعذر الاتصال بخادم تسجيل الدخول، تحقق من الإنترنت أو رابط الخادم'
+          : 'Could not connect to the auth server. Please check your internet connection.',
+      };
     }
   }
 
@@ -438,17 +460,27 @@ class AuthService {
     const { email, password, name } = params;
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim();
+    const ar = isArabicUi();
 
     if (!cleanEmail || !password || !cleanName) {
-      return { user: null, error: 'جميع الحقول مطلوبة لإنشاء الحساب' };
+      return {
+        user: null,
+        error: ar ? 'جميع الحقول مطلوبة لإنشاء الحساب' : 'All fields are required to create an account',
+      };
     }
 
     if (!EMAIL_REGEX.test(cleanEmail)) {
-      return { user: null, error: 'يرجى إدخال بريد إلكتروني صحيح' };
+      return {
+        user: null,
+        error: ar ? 'يرجى إدخال بريد إلكتروني صحيح' : 'Please enter a valid email address',
+      };
     }
 
     if (password.length < 6) {
-      return { user: null, error: 'يجب أن تتكون كلمة المرور من 6 خانات على الأقل' };
+      return {
+        user: null,
+        error: ar ? 'يجب أن تتكون كلمة المرور من 6 خانات على الأقل' : 'Password must be at least 6 characters long',
+      };
     }
 
     try {
@@ -462,13 +494,22 @@ class AuthService {
 
       if (!res.ok) {
         if (res.status === 409) {
-          return { user: null, error: 'البريد الإلكتروني مسجل مسبقاً / Email already registered' };
+          return {
+            user: null,
+            error: ar ? 'البريد الإلكتروني مسجل مسبقاً' : 'Email already registered',
+          };
         }
-        return { user: null, error: data.error || 'فشل إنشاء الحساب، يرجى المحاولة مجدداً' };
+        return {
+          user: null,
+          error: data.error || (ar ? 'فشل إنشاء الحساب، يرجى المحاولة مجدداً' : 'Account creation failed. Please try again.'),
+        };
       }
 
       if (!data.token || !data.user?.id || !data.user?.email) {
-        return { user: null, error: 'استجابة غير صالحة من خادم المصادقة' };
+        return {
+          user: null,
+          error: ar ? 'استجابة غير صالحة من خادم المصادقة' : 'Invalid response from auth server.',
+        };
       }
 
       const user = this.mapWorkerUser(data.user);
@@ -478,7 +519,12 @@ class AuthService {
       return { user, error: null };
     } catch (err) {
       console.error('[AuthService] Register request failed:', err);
-      return { user: null, error: 'تعذر الاتصال بخادم التسجيل، تحقق من الإنترنت أو رابط الخادم' };
+      return {
+        user: null,
+        error: ar
+          ? 'تعذر الاتصال بخادم التسجيل، تحقق من الإنترنت أو رابط الخادم'
+          : 'Could not connect to the auth server. Please check your internet connection.',
+      };
     }
   }
 
