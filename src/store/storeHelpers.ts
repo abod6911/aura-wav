@@ -500,7 +500,6 @@ export function getMediaSessionCallbacks(
     },
     onBackPressed: () => {
       const s = get();
-      if (s.isCarModeOpen) { s.setCarModeOpen(false); return true; }
       if (s.isMobilePlayerOpen) { s.setMobilePlayerOpen(false); return true; }
       if (s.isSettingsOpen) { s.setSettingsOpen(false); return true; }
       if (s.isEqualizerOpen) { s.setEqualizerOpen(false); return true; }

@@ -13,7 +13,6 @@
  * - z-80: Quick action sheets, context menus, and floating popovers
  * - z-[100]: Notifications, banners, toasts, and full-screen drag overlays
  * - z-[120]: AuthScreen (authentication barrier)
- * - z-[999]: CarPlayMode (full-screen driving mode)
  * - z-[9999]: Global ErrorBoundary (fatal crash screen)
  */
 
@@ -29,7 +28,6 @@ export const Z_LAYERS = {
   BANNER: 'z-[100]',
   TOAST: 'z-[100]',
   AUTH: 'z-[120]',
-  CARPLAY: 'z-[999]',
   FATAL_ERROR: 'z-[9999]',
 } as const;
 

@@ -46,7 +46,6 @@ export const createUiSlice: StoreSlice<UiSliceState> = (set, get) => ({
   isDeviceSwitcherOpen: false,
   isSpotlightOpen: false,
   isCloudUploaderOpen: false,
-  isCarModeOpen: false,
   isSettingsOpen: false,
   language:
     (typeof localStorage !== 'undefined' && (localStorage.getItem('aura_lang') as 'ar' | 'en')) || 'ar',
@@ -242,8 +241,6 @@ export const createUiSlice: StoreSlice<UiSliceState> = (set, get) => ({
   setSleepTimerOpen: (open: boolean) => set({ isSleepTimerOpen: open }),
   setShortcutsOpen: (open: boolean) => set({ isShortcutsOpen: open }),
   setCloudUploaderOpen: (open: boolean) => set({ isCloudUploaderOpen: open }),
-  setCarModeOpen: (open: boolean) => set({ isCarModeOpen: open }),
-  toggleCarMode: () => set((state) => ({ isCarModeOpen: !state.isCarModeOpen })),
 
   setSleepTimer: (setting: SleepTimerSetting) => {
     if (storeRuntime.sleepTimerInterval) {

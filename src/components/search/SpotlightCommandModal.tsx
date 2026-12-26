@@ -310,9 +310,6 @@ export const SpotlightCommandModal: React.FC = () => {
             {/* 2. Matched Tracks (1,940 Local Library) */}
             {matchedTracks.length > 0 && (
               <div>
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-white/45 block mb-1.5 px-3">
-                  {isRTL ? `المسارات الصوتية (${matchedTracks.length})` : `Tracks (${matchedTracks.length})`}
-                </span>
                 <div className="space-y-1">
                   {matchedTracks.map((track, i) => {
                     const globalIdx = matchedActions.length + i;
@@ -410,16 +407,6 @@ export const SpotlightCommandModal: React.FC = () => {
                 </button>
               </div>
             )}
-          </div>
-
-          {/* Footer Shortcuts Navigation Bar */}
-          <div className="flex items-center justify-between px-5 py-3 border-t border-white/[0.08] bg-white/[0.02] text-[10px] text-white/50 font-mono">
-            <div className="flex items-center gap-3">
-              <span>↑↓ {isRTL ? 'للتنقل' : 'Navigate'}</span>
-              <span>↵ {isRTL ? 'للتشغيل' : 'Select'}</span>
-              <span>ESC {isRTL ? 'للإغلاق' : 'Close'}</span>
-            </div>
-            <span className="text-[#1DB954] font-bold">{tracks.length} Tracks In-Memory</span>
           </div>
         </motion.div>
       </motion.div>

@@ -45,7 +45,6 @@ if (typeof window !== 'undefined') {
     globalThis.setTimeout(prewarmSettings, 2200);
   }
 }
-const CarPlayMode = lazy(() => import('./components/carplay/CarPlayMode').then((m) => ({ default: m.CarPlayMode })));
 const SpotlightCommandModal = lazy(() => import('./components/search/SpotlightCommandModal').then((m) => ({ default: m.SpotlightCommandModal })));
 const CloudUploaderModal = lazy(() => import('./components/cloud/CloudUploaderModal').then((m) => ({ default: m.CloudUploaderModal })));
 const SyncPartyModal = lazy(() => import('./components/party/SyncPartyModal').then((m) => ({ default: m.SyncPartyModal })));
@@ -322,7 +321,6 @@ export function App() {
   const isWelcomeOpen = usePlayerStore((state) => state.isWelcomeOpen);
   const setWelcomeOpen = usePlayerStore((state) => state.setWelcomeOpen);
   const isTrackEditOpen = usePlayerStore((state) => state.isTrackEditOpen);
-  const isCarModeOpen = usePlayerStore((state) => state.isCarModeOpen);
   const isSpotlightOpen = usePlayerStore((state) => state.isSpotlightOpen);
   const isCloudUploaderOpen = usePlayerStore((state) => state.isCloudUploaderOpen);
   const setCloudUploaderOpen = usePlayerStore((state) => state.setCloudUploaderOpen);
@@ -415,7 +413,6 @@ export function App() {
   const shortcutsMounted = useMountedOnce(isShortcutsOpen);
   const importMounted = useMountedOnce(isImportModalOpen);
   const trackEditMounted = useMountedOnce(isTrackEditOpen);
-  const carModeMounted = useMountedOnce(isCarModeOpen);
   const spotlightMounted = useMountedOnce(isSpotlightOpen);
   const cloudUploaderMounted = useMountedOnce(isCloudUploaderOpen);
   const syncPartyMounted = useMountedOnce(isSyncPartyOpen);
@@ -429,7 +426,6 @@ export function App() {
   const isBackgroundLocked =
     isMobilePlayerOpen ||
     isSettingsOpen ||
-    isCarModeOpen ||
     isLyricsOpen ||
     isEqualizerOpen ||
     isQueueOpen ||
@@ -891,7 +887,6 @@ export function App() {
           onOpenImport={() => setIsImportModalOpen(true)}
         />
         {trackEditMounted && <TrackEditModal />}
-        {carModeMounted && <CarPlayMode />}
         {spotlightMounted && <SpotlightCommandModal />}
         {cloudUploaderMounted && (
           <CloudUploaderModal

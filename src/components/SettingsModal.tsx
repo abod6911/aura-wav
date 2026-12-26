@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { authService, AuthUser, SavedAccount } from '../services/authService';
-import { isSupabaseConfigured } from '../lib/supabase';
 import {
   X,
   FolderPlus,
@@ -23,7 +22,6 @@ import {
   Palette,
   Disc3,
   Camera,
-  Car,
   Moon,
   Radio,
   ListMusic,
@@ -149,7 +147,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
   const automixEnabled = usePlayerStore((state) => state.automixEnabled);
   const automixDuration = usePlayerStore((state) => state.automixDuration);
   const setAutoMix = usePlayerStore((state) => state.setAutoMix);
-  const setCarModeOpen = usePlayerStore((state) => state.setCarModeOpen);
   const setSleepTimerOpen = usePlayerStore((state) => state.setSleepTimerOpen);
   const setSyncPartyOpen = usePlayerStore((state) => state.setSyncPartyOpen);
   const setQueueOpen = usePlayerStore((state) => state.setQueueOpen);
@@ -655,27 +652,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                         )}
                       </div>
 
-                      {/* Database Sync Status */}
-                      <div className="px-4 py-2.5 flex items-center justify-between gap-2 bg-white/[0.015]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              isSupabaseConfigured() ? 'bg-[#1DB954]' : 'bg-amber-400'
-                            }`}
-                          />
-                          <p className="text-xs font-semibold text-white truncate">
-                            {isSupabaseConfigured()
-                              ? isRTL
-                                ? 'حفظ سحابي متصل'
-                                : 'Cloud Sync Connected'
-                              : isRTL
-                              ? 'حفظ محلي على المتصفح'
-                              : 'Local Browser Storage'}
-                          </p>
-                        </div>
-                        <Database className={`w-3.5 h-3.5 shrink-0 ${isSupabaseConfigured() ? 'text-[#1DB954]' : 'text-amber-400'}`} />
-                      </div>
-
                       {/* Saved Accounts Quick Switch */}
                       {savedAccounts.length > 1 && (
                         <div className="px-4 py-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
@@ -867,18 +843,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, o
                       {isRTL ? 'أوضاع الاستماع والأدوات' : 'Modes & Listening Tools'}
                     </h3>
                     <div className="rounded-2xl bg-[#181818] border border-white/[0.06] overflow-hidden divide-y divide-white/[0.05]">
-                      <SettingRow
-                        icon={<Car className="w-4 h-4 text-[#1DB954]" />}
-                        title={isRTL ? 'وضع السيارة (CarPlay)' : 'CarPlay / Driving Mode'}
-                        subtitle={isRTL ? 'واجهة كبيرة ومبسطة للتحكم الآمن أثناء القيادة' : 'Large minimal controls for driving'}
-                        onClick={() => {
-                          onClose();
-                          setCarModeOpen(true);
-                        }}
-                        isRTL={isRTL}
-                        showChevron
-                      />
-
                       <SettingRow
                         icon={<Moon className="w-4 h-4 text-indigo-400" />}
                         title={isRTL ? 'مؤقت النوم' : 'Sleep Timer'}

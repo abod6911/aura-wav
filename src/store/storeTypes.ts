@@ -271,7 +271,6 @@ export interface UiSliceState {
   isDeviceSwitcherOpen: boolean;
   isSpotlightOpen: boolean;
   isCloudUploaderOpen: boolean;
-  isCarModeOpen: boolean;
   isSettingsOpen: boolean;
   language: 'ar' | 'en';
   toasts: ToastItem[];
@@ -316,8 +315,6 @@ export interface UiSliceState {
   setDeviceSwitcherOpen: (open: boolean) => void;
   setSpotlightOpen: (open: boolean) => void;
   setCloudUploaderOpen: (open: boolean) => void;
-  setCarModeOpen: (open: boolean) => void;
-  toggleCarMode: () => void;
   setSettingsOpen: (open: boolean) => void;
   setLanguage: (lang: 'ar' | 'en') => void;
   toggleRightSidebar: () => void;
