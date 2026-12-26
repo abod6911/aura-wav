@@ -171,7 +171,35 @@ export function buildCatalogSearchIndex(items: CatalogItem[]): CatalogSearchInde
 }
 
 /**
+ * Bounded Damerau-Levenshtein distance for typo-tolerant instant catalog fallback.
+ */
+function fuzzyEditDistance(a: string, b: string, maxDist: number): number {
+  if (a === b) return 0;
+  const alen = a.length;
+  const blen = b.length;
+  if (Math.abs(alen - blen) > maxDist) return maxDist + 1;
+  const dp: number[][] = Array.from({ length: alen + 1 }, () => new Array<number>(blen + 1).fill(0));
+  for (let i = 0; i <= alen; i++) dp[i][0] = i;
+  for (let j = 0; j <= blen; j++) dp[0][j] = j;
+  for (let i = 1; i <= alen; i++) {
+    let rowMin = Infinity;
+    for (let j = 1; j <= blen; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, dp[i - 2][j - 2] + 1);
+      }
+      dp[i][j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return maxDist + 1;
+  }
+  return dp[alen][blen];
+}
+
+/**
  * Queries pre-indexed catalog entries with zero per-keystroke normalization of catalog rows.
+ * Ranking tiers: exact > prefix > partial/token > bounded typo-tolerant fuzzy fallback.
  */
 export function searchIndexedCatalog(
   rawQuery: string,
@@ -183,7 +211,9 @@ export function searchIndexedCatalog(
   const variants = expandSearchQueries(rawQuery);
   const variantTokens = variants.map((v) => v.split(/\s+/).filter(Boolean));
   const exactMatches: CatalogItem[] = [];
+  const prefixMatches: CatalogItem[] = [];
   const partialMatches: CatalogItem[] = [];
+  const matchedSet = new Set<CatalogItem>();
 
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
@@ -202,15 +232,47 @@ export function searchIndexedCatalog(
     }
 
     if (matched) {
+      matchedSet.add(entry.item);
       if (entry.normTitle === normQuery || entry.normArtist === normQuery) {
         exactMatches.push(entry.item);
+      } else if (entry.normTitle.startsWith(normQuery) || entry.normArtist.startsWith(normQuery)) {
+        prefixMatches.push(entry.item);
       } else {
         partialMatches.push(entry.item);
       }
     }
   }
 
-  return exactMatches.length > 0 ? [...exactMatches, ...partialMatches] : partialMatches;
+  const combined = [...exactMatches, ...prefixMatches, ...partialMatches];
+
+  // Bounded typo-tolerant fallback only when direct hits are sparse and query is meaningful
+  if (combined.length < 5 && normQuery.length >= 4) {
+    const queryTokens = normQuery.split(/\s+/).filter((t) => t.length >= 3);
+    if (queryTokens.length > 0) {
+      const fuzzyMatches: CatalogItem[] = [];
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (matchedSet.has(entry.item)) continue;
+        const words = `${entry.normTitle} ${entry.normArtist}`.split(/\s+/).filter((w) => w.length >= 3);
+        if (words.length === 0) continue;
+
+        const allFuzzyMatched = queryTokens.every((tok) => {
+          if (entry.searchableText.includes(tok)) return true;
+          const maxDist = tok.length >= 7 ? 2 : tok.length >= 4 ? 1 : 0;
+          if (maxDist === 0) return false;
+          return words.some((w) => Math.abs(w.length - tok.length) <= maxDist && fuzzyEditDistance(tok, w, maxDist) <= maxDist);
+        });
+        if (allFuzzyMatched) {
+          fuzzyMatches.push(entry.item);
+        }
+      }
+      if (fuzzyMatches.length > 0) {
+        return [...combined, ...fuzzyMatches];
+      }
+    }
+  }
+
+  return combined;
 }
 
 /**
