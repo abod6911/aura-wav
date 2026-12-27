@@ -208,7 +208,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenImport }) => {
       <div className={`bg-[#121212] rounded-xl flex flex-col gap-1 shrink-0 ${isCollapsed ? 'p-2 items-center' : 'p-3.5'}`}>
         {/* Brand Block */}
         <div className={`pt-1 pb-2.5 flex items-center ${isCollapsed ? 'justify-center px-0' : 'px-2 gap-2.5'}`}>
-          <BrandLogo size={30} />
+          <BrandLogo size={30} introTarget="desktop" />
           {!isCollapsed && (
             <span className="text-[15px] font-bold tracking-tight text-white truncate" dir="ltr">
               AURA<span className="text-[#1DB954]">.</span>WAV

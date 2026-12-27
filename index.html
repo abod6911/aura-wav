@@ -24,6 +24,20 @@
     <link rel="stylesheet" href="./fonts/fonts.css" />
     <title>AURA.WAV</title>
 
+    <!-- Zero-flash guard: hide #app-splash inner squircle when CinematicLogoIntro will play -->
+    <script>
+      (function () {
+        try {
+          var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          var replay = /[?&]replayIntro=1(?:&|$)/.test(window.location.search || '');
+          var seen = window.sessionStorage && window.sessionStorage.getItem('aura_cinematic_intro_seen') === '1';
+          if (!reduced && (replay || !seen)) {
+            document.documentElement.setAttribute('data-cinematic-intro-pending', '1');
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- Instant Client Cache Invalidation: purges stale SW caches on version bump (Web PWA only) -->
     <script>
       (function() {
@@ -207,6 +221,15 @@
         #app-splash .boot-word { opacity: 1; }
         #app-splash, #app-splash .boot-mark, #app-splash .boot-word { transition-duration: 160ms !important; }
         #app-splash.is-leaving .boot-mark { transform: none; }
+      }
+      html[data-cinematic-intro-pending="1"] #app-splash {
+        background: #050505 !important;
+        transition: opacity 180ms ease, visibility 0s linear 180ms !important;
+      }
+      html[data-cinematic-intro-pending="1"] #app-splash .boot-mark,
+      html[data-cinematic-intro-pending="1"] #app-splash .boot-word,
+      html[data-cinematic-intro-pending="1"] #app-splash .boot-progress {
+        display: none !important;
       }
       #full-bleed-backdrop {
         position: fixed;

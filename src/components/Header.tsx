@@ -146,7 +146,7 @@ export const Header: React.FC<HeaderProps> = ({ onOpenImport: _onOpenImport, isS
               <span>{isRTL ? 'رجوع' : 'Back'}</span>
             </motion.button>
           ) : activeTab === 'home' ? (
-            <BrandLogo size={28} />
+            <BrandLogo size={28} introTarget="mobile" />
           ) : null}
           <h1
             key={activeTab}

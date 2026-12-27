@@ -20,6 +20,7 @@ import { ExpandedPlayer } from './components/player/ExpandedPlayer';
 import { MobileNavDock } from './components/MobileNavDock';
 import { ToastContainer } from './components/ToastContainer';
 import { WelcomeSplash } from './components/WelcomeSplash';
+import { CinematicLogoIntro, shouldPlayCinematicIntro } from './components/CinematicLogoIntro';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { useTranslation } from './i18n/useTranslation';
 import { authService } from './services/authService';
@@ -342,6 +343,9 @@ export function App() {
   const [bootSplashDone, setBootSplashDone] = useState(false);
   const [libraryWaitExpired, setLibraryWaitExpired] = useState(false);
   const [shellEntrance, setShellEntrance] = useState<ShellEntrance>('pending');
+  const [cinematicIntroPending, setCinematicIntroPending] = useState<boolean>(() =>
+    shouldPlayCinematicIntro()
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => setLibraryWaitExpired(true), LIBRARY_WAIT_CAP_MS);
@@ -354,7 +358,9 @@ export function App() {
     if (!isBootReady || bootSplashDone) return;
     let raf1 = 0;
     let raf2 = 0;
-    const wait = Math.max(0, BOOT_SPLASH_MIN_MS - getBootElapsedMs());
+    const wait = cinematicIntroPending && !needsAuth
+      ? 0
+      : Math.max(0, BOOT_SPLASH_MIN_MS - getBootElapsedMs());
     const timer = window.setTimeout(() => {
       // Two frames guarantee the real UI has been painted under the splash before it fades.
       raf1 = requestAnimationFrame(() => {
@@ -369,13 +375,15 @@ export function App() {
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
     };
-  }, [isBootReady, bootSplashDone]);
+  }, [isBootReady, bootSplashDone, cinematicIntroPending, needsAuth]);
 
   // Reveal the shell once nothing is covering it (no splash, no auth screen, no welcome veil).
   useEffect(() => {
     if (shellEntrance !== 'pending') return;
-    if (bootSplashDone && !needsAuth && !loginEntranceUser) setShellEntrance('enter');
-  }, [shellEntrance, bootSplashDone, needsAuth, loginEntranceUser]);
+    if (bootSplashDone && !needsAuth && !loginEntranceUser) {
+      setShellEntrance(cinematicIntroPending ? 'done' : 'enter');
+    }
+  }, [shellEntrance, bootSplashDone, needsAuth, loginEntranceUser, cinematicIntroPending]);
 
   useEffect(() => {
     if (shellEntrance !== 'enter') return;
@@ -391,6 +399,13 @@ export function App() {
     }, 8000);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // Ensure pre-hydration pure-black splash flag is cleared whenever the cinematic intro won't play.
+  useEffect(() => {
+    if (needsAuth || !cinematicIntroPending) {
+      document.documentElement.removeAttribute('data-cinematic-intro-pending');
+    }
+  }, [needsAuth, cinematicIntroPending]);
 
   const handleEntranceDone = useCallback(() => {
     setLoginEntranceUser(null);
@@ -922,6 +937,12 @@ export function App() {
         user={loginEntranceUser}
         isRTL={isRTL}
         onDone={handleEntranceDone}
+      />
+
+      {/* 11. Netflix-style Cinematic Logo Intro (Center Reveal → Top-Right Target) */}
+      <CinematicLogoIntro
+        ready={Boolean(cinematicIntroPending && bootSplashDone && !needsAuth && !loginEntranceUser)}
+        onComplete={() => setCinematicIntroPending(false)}
       />
     </div>
     </MotionConfig>

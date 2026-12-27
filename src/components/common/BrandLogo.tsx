@@ -3,16 +3,18 @@ import React from 'react';
 interface BrandLogoProps {
   size?: number;
   className?: string;
+  introTarget?: 'desktop' | 'mobile';
 }
 
 /**
  * Official AURA.WAV 5-bar studio waveform squircle logo matching public/logo.svg & app icons.
  */
-export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 32, className = '' }) => {
+export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 32, className = '', introTarget }) => {
   const radius = Math.max(7, Math.round(size * 0.25));
   return (
     <div
       style={{ width: size, height: size, borderRadius: radius }}
+      data-intro-logo-target={introTarget}
       className={`relative shrink-0 overflow-hidden bg-gradient-to-br from-[#1B1B22] via-[#101014] to-[#070709] ring-1 ring-white/[0.1] shadow-sm flex items-center justify-center ${className}`}
       aria-hidden="true"
     >
